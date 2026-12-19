@@ -18,7 +18,7 @@ agents do not update it automatically.
 - Repository root: /home/dietkyle/projects/tessik-fe-test
 - Standard startup path: `./init.sh`
 - Standard verification path: `./verify-state.py` (plus `true`)
-- Current highest-priority unfinished feature: (set after first feature planning)
+- Current highest-priority unfinished feature: fe-001 Scaffold the Desktop UI with Bun, Vite, React 19, and strict TypeScript
 - Current blocker: none
 
 ## Session Log
@@ -37,12 +37,12 @@ agents do not update it automatically.
 
 ### Session 002
 
-- Date:
-- Goal:
-- Completed:
-- Verification run:
-- Evidence captured:
-- Commits:
-- Files or artifacts updated:
-- Known risk or unresolved issue:
-- Next best step:
+- Date: 2026-12-19
+- Goal: Incorporate initial particle behavior notes (Idle, Listening, Thinking) into the Tessik frontend feature plan.
+- Completed: Re-read fe.example.txt and replaced the single particle feature with five features: fe-004 particle stage foundation, fe-005 Idle loosen/drift, fe-006 Listening dense/static/color-pulse with typing and voice flags, fe-007 Thinking water-like ripple with synchronized color, and fe-008 state controller with precedence and local prototype driver. Renumbered later features to fe-009..fe-023 and linked composer/keyboard/test features to the particle states.
+- Verification run: python3 ./verify-state.py
+- Evidence captured: verify-state all checks passed.
+- Commits: pending commit.
+- Files or artifacts updated: feature_list.json, claude-progress.md
+- Known risk or unresolved issue: Exact particle color tokens and ripple/drift amplitudes are assumptions to tune in the prototype; Listening voice input is modeled as a flag only (V1 composer has no voice capture); prototype state driver must be dev-only before production integration.
+- Next best step: Start fe-001 (Bun/Vite/React 19/TS strict scaffold), then fe-004 particle stage foundation.
