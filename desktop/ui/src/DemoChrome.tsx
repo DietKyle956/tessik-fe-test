@@ -27,7 +27,11 @@ export default function DemoChrome({
 }: DemoChromeProps) {
   const [particleSize, setParticleSize] = useState(0.035);
   const [rotationSpeed, setRotationSpeed] = useState(0.1);
-  const [particleColor, setParticleColor] = useState("#ff5900");
+  const [particleColor, setParticleColor] = useState(() =>
+    getComputedStyle(document.documentElement)
+      .getPropertyValue("--color-spice")
+      .trim(),
+  );
   const [bloomStrength, setBloomStrength] = useState(0.8);
   const [motionTrail, setMotionTrail] = useState(0.3);
 

@@ -18,7 +18,7 @@ agents do not update it automatically.
 - Repository root: /home/dietkyle/projects/tessik-fe-test
 - Standard startup path: `./init.sh`
 - Standard verification path: `./init.sh` (runs `verify-state.py`, `bun install --frozen-lockfile`, `bun run typecheck`, `bun test`, `bun run build` in `desktop/ui`)
-- Current highest-priority unfinished feature: fe-002 Adopt the exact Curved dark palette and generated design tokens
+- Current highest-priority unfinished feature: fe-003 Set up the plain-language message catalog and locale formatting
 - Current blocker: none
 
 ## Session Log
@@ -58,3 +58,15 @@ agents do not update it automatically.
 - Files or artifacts updated: desktop/ui/package.json, bun.lock, tsconfig.json, vite.config.ts, index.html, src/main.tsx, src/App.tsx, src/DemoChrome.tsx, src/styles.css, src/particles/*, init.sh, .gitignore, claude-progress.md, quality-document.md, session-handoff.md, feature_list.json, feature-events.jsonl
 - Known risk or unresolved issue: Demo chrome and demo colors are intentionally still present; fe-004 removes demo chrome and switches the stage to token-based styling, reduced motion, and visibility pause. fe-002/fe-003 still depend on the shared design token and message sources being defined or mirrored.
 - Next best step: Start fe-002 (Curved dark palette and generated design tokens) or fe-004 if tokens are not yet available; verify token source strategy first.
+
+### Session 004
+
+- Date: 2026-12-19
+- Goal: Complete fe-002 - adopt the exact Curved dark palette through a committed token source and generated CSS tokens, apply tokens to current surfaces, and prove mapping, scales, contrast, and particle tokens.
+- Completed: Added design/tokens.json (exact 15-hex Curved palette, semantic roles, 4px spacing grid, 5px radii, 1px border, type scale, 120/180ms ease-out motion, floating-only elevation, 2px/2px spice focus, icon sizes/stroke, particle idle/listening/thinking tokens derived from palette). Added desktop/ui/scripts/gen-tokens.ts with exported renderer and `--check` drift mode, plus tokens:gen/tokens:check scripts; generated desktop/ui/src/generated/tokens.css. Added 25 token tests covering drift, palette/semantic mapping, scales, WCAG 2.2 AA contrast, particle token resolution, and CSS consumption guards. Restyled desktop/ui/src/styles.css and DemoChrome initial color to consume generated tokens; main.tsx loads tokens.css before styles.css.
+- Verification run: `cd desktop/ui && bun run tokens:check && bun run typecheck && bun test && bun run build`; browser smoke against vite preview; `./init.sh`.
+- Evidence captured: tokens:check up to date; tsc strict exit 0; 38 tests pass (0 fail); Vite build succeeds (33 modules); browser computed styles match tokens (canvas rgb(21,19,19), panel rgb(28,27,26), active spice rgb(232,176,75) with canvas text, 12/16 labels, 24/32 title with no gradient/shadow, color input resolves #e8b04b, particle tokens resolve #e8b04b/#947135/#428993, zero console/page errors); contrast floors pass in tests; ./init.sh passes.
+- Commits: (recorded in this session commit)
+- Files or artifacts updated: design/tokens.json, desktop/ui/scripts/gen-tokens.ts, desktop/ui/src/generated/tokens.css, desktop/ui/src/generated/tokens.test.ts, desktop/ui/src/styles.css, desktop/ui/src/DemoChrome.tsx, desktop/ui/src/main.tsx, desktop/ui/package.json, claude-progress.md, session-handoff.md, quality-document.md, feature_list.json, feature-events.jsonl
+- Known risk or unresolved issue: Tokens live in this repo's design/tokens.json because the sibling Tessik repo's TES-32 generator is not yet implemented; when TES-32 lands, mirror or adopt its schema/CSS output. Elevated surface muted text fails 4.5:1 (4.04:1) so elevated surfaces must use primary/secondary text; ember text on elevated is 4.09:1 but all state accents clear 3:1 non-text and canvas/panel text floors. Demo chrome and particle demo palette remain until fe-004.
+- Next best step: Start fe-003 (message catalog design/messages/en.json + generator/tests) using the same generator pattern, or fe-004 token-styled particle stage once copy strategy is set.

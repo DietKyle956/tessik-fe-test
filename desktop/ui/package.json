@@ -7,7 +7,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "bun test"
+    "test": "bun test",
+    "tokens:gen": "bun scripts/gen-tokens.ts",
+    "tokens:check": "bun scripts/gen-tokens.ts --check"
   },
   "dependencies": {
     "react": "19.3.1",

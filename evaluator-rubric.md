@@ -22,3 +22,24 @@ Use this rubric after implementation and before final acceptance.
 - Missing evidence:
 - Required fixes:
 - Next review trigger:
+
+## Review: fe-002 (2026-12-19)
+
+| Category | Question | Score (0-2) | Notes |
+| --- | --- | --- | --- |
+| Correctness | Does the implemented behavior match the requested feature? | 2 | Exact Curved palette, semantic roles, scales, elevation, focus, and particle tokens generated from `design/tokens.json`; surfaces consume semantic tokens. |
+| Verification | Did the required checks actually run, with evidence? | 2 | `tokens:check`, strict typecheck, 38 Bun tests including drift/contrast, Vite build, browser computed-style smoke, `./init.sh`. |
+| Scope discipline | Did the session stay inside the chosen feature scope? | 2 | Token source/generator/tests/UI token styling only; fe-004 demo removal untouched. |
+| Reliability | Does the result survive restart or rerun without repair? | 2 | `tokens:check` and `./init.sh` are idempotent and pass from clean state. |
+| Maintainability | Is the code and documentation clear enough for the next session? | 2 | Single JSON source, deterministic generator with `--check`, explicit tests, updated progress/handoff/quality docs. |
+| Handoff readiness | Can a fresh session continue work from repo artifacts only? | 2 | Next step fe-003 and mirrored-source risk documented in progress/handoff. |
+
+### Verdict
+
+- Accept
+
+### Required Follow-Up
+
+- Missing evidence: none.
+- Required fixes: none.
+- Next review trigger: fe-003 completion.

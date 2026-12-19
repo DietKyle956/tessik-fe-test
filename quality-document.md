@@ -17,16 +17,16 @@ A quality snapshot for each product domain and architectural layer. Both agents 
 
 | Domain | Grade | Verification | Agent Legibility | Test Stability | Key Gaps | Last Updated |
 |--------|-------|-------------|-----------------|---------------|----------|-------------|
-| Desktop UI scaffold | B | `bun run typecheck`, `bun test`, `bun run build`, browser smoke | High: Vite config, React entry, engine modules separated | Stable: 13 deterministic geometry tests | Demo chrome and demo palette remain until fe-004 | 2026-12-19 |
-| Design system | - | - | - | - | fe-002/fe-003 not started | - |
+| Desktop UI scaffold | B | `bun run tokens:check`, `bun run typecheck`, `bun test`, `bun run build`, browser smoke | High: Vite config, React entry, engine modules separated | Stable: 38 deterministic tests (13 geometry + 25 token) | Demo chrome and particle demo palette remain until fe-004 | 2026-12-19 |
+| Design system | B | `bun run tokens:check`, token tests, browser computed styles | High: single `design/tokens.json` source, generated CSS vars, `tokens:gen`/`tokens:check` | Stable: drift, mapping, scales, WCAG contrast, particle token tests | fe-003 message catalog not started; TES-32 schema mirror TBD | 2026-12-19 |
 | Cards / Tasks / Activity / Conversation / Settings | - | - | - | - | Deferred to fe-014..fe-020 | - |
 
 ## Architectural Layers
 
 | Layer | Grade | Boundary Enforcement | Agent Legibility | Key Gaps | Last Updated |
 |-------|-------|---------------------|-----------------|----------|-------------|
-| desktop/ui scaffold | B | Vite root; no CDN/importmap; Three.js pinned | High: `src/particles/engine.ts` controller contract | Demo chrome to be replaced in fe-004 | 2026-12-19 |
-| Renderer / React shell | B | `src/main.tsx` -> `App.tsx` -> `DemoChrome.tsx` | High: StrictMode-safe engine lifecycle | UI tests beyond geometry pending browser suite fe-023 | 2026-12-19 |
+| desktop/ui scaffold | B | Vite root; no CDN/importmap; Three.js pinned; tokens.css generated from design/tokens.json | High: `src/particles/engine.ts` controller contract | Demo chrome to be replaced in fe-004 | 2026-12-19 |
+| Renderer / React shell | B | `src/main.tsx` -> `App.tsx` -> `DemoChrome.tsx`; semantic CSS tokens only | High: StrictMode-safe engine lifecycle | UI tests beyond geometry/tokens pending browser suite fe-023 | 2026-12-19 |
 | Transport / Tauri / Hub | - | - | - | fe-011..fe-013 not started | - |
 
 ## Change History
@@ -38,3 +38,11 @@ A quality snapshot for each product domain and architectural layer. Both agents 
 - Domoted: none.
 - New gaps identified: demo chrome/palette remain for fe-004; token and message sources remain pending for fe-002/fe-003; automated browser suite deferred to fe-023.
 - Gaps closed: fe-001 scaffold and module migration complete.
+
+### 2026-12-19 (fe-002)
+
+- Changes: Added `design/tokens.json` exact Curved palette/semantic/scale/particle tokens; added `desktop/ui/scripts/gen-tokens.ts` (`tokens:gen`, `tokens:check`) and generated `desktop/ui/src/generated/tokens.css`; added 25 token drift/mapping/scale/WCAG AA/particle/consumption tests; restyled `styles.css`, `DemoChrome.tsx`, and `main.tsx` to consume semantic tokens.
+- Domains promoted: Design system (new, B); Desktop UI scaffold remains B (browser-verified token surfaces, demo chrome pending fe-004).
+- Domoted: none.
+- New gaps identified: fe-003 message catalog pending; sibling TES-32/TES-33 sources still unimplemented; elevated muted-text pairing restricted by contrast floor.
+- Gaps closed: fe-002 Curved palette and generated design tokens complete.
