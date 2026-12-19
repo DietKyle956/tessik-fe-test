@@ -108,7 +108,7 @@
       "area": "visual",
       "title": "Port the particle sphere starting point into a token-styled Three.js stage component",
       "user_visible_behavior": "The center of the app renders a dense spherical particle field built from the fe.example.txt Three.js engine as a reusable ParticleStage component. The demo shape buttons, debug sliders, color picker, gradient title, info hint, and neon styling are removed; the particle field sits on the Curved canvas surface, colors come from design tokens, the render loop pauses when the window is hidden, responds to resize, disposes WebGL resources on unmount, and respects prefers-reduced-motion. The permanent geometry is the sphere; the six demo shape morphs are not exposed.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Open the built UI and confirm a centered dense sphere of roughly 25,000 particles renders with no demo shape buttons, sliders, color picker, text overlay, or gradient title.",
         "Confirm particle colors and size derive from tokens.css/custom properties and no #ff5900/#ffcc00 demo palette remains.",
@@ -117,8 +117,16 @@
         "Enable prefers-reduced-motion and confirm the stage renders a static sphere with no continuous drift, ripple, or pulse.",
         "Run the smoke test that mounts ParticleStage and changes its state prop across idle, listening, and thinking."
       ],
-      "evidence": [],
-      "notes": "fe.example.txt is the starting point: a 582-line single-file Three.js demo with 25,000 particles, Fibonacci sphere distribution at radius 1.5, BufferGeometry position/color/size attributes, PointsMaterial with additive blending, UnrealBloomPass/EffectComposer, a motion-trail render target, OrbitControls, and a requestAnimationFrame/clock delta loop. Assumptions for the Tessik prototype: keep the sphere particle field and morph infrastructure, remove the demo cube/torus/icosahedron/teapot/DNA buttons and all debug chrome, and drop or heavily tone down bloom/trails/orbit controls to match ADR 0009's calm minimal/no-gradient direction. The particle stage is the centerpiece visual for prototyping Mind states."
+      "evidence": [
+        "[2026-12-19T19:59:52Z] Verification: bun run tokens:check, bun run messages:check, tsc --noEmit strict, bun test (60 pass across 5 files), bun run build, ./init.sh all pass.",
+        "[2026-12-19T19:59:52Z] Built UI vite preview (1280x800): WebGL2 drawArrays POINTS count 25000; only .app and .particle-stage DOM; 0 buttons/inputs/overlays, body text empty; screenshot sphere bbox 440x440 centered (639.5,399.5) on rgb(21,19,19) canvas.",
+        "[2026-12-19T19:59:52Z] Tokens: added particle.size 0.035 to design/tokens.json + generated --particle-size; stage reads --surface-canvas, --particle-idle/listening/thinking-color, --particle-size from computed CSS custom properties; token tests guard particle token confinement and forbid #ff5900/#ffcc00 demo palette literals in UI sources.",
+        "[2026-12-19T19:59:52Z] Resize and lifecycle: viewport 1280x800 -> 900x600 updates canvas client/buffer 900x600 and sphere bbox 330x330 centered (449.5,299.5); harness unmount/remount cycles created 5 WebGL contexts and lost all 5, final canvas count 0 and active RAF 0.",
+        "[2026-12-19T19:59:52Z] Visibility: hidden visibilitychange cancelled RAF and froze draws over 400ms (raf 59, draws 61 unchanged, cancels 1); show resumed loop (raf 75, draws 77).",
+        "[2026-12-19T19:59:52Z] prefers-reduced-motion reduce: matchMedia true, 0 RAF requests over 1400ms, draw count stable at 3 (static), resize re-rendered once to 5 draws.",
+        "[2026-12-19T19:59:52Z] State prop smoke harness: ParticleStage mounted idle -> listening -> thinking changes data-particle-state and renders distinct token colors (avg RGB idle 195,174,102; listening 163,136,79; thinking 95,155,162); remount restores thinking; unmount disposes context and RAF."
+      ],
+      "notes": "fe.example.txt is the starting point: a 582-line single-file Three.js demo with 25,000 particles, Fibonacci sphere distribution at radius 1.5, BufferGeometry position/color/size attributes, PointsMaterial with additive blending, UnrealBloomPass/EffectComposer, a motion-trail render target, OrbitControls, and a requestAnimationFrame/clock delta loop. Assumptions for the Tessik prototype: keep the sphere particle field and morph infrastructure, remove the demo cube/torus/icosahedron/teapot/DNA buttons and all debug chrome, and drop or heavily tone down bloom/trails/orbit controls to match ADR 0009's calm minimal/no-gradient direction. The particle stage is the centerpiece visual for prototyping Mind states.\n[2026-12-19T19:56:08Z] Starting token-styled ParticleStage port; remove demo chrome, add visibility pause, resize, dispose, reduced motion, and state prop smoke coverage.\n[2026-12-19T19:59:52Z] Token-styled ParticleStage port complete: sphere-only 25k Three.js stage consumes particle tokens, demo chrome and shape morphs removed, visibility pause/resume, ResizeObserver/window resize, reduced-motion static render, idempotent dispose, and state prop idle/listening/thinking verified."
     },
     {
       "id": "fe-005",

@@ -64,3 +64,24 @@ Use this rubric after implementation and before final acceptance.
 - Missing evidence: none.
 - Required fixes: none.
 - Next review trigger: fe-004 completion.
+
+## Review: fe-004 (2026-12-19)
+
+| Category | Question | Score (0-2) | Notes |
+| --- | --- | --- | --- |
+| Correctness | Does the implemented behavior match the requested feature? | 2 | Token-styled `ParticleStage` renders a 25,000-particle Fibonacci sphere in WebGL2 with colors/size from computed CSS custom properties, maps `idle`/`listening`/`thinking` to token colors, handles resize, visibility pause, reduced-motion static rendering, and StrictMode-safe idempotent disposal; all demo chrome, shapes, and palette removed. |
+| Verification | Did the required checks actually run, with evidence? | 2 | `tokens:check`, `messages:check`, strict typecheck, 60 Bun tests (0 fail across 5 files, 7894 expect calls), Vite build (23 modules), `./init.sh`, and browser smoke covering particle count, DOM emptiness, resize, state colors, visibility pause/resume, reduced motion, and unmount/remount context cleanup. |
+| Scope discipline | Did the session stay inside the chosen feature scope? | 2 | Stage component, geometry/engine/token updates, tests, and demo removal only; particle animation behaviors remain fe-005+. |
+| Reliability | Does the result survive restart or rerun without repair? | 2 | Idempotent disposal releases WebGL contexts and RAF; repeated unmount/remount cycles verified; `./init.sh` and `tokens:check` pass from clean state. |
+| Maintainability | Is the code and documentation clear enough for the next session? | 2 | Stage tokens isolated in `stageTokens.ts`, strict lifecycle cleanup, token guard and geometry/stage tests updated, progress/handoff/quality docs updated. |
+| Handoff readiness | Can a fresh session continue work from repo artifacts only? | 2 | Next step fe-005, unused `demo.*` catalog entries, and TES-32/TES-33 mirror risk documented in progress/handoff. |
+
+### Verdict
+
+- Accept
+
+### Required Follow-Up
+
+- Missing evidence: none.
+- Required fixes: none.
+- Next review trigger: fe-005 completion.

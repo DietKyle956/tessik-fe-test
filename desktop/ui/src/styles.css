@@ -30,116 +30,16 @@ body {
   position: relative;
 }
 
-.container {
+.particle-stage {
   width: 100%;
   height: 100%;
   position: relative;
 }
 
-.ui {
-  position: absolute;
-  top: var(--space-4);
-  right: var(--space-4);
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  color: var(--text-primary);
-  z-index: 1000;
-}
-
-.controls {
-  position: absolute;
-  top: var(--space-4);
-  left: var(--space-4);
-  color: var(--text-primary);
-  z-index: 1000;
-}
-
-.control-group {
-  background: var(--surface-panel);
-  border: var(--border-width) solid var(--border-subtle);
-  border-radius: var(--radius-panel);
-  padding: var(--space-3);
-  margin-bottom: var(--space-3);
-}
-
-.slider-container {
-  margin-block: var(--space-2);
-  margin-inline: 0;
-}
-
-.slider-container label {
+.particle-stage canvas {
   display: block;
-  margin-bottom: var(--space-1);
-  color: var(--text-secondary);
-  font-size: var(--font-size-metadata);
-  line-height: var(--line-height-metadata);
-}
-
-input[type="range"] {
-  width: 200px;
-  margin-right: var(--space-2);
-  accent-color: var(--accent-primary);
-}
-
-input[type="color"] {
-  width: 50px;
-  height: 25px;
-  background: var(--surface-panel);
-  border: var(--border-width) solid var(--border-subtle);
-  border-radius: var(--radius-control);
-  cursor: pointer;
-}
-
-.ui > * {
-  margin-bottom: var(--space-2);
-}
-
-.button {
-  cursor: pointer;
-  padding: var(--space-2) var(--space-3);
-  background-color: var(--surface-panel);
-  border: var(--border-width) solid var(--border-subtle);
-  border-radius: var(--radius-control);
-  color: var(--text-primary);
-  font-family: var(--font-family-sans);
-  font-size: var(--font-size-body);
-  line-height: var(--line-height-body);
-  transition:
-    color var(--motion-duration-fast) var(--motion-easing),
-    background-color var(--motion-duration-fast) var(--motion-easing),
-    border-color var(--motion-duration-fast) var(--motion-easing);
-  width: 140px;
-  text-align: center;
-}
-
-.button:hover {
-  background-color: var(--surface-elevated);
-  border-color: var(--border-strong);
-}
-
-.button.active {
-  background-color: var(--selection-background);
-  border-color: var(--accent-primary);
-  color: var(--selection-foreground);
-}
-
-.title {
-  margin-bottom: var(--space-4);
-  color: var(--text-primary);
-  font-size: var(--font-size-display);
-  line-height: var(--line-height-display);
-  font-weight: bold;
-}
-
-.info {
-  position: absolute;
-  bottom: var(--space-4);
-  left: var(--space-4);
-  color: var(--text-secondary);
-  font-size: var(--font-size-metadata);
-  line-height: var(--line-height-metadata);
-  pointer-events: none;
+  width: 100%;
+  height: 100%;
 }
 
 :focus-visible {

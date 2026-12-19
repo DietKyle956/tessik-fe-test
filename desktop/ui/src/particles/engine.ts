@@ -1,384 +1,234 @@
 import * as THREE from "three";
-import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
-import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
-import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import { GammaCorrectionShader } from "three/addons/shaders/GammaCorrectionShader.js";
 import {
   createFibonacciSpherePositions,
-  createShapeTargets,
   NUM_PARTICLES,
   SPHERE_RADIUS,
 } from "./geometry";
-import type { ParticleDemoController, ParticleShape } from "./types";
+import { readParticleStageTokens } from "./stageTokens";
+import type { ParticleState, ParticleStageController } from "./types";
 
-export type { ParticleDemoController, ParticleShape } from "./types";
-export { PARTICLE_SHAPES } from "./types";
+const ROTATION_SPEED_Y = 0.12;
+const ROTATION_SPEED_X = 0.035;
+const MAX_FRAME_DELTA_SECONDS = 0.1;
 
-interface ParticleParams {
-  particleSize: number;
-  particleColor: number;
-  rotationSpeed: number;
-  bloomStrength: number;
-  bloomRadius: number;
-  bloomThreshold: number;
-  ambientLightIntensity: number;
-  directionalLightIntensity: number;
-  motionTrail: number;
+function brightnessFactorForIndex(index: number): number {
+  const raw = Math.sin(index * 12.9898 + 78.233) * 43758.5453;
+  const fraction = raw - Math.floor(raw);
+  return 0.45 + fraction * 0.55;
 }
 
-const ANIMATION_DURATION = 1.5;
-
-export function createParticleDemo(
+export function createParticleStage(
   container: HTMLElement,
-): ParticleDemoController {
-  const params: ParticleParams = {
-    particleSize: 0.035,
-    particleColor: 0xff5900,
-    rotationSpeed: 0.1,
-    bloomStrength: 0.8,
-    bloomRadius: 0.5,
-    bloomThreshold: 0.85,
-    ambientLightIntensity: 0.7,
-    directionalLightIntensity: 1,
-    motionTrail: 0.3,
-  };
-
-  function getContainerSize(): { width: number; height: number } {
-    const width = container.clientWidth || window.innerWidth || 1;
-    const height = container.clientHeight || window.innerHeight || 1;
-    return { width, height };
-  }
-
-  const initialSize = getContainerSize();
+  options?: { state?: ParticleState },
+): ParticleStageController {
+  const tokens = readParticleStageTokens(container);
+  const doc = container.ownerDocument;
+  const win = doc.defaultView ?? window;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x050505);
-  scene.fog = new THREE.Fog(0x050505, 10, 50);
+  const canvasColor = new THREE.Color(tokens.canvasColor);
+  scene.background = canvasColor;
 
-  const camera = new THREE.PerspectiveCamera(
-    60,
-    initialSize.width / initialSize.height,
-    0.1,
-    1000,
-  );
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
   camera.position.z = 5;
+  camera.lookAt(0, 0, 0);
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setSize(initialSize.width, initialSize.height);
-  renderer.setPixelRatio(window.devicePixelRatio);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1;
+  renderer.setClearColor(canvasColor, 1);
   container.appendChild(renderer.domElement);
 
-  const trailScene = new THREE.Scene();
-  const trailCamera = camera.clone();
-  const trailTexture = new THREE.WebGLRenderTarget(
-    initialSize.width,
-    initialSize.height,
-    {
-      minFilter: THREE.LinearFilter,
-      magFilter: THREE.LinearFilter,
-      format: THREE.RGBAFormat,
-    },
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute(
+    "position",
+    new THREE.BufferAttribute(
+      createFibonacciSpherePositions(NUM_PARTICLES, SPHERE_RADIUS),
+      3,
+    ),
   );
 
-  const ambientLight = new THREE.AmbientLight(
-    0xffffff,
-    params.ambientLightIntensity,
-  );
-  scene.add(ambientLight);
+  const brightness = new Float32Array(NUM_PARTICLES);
+  for (let i = 0; i < NUM_PARTICLES; i++) {
+    brightness[i] = brightnessFactorForIndex(i);
+  }
 
-  const directionalLight = new THREE.DirectionalLight(
-    0xffffff,
-    params.directionalLightIntensity,
-  );
-  directionalLight.position.set(1, 3, 2);
-  directionalLight.castShadow = true;
-  scene.add(directionalLight);
+  const colorArray = new Float32Array(NUM_PARTICLES * 3);
+  const colorAttribute = new THREE.BufferAttribute(colorArray, 3);
+  colorAttribute.setUsage(THREE.DynamicDrawUsage);
+  geometry.setAttribute("color", colorAttribute);
 
-  const composer = new EffectComposer(renderer);
-  const renderPass = new RenderPass(scene, camera);
-  composer.addPass(renderPass);
-
-  const bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(initialSize.width, initialSize.height),
-    params.bloomStrength,
-    params.bloomRadius,
-    params.bloomThreshold,
-  );
-  composer.addPass(bloomPass);
-
-  const gammaCorrectionPass = new ShaderPass(GammaCorrectionShader);
-  composer.addPass(gammaCorrectionPass);
-
-  const trailComposer = new EffectComposer(renderer, trailTexture);
-  const trailRenderPass = new RenderPass(trailScene, trailCamera);
-  trailComposer.addPass(trailRenderPass);
-
-  const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = true;
-  controls.dampingFactor = 0.1;
-  controls.rotateSpeed = 0.5;
-  controls.minDistance = 2;
-  controls.maxDistance = 10;
-
-  controls.addEventListener("start", () => {
-    document.body.style.cursor = "grabbing";
-  });
-  controls.addEventListener("end", () => {
-    document.body.style.cursor = "grab";
-  });
-
-  const positionsArray = createFibonacciSpherePositions(
-    NUM_PARTICLES,
-    SPHERE_RADIUS,
-  );
-  const colorsArray = new Float32Array(NUM_PARTICLES * 3);
-  const sizesArray = new Float32Array(NUM_PARTICLES);
-  let targetPositions: Float32Array = new Float32Array(positionsArray);
-
-  const particleGeometry = new THREE.BufferGeometry();
-  const positionAttribute = new THREE.BufferAttribute(positionsArray, 3);
-  const colorAttribute = new THREE.BufferAttribute(colorsArray, 3);
-  const sizeAttribute = new THREE.BufferAttribute(sizesArray, 1);
-  particleGeometry.setAttribute("position", positionAttribute);
-  particleGeometry.setAttribute("color", colorAttribute);
-  particleGeometry.setAttribute("size", sizeAttribute);
-
-  const particleMaterial = new THREE.PointsMaterial({
-    size: params.particleSize,
+  const material = new THREE.PointsMaterial({
+    size: tokens.particleSize,
     vertexColors: true,
-    blending: THREE.AdditiveBlending,
-    depthTest: true,
-    depthWrite: false,
+    sizeAttenuation: true,
     transparent: true,
     opacity: 0.9,
-    sizeAttenuation: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
   });
 
-  const particleSystem = new THREE.Points(particleGeometry, particleMaterial);
-  scene.add(particleSystem);
+  const points = new THREE.Points(geometry, material);
+  scene.add(points);
 
-  const trailParticles = particleSystem.clone();
-  trailScene.add(trailParticles);
-
-  const trailMaterial = new THREE.ShaderMaterial({
-    uniforms: {
-      tDiffuse: { value: null },
-      opacity: { value: 0.9 },
-    },
-    vertexShader: `
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: `
-      uniform sampler2D tDiffuse;
-      uniform float opacity;
-      varying vec2 vUv;
-      void main() {
-        vec4 texel = texture2D(tDiffuse, vUv);
-        gl_FragColor = opacity * texel;
-      }
-    `,
-  });
-
-  const trailPass = new ShaderPass(trailMaterial);
-  trailPass.renderToScreen = true;
-  composer.addPass(trailPass);
-
-  const tempColor = new THREE.Color();
-  const clock = new THREE.Clock();
-  let animationProgress = 1;
-  let disposed = false;
-  let rafId = 0;
-
-  function updateParticleSystem(): void {
-    if (disposed) {
-      return;
-    }
-
+  const baseColor = new THREE.Color();
+  const applyStateColor = (state: ParticleState): void => {
+    baseColor.set(tokens.stateColors[state]);
     for (let i = 0; i < NUM_PARTICLES; i++) {
-      tempColor.setHex(params.particleColor);
-      tempColor.offsetHSL(0, 0, (Math.random() - 0.5) * 0.5);
-      colorsArray[i * 3] = tempColor.r;
-      colorsArray[i * 3 + 1] = tempColor.g;
-      colorsArray[i * 3 + 2] = tempColor.b;
-
-      sizesArray[i] = params.particleSize * (0.8 + Math.random() * 0.4);
+      const factor = brightness[i]!;
+      const offset = i * 3;
+      colorArray[offset] = Math.min(1, baseColor.r * factor);
+      colorArray[offset + 1] = Math.min(1, baseColor.g * factor);
+      colorArray[offset + 2] = Math.min(1, baseColor.b * factor);
     }
-
     colorAttribute.needsUpdate = true;
-    sizeAttribute.needsUpdate = true;
-    particleMaterial.size = params.particleSize;
-  }
+  };
 
-  function morphToShape(shape: ParticleShape): void {
-    if (disposed) {
+  let currentState: ParticleState = options?.state ?? "idle";
+  applyStateColor(currentState);
+
+  let disposed = false;
+  let rafId: number | null = null;
+  let lastFrameTime: number | null = null;
+  let viewportWidth = 0;
+  let viewportHeight = 0;
+
+  const mediaQuery =
+    typeof win.matchMedia === "function"
+      ? win.matchMedia("(prefers-reduced-motion: reduce)")
+      : null;
+  let reducedMotion = mediaQuery?.matches ?? false;
+
+  const renderFrame = (): void => {
+    if (disposed) return;
+    if (viewportWidth <= 0 || viewportHeight <= 0) return;
+    renderer.render(scene, camera);
+  };
+
+  const resize = (): void => {
+    if (disposed) return;
+
+    const rect = container.getBoundingClientRect();
+    const width = Math.floor(rect.width > 0 ? rect.width : container.clientWidth);
+    const height = Math.floor(
+      rect.height > 0 ? rect.height : container.clientHeight,
+    );
+
+    if (width <= 0 || height <= 0) {
+      viewportWidth = 0;
+      viewportHeight = 0;
       return;
     }
 
-    targetPositions = createShapeTargets(shape, NUM_PARTICLES);
-    animationProgress = 0;
-  }
-
-  function onWindowResize(): void {
-    if (disposed) {
-      return;
-    }
-
-    const { width, height } = getContainerSize();
+    viewportWidth = width;
+    viewportHeight = height;
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
-    renderer.setSize(width, height);
-    composer.setSize(width, height);
-    trailTexture.setSize(width, height);
-    trailComposer.setSize(width, height);
-  }
-
-  function onDoubleClick(): void {
-    if (disposed) {
-      return;
-    }
-
-    camera.position.set(0, 0, 5);
-    camera.lookAt(0, 0, 0);
-    controls.reset();
-  }
-
-  function animate(): void {
-    if (disposed) {
-      return;
-    }
-
-    rafId = requestAnimationFrame(animate);
-
-    const delta = clock.getDelta();
-    particleSystem.rotation.y += delta * params.rotationSpeed;
-
-    if (animationProgress < 1) {
-      animationProgress += delta / ANIMATION_DURATION;
-      animationProgress = Math.min(animationProgress, 1);
-
-      const morphFactor = delta / ANIMATION_DURATION;
-      for (let i = 0; i < NUM_PARTICLES * 3; i++) {
-        positionsArray[i] =
-          positionsArray[i]! +
-          (targetPositions[i]! - positionsArray[i]!) * morphFactor;
-      }
-      positionAttribute.needsUpdate = true;
-    }
-
-    renderer.setRenderTarget(trailTexture);
-    renderer.render(scene, camera);
-    renderer.setRenderTarget(null);
-
-    controls.update();
-    composer.render();
-  }
-
-  function setParticleSize(size: number): void {
-    if (disposed) {
-      return;
-    }
-
-    params.particleSize = size;
-    updateParticleSystem();
-  }
-
-  function setRotationSpeed(speed: number): void {
-    if (disposed) {
-      return;
-    }
-
-    params.rotationSpeed = speed;
-  }
-
-  function setParticleColor(hex: string): void {
-    if (disposed) {
-      return;
-    }
-
-    params.particleColor = new THREE.Color(hex).getHex();
-    updateParticleSystem();
-  }
-
-  function setBloomStrength(strength: number): void {
-    if (disposed) {
-      return;
-    }
-
-    params.bloomStrength = strength;
-    bloomPass.strength = strength;
-  }
-
-  function setMotionTrail(trail: number): void {
-    if (disposed) {
-      return;
-    }
-
-    params.motionTrail = trail;
-  }
-
-  function dispose(): void {
-    if (disposed) {
-      return;
-    }
-
-    disposed = true;
-    cancelAnimationFrame(rafId);
-    window.removeEventListener("resize", onWindowResize, false);
-    renderer.domElement.removeEventListener("dblclick", onDoubleClick);
-    controls.dispose();
-
-    scene.clear();
-    trailScene.clear();
-    particleGeometry.dispose();
-    particleMaterial.dispose();
-    trailMaterial.dispose();
-
-    const disposePasses = (targetComposer: EffectComposer): void => {
-      for (const pass of targetComposer.passes) {
-        const maybeDisposable = pass as unknown as { dispose?: () => void };
-        if (typeof maybeDisposable.dispose === "function") {
-          maybeDisposable.dispose();
-        }
-      }
-    };
-
-    disposePasses(trailComposer);
-    trailComposer.dispose();
-    trailTexture.dispose();
-
-    disposePasses(composer);
-    composer.dispose();
-
-    renderer.dispose();
-
-    if (renderer.domElement.parentNode === container) {
-      container.removeChild(renderer.domElement);
-    } else if (renderer.domElement.parentNode !== null) {
-      renderer.domElement.remove();
-    }
-  }
-
-  updateParticleSystem();
-  window.addEventListener("resize", onWindowResize, false);
-  renderer.domElement.addEventListener("dblclick", onDoubleClick);
-  morphToShape("sphere");
-  animate();
-
-  return {
-    setParticleSize,
-    setRotationSpeed,
-    setParticleColor,
-    setBloomStrength,
-    setMotionTrail,
-    morphToShape,
-    dispose,
+    renderer.setPixelRatio(Math.min(win.devicePixelRatio || 1, 2));
+    renderer.setSize(width, height, false);
+    renderFrame();
   };
+
+  const stopAnimation = (): void => {
+    if (rafId !== null) {
+      win.cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    lastFrameTime = null;
+  };
+
+  function scheduleAnimation(): void {
+    if (disposed || reducedMotion || doc.hidden || rafId !== null) return;
+    rafId = win.requestAnimationFrame(tick);
+  }
+
+  function tick(time: number): void {
+    rafId = null;
+    if (disposed || reducedMotion || doc.hidden) {
+      lastFrameTime = null;
+      return;
+    }
+
+    if (lastFrameTime === null) {
+      lastFrameTime = time;
+    }
+
+    const delta = Math.min(
+      Math.max(0, (time - lastFrameTime) / 1000),
+      MAX_FRAME_DELTA_SECONDS,
+    );
+    lastFrameTime = time;
+
+    points.rotation.y += delta * ROTATION_SPEED_Y;
+    points.rotation.x += delta * ROTATION_SPEED_X;
+    renderFrame();
+    scheduleAnimation();
+  }
+
+  const handleVisibilityChange = (): void => {
+    if (doc.hidden) {
+      stopAnimation();
+      return;
+    }
+
+    lastFrameTime = null;
+    resize();
+    scheduleAnimation();
+  };
+
+  const handleReducedMotionChange = (event: MediaQueryListEvent): void => {
+    reducedMotion = event.matches;
+    if (reducedMotion) {
+      stopAnimation();
+      renderFrame();
+      return;
+    }
+
+    lastFrameTime = null;
+    resize();
+    scheduleAnimation();
+  };
+
+  const resizeObserver =
+    typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(() => resize())
+      : null;
+  resizeObserver?.observe(container);
+  win.addEventListener("resize", resize);
+  doc.addEventListener("visibilitychange", handleVisibilityChange);
+  mediaQuery?.addEventListener("change", handleReducedMotionChange);
+
+  resize();
+  if (!doc.hidden && !reducedMotion) {
+    scheduleAnimation();
+  }
+
+  const setState = (next: ParticleState): void => {
+    if (disposed) return;
+    currentState = next;
+    applyStateColor(currentState);
+    renderFrame();
+  };
+
+  const dispose = (): void => {
+    if (disposed) return;
+    disposed = true;
+
+    stopAnimation();
+    doc.removeEventListener("visibilitychange", handleVisibilityChange);
+    win.removeEventListener("resize", resize);
+    mediaQuery?.removeEventListener("change", handleReducedMotionChange);
+    resizeObserver?.disconnect();
+
+    scene.remove(points);
+    geometry.dispose();
+    material.dispose();
+    renderer.dispose();
+    if (typeof renderer.forceContextLoss === "function") {
+      renderer.forceContextLoss();
+    }
+
+    const canvas = renderer.domElement;
+    canvas.parentNode?.removeChild(canvas);
+  };
+
+  return { setState, dispose };
 }

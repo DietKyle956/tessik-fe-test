@@ -17,7 +17,7 @@ A quality snapshot for each product domain and architectural layer. Both agents 
 
 | Domain | Grade | Verification | Agent Legibility | Test Stability | Key Gaps | Last Updated |
 |--------|-------|-------------|-----------------|---------------|----------|-------------|
-| Desktop UI scaffold | B | `bun run tokens:check`, `bun run messages:check`, `bun run typecheck`, `bun test`, `bun run build`, browser smoke | High: Vite config, React entry, engine modules separated, catalog-driven copy | Stable: 58 deterministic tests across 4 files (geometry, tokens, messages, locale formatting) | Demo chrome and particle demo palette remain until fe-004 | 2026-12-19 |
+| Desktop UI scaffold | B | `bun run tokens:check`, `bun run messages:check`, `bun run typecheck`, `bun test`, `bun run build`, browser smoke | High: Vite config, React entry, engine modules separated, token-driven ParticleStage | Stable: 60 deterministic tests across 5 files (geometry, tokens, messages, locale formatting, stage tokens) | Particle motion pending fe-005..fe-008; unused `demo.*` catalog entries remain; automated browser suite deferred to fe-023 | 2026-12-19 |
 | Design system | B | `bun run tokens:check`, `bun run messages:check`, token/message tests, browser computed styles and locale smoke | High: single `design/tokens.json` and `design/messages/en.json` sources, generated CSS/TS accessors | Stable: drift, mapping, scales, WCAG contrast, particle token, vocabulary/source-scan, locale formatting tests | TES-32/TES-33 schema mirrors TBD; adding a locale requires data file + regeneration | 2026-12-19 |
 | Cards / Tasks / Activity / Conversation / Settings | - | - | - | - | Deferred to fe-014..fe-020 | - |
 
@@ -25,8 +25,8 @@ A quality snapshot for each product domain and architectural layer. Both agents 
 
 | Layer | Grade | Boundary Enforcement | Agent Legibility | Key Gaps | Last Updated |
 |-------|-------|---------------------|-----------------|----------|-------------|
-| desktop/ui scaffold | B | Vite root; no CDN/importmap; Three.js pinned; tokens.css generated from design/tokens.json; messages.ts generated from design/messages/en.json | High: `src/particles/engine.ts` controller contract; source scanner blocks literal copy | Demo chrome to be replaced in fe-004 | 2026-12-19 |
-| Renderer / React shell | B | `src/main.tsx` -> `App.tsx` -> `DemoChrome.tsx`; semantic CSS tokens only; all copy via generated accessors; numbers via `src/lib/format.ts` | High: StrictMode-safe engine lifecycle; locale formatting isolated | UI tests beyond geometry/tokens/messages/format pending browser suite fe-023 | 2026-12-19 |
+| desktop/ui scaffold | B | Vite root; no CDN/importmap; Three.js pinned; tokens.css generated from design/tokens.json; messages.ts generated from design/messages/en.json | High: `src/particles/engine.ts` controller contract; `ParticleStage.tsx` token-driven stage; source scanner blocks literal copy | Particle Idle/Listening/Thinking motion pending fe-005..fe-008; automated browser suite deferred fe-023 | 2026-12-19 |
+| Renderer / React shell | B | `src/main.tsx` -> `App.tsx` -> `ParticleStage.tsx`; semantic CSS tokens only and computed CSS custom properties for particle color/size; no demo chrome; numbers via `src/lib/format.ts` | High: StrictMode-safe WebGL lifecycle with visibility pause, resize handling, reduced-motion static rendering, and idempotent disposal; locale formatting isolated | UI tests beyond geometry/tokens/messages/format/stage-tokens pending browser suite fe-023 | 2026-12-19 |
 | Transport / Tauri / Hub | - | - | - | fe-011..fe-013 not started | - |
 
 ## Change History
@@ -54,3 +54,11 @@ A quality snapshot for each product domain and architectural layer. Both agents 
 - Domoted: none.
 - New gaps identified: sibling TES-32/TES-33 sources still unimplemented and mirrored here; additional locales need a new data file plus regeneration.
 - Gaps closed: fe-003 plain-language message catalog and locale formatting complete.
+
+### 2026-12-19 (fe-004)
+
+- Changes: Added `desktop/ui/src/particles/ParticleStage.tsx`, `stageTokens.ts`, `stageTokens.test.ts`; rewrote `types.ts`, `geometry.ts`, `engine.ts`, `geometry.test.ts`, `App.tsx`, `styles.css`; deleted `DemoChrome.tsx`; added particle.size `0.035` to `design/tokens.json` and regenerated `tokens.css` (`--particle-size: 0.035`); expanded `tokens.test.ts` with a particle size exact-property guard and removed the demo palette/fe.example reference scan. The stage renders a 25,000-particle Fibonacci sphere (radius 1.5) in WebGL2 using computed CSS custom properties for color/size, with resize handling, visibility pause, reduced-motion static rendering, and StrictMode-safe idempotent disposal; demo shapes, chrome, and palette removed.
+- Domains promoted: Desktop UI scaffold remains B (demo chrome gap closed; 60 tests across 5 files, browser-verified token-driven stage). Design system remains B.
+- Domoted: none.
+- New gaps identified: particle Idle/Listening/Thinking motion pending fe-005..fe-008; unused `demo.*` catalog entries remain in `design/messages/en.json` and generated `messages.ts`; sibling TES-32/TES-33 still unimplemented and mirrored here.
+- Gaps closed: demo chrome, demo shapes, and demo palette removed; particle token consumption, resize, visibility pause, reduced-motion static rendering, and WebGL disposal verified.

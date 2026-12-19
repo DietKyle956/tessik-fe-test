@@ -399,6 +399,23 @@ describe("particle color tokens", () => {
     expect(new Set([idle, listening, thinking]).size).toBe(3);
   });
 
+  test("particle size resolves to 0.035", () => {
+    expect(variableValue("--particle-size")).toBe("0.035");
+  });
+
+  test("only the expected particle custom properties are declared", () => {
+    const declaredParticleVariables = [...CUSTOM_PROPERTIES.keys()]
+      .filter((name) => name.startsWith("--particle-"))
+      .sort();
+
+    expect(declaredParticleVariables).toEqual([
+      "--particle-idle-color",
+      "--particle-listening-color",
+      "--particle-size",
+      "--particle-thinking-color",
+    ]);
+  });
+
   test("particle color literals and custom properties are confined to generated tokens.css", () => {
     const forbiddenVariable =
       /--particle-(?:idle|listening|thinking)-color\s*:/i;
@@ -420,6 +437,25 @@ describe("particle color tokens", () => {
       }
       if (forbiddenHex.test(content)) {
         violations.push(`${file}: contains a particle color literal`);
+      }
+    }
+
+    expect(violations).toEqual([]);
+  });
+
+  test("UI sources contain no removed demo palette literals or fe.example reference", () => {
+    const violations: string[] = [];
+
+    for (const file of collectSourceFiles(UI_SRC_DIR)) {
+      if (resolve(file) === resolve(TOKENS_CSS_FILE)) continue;
+      if (resolve(file) === resolve(TEST_FILE)) continue;
+
+      const content = readFileSync(file, "utf8");
+      if (/#ff5900|#ffcc00/i.test(content)) {
+        violations.push(`${file}: contains a removed demo palette literal`);
+      }
+      if (/fe\.example\.txt/i.test(content)) {
+        violations.push(`${file}: references fe.example.txt`);
       }
     }
 
