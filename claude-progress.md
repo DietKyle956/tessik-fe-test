@@ -17,8 +17,8 @@ agents do not update it automatically.
 
 - Repository root: /home/dietkyle/projects/tessik-fe-test
 - Standard startup path: `./init.sh`
-- Standard verification path: `./verify-state.py` (plus `true`)
-- Current highest-priority unfinished feature: fe-001 Scaffold the Desktop UI with Bun, Vite, React 19, and strict TypeScript
+- Standard verification path: `./init.sh` (runs `verify-state.py`, `bun install --frozen-lockfile`, `bun run typecheck`, `bun test`, `bun run build` in `desktop/ui`)
+- Current highest-priority unfinished feature: fe-002 Adopt the exact Curved dark palette and generated design tokens
 - Current blocker: none
 
 ## Session Log
@@ -46,3 +46,15 @@ agents do not update it automatically.
 - Files or artifacts updated: feature_list.json, claude-progress.md
 - Known risk or unresolved issue: Exact particle color tokens and ripple/drift amplitudes are assumptions to tune in the prototype; Listening voice input is modeled as a flag only (V1 composer has no voice capture); prototype state driver must be dev-only before production integration.
 - Next best step: Start fe-001 (Bun/Vite/React 19/TS strict scaffold), then fe-004 particle stage foundation.
+
+### Session 003
+
+- Date: 2026-12-19
+- Goal: Complete fe-001 - scaffold desktop/ui with Bun, Vite, React 19, strict TypeScript, and migrate fe.example.txt into source modules.
+- Completed: Created desktop/ui package with exact pinned dependencies (react 19.3.1, react-dom 19.3.1, three 0.162.0, vite 8.4.4, @vitejs/plugin-react 6.3.1, typescript 7.1.2); strict tsconfig; vite config; index.html with #root and no importmap/CDN; React 19 StrictMode entry and App; DemoChrome controls migrated from fe.example.txt; styles.css migrated; Three.js demo engine ported into src/particles/{types,geometry,engine,geometry.test}.ts with idempotent disposal; bun.lock committed. Updated init.sh install/verify/start to use desktop/ui and added root .gitignore.
+- Verification run: bun install; bun install --frozen-lockfile; bun run typecheck (tsc --noEmit strict); bun test (13 pass); bun run build (vite production build); browser smoke against vite preview (canvas 1280x800 with WebGL, 6 shape buttons, 4 sliders, color input, title/info chrome, no importmap, no errors; shape click and particle size slider update React state; screenshot pixel check shows rendered orange particles); ./init.sh passes.
+- Evidence captured: Typecheck clean, 13 Bun tests pass, Vite build succeeds, browser smoke has zero errors and renders the Three.js particle sphere from src modules; Three.js pinned at 0.162.0 with no unpkg/importmap references.
+- Commits: (recorded in this session commit)
+- Files or artifacts updated: desktop/ui/package.json, bun.lock, tsconfig.json, vite.config.ts, index.html, src/main.tsx, src/App.tsx, src/DemoChrome.tsx, src/styles.css, src/particles/*, init.sh, .gitignore, claude-progress.md, quality-document.md, session-handoff.md, feature_list.json, feature-events.jsonl
+- Known risk or unresolved issue: Demo chrome and demo colors are intentionally still present; fe-004 removes demo chrome and switches the stage to token-based styling, reduced motion, and visibility pause. fe-002/fe-003 still depend on the shared design token and message sources being defined or mirrored.
+- Next best step: Start fe-002 (Curved dark palette and generated design tokens) or fe-004 if tokens are not yet available; verify token source strategy first.

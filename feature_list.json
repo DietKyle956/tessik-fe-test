@@ -35,15 +35,23 @@
       "area": "foundation",
       "title": "Scaffold the Desktop UI with Bun, Vite, React 19, and strict TypeScript",
       "user_visible_behavior": "The frontend boots a React 19 and strict TypeScript UI through Bun and Vite, with the single-file fe.example.txt demo migrated into application source modules.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Run bun install --frozen-lockfile and bun run build.",
         "Run tsc --noEmit with strict mode enabled.",
         "Open the built UI and confirm the app root renders from src/, not from fe.example.txt.",
         "Confirm Three.js is a pinned dependency instead of an unpkg import map."
       ],
-      "evidence": [],
-      "notes": "Based on docs/adr/0009-desktop-app-and-shared-design-system.md (shared React/TypeScript UI in desktop/ui) and docs/architecture/workspace.md (Bun-only toolchain; desktop/ui uses bun test). fe.example.txt currently loads three@0.162.0 from unpkg via an import map."
+      "evidence": [
+        "[2026-12-19T19:37:06Z] bun install --frozen-lockfile: checked 38 installs, no changes",
+        "[2026-12-19T19:37:06Z] bun run typecheck (tsc --noEmit strict): exit 0",
+        "[2026-12-19T19:37:06Z] bun test: 13 pass, 0 fail (geometry tests)",
+        "[2026-12-19T19:37:06Z] bun run build: vite production build succeeded (32 modules transformed)",
+        "[2026-12-19T19:37:06Z] Browser smoke vs vite preview: #root canvas 1280x800 with WebGL, 6 shape buttons, 4 sliders, color input, title/info chrome, no importmap, zero console/page errors; Cube click and particle-size slider update React state; screenshot pixel check shows rendered orange particle field",
+        "[2026-12-19T19:37:06Z] grep desktop/ui index.html/src/dist: no unpkg, importmap, or fe.example references; three pinned 0.162.0 in package.json and bun.lock",
+        "[2026-12-19T19:37:06Z] ./init.sh: passes verify-state, frozen install, typecheck, tests, build"
+      ],
+      "notes": "Based on docs/adr/0009-desktop-app-and-shared-design-system.md (shared React/TypeScript UI in desktop/ui) and docs/architecture/workspace.md (Bun-only toolchain; desktop/ui uses bun test). fe.example.txt currently loads three@0.162.0 from unpkg via an import map.\n[2026-12-19T19:33:24Z] Session 003: scaffolding desktop/ui with Bun, Vite, React 19, strict TypeScript, and migrating fe.example.txt into src modules."
     },
     {
       "id": "fe-002",

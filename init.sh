@@ -5,10 +5,10 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT_DIR"
 
-# Replace these commands with the correct commands for your repository.
-INSTALL_CMD=(true)
-VERIFY_CMD=(true)
-START_CMD=(python3 -m http.server 8000)
+# Desktop UI toolchain (Bun, Vite, React 19, strict TypeScript).
+INSTALL_CMD=(bash -c 'cd desktop/ui && bun install --frozen-lockfile')
+VERIFY_CMD=(bash -c 'cd desktop/ui && bun run typecheck && bun test && bun run build')
+START_CMD=(bash -c 'cd desktop/ui && exec bun run dev -- --host 127.0.0.1')
 
 echo "==> Working directory: $PWD"
 echo "==> Syncing dependencies"
