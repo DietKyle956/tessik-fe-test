@@ -8,6 +8,12 @@ function renderApp(): string {
   return renderToStaticMarkup(<App />);
 }
 
+function composerForm(html: string): string {
+  const match = html.match(/<form[^>]*data-composer=""[^>]*>.*?<\/form>/s);
+  expect(match).not.toBeNull();
+  return match![0];
+}
+
 function railDestinations(html: string): string[] {
   return [
     ...html.matchAll(
@@ -58,15 +64,32 @@ describe("App shell", () => {
 
   test("renders the composer with unscoped copy and the particle stage", () => {
     const html = renderApp();
+    const form = composerForm(html);
 
     expect(html).toContain('data-composer=""');
     expect(html).toContain('data-composer-region=""');
-    expect(html).toContain('data-composer-input=""');
     expect(html).toContain('data-composer-scope=""');
     expect(html).toContain(getMessage("shell.composer.scopeAll"));
     expect(html).toContain(
       `aria-label="${getMessage("shell.composer.region")}"`,
     );
+    expect(form).toContain("<textarea");
+    expect(form).toMatch(
+      /<textarea(?=[^>]*data-composer-input="")(?=[^>]*rows="2")[^>]*>/,
+    );
+    expect(form).toContain(`aria-label="${getMessage("composer.label")}"`);
+    expect(form).toContain(
+      `placeholder="${getMessage("composer.placeholder")}"`,
+    );
+    expect(form).toMatch(
+      /<button(?=[^>]*class="app-composer-send")(?=[^>]*type="submit")[^>]*>/,
+    );
+    expect(form).toContain(getMessage("composer.send"));
+    expect(form).not.toContain("<input");
+    expect(form).not.toContain('type="file"');
+    expect(form).not.toContain("data-attachment");
+    expect(form).not.toContain("data-voice-listening");
+    expect(form).not.toContain(getMessage("prototype.voiceListening"));
     expect(html).toContain('class="particle-stage"');
     expect(html).toContain('data-particle-state="idle"');
   });

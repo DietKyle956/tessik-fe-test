@@ -190,3 +190,24 @@ Use this rubric after implementation and before final acceptance.
 - Missing evidence: none.
 - Required fixes: none.
 - Next review trigger: fe-010 completion.
+
+## Review: fe-010 (2026-12-19)
+
+| Category | Question | Score (0-2) | Notes |
+| --- | --- | --- | --- |
+| Correctness | Does the implemented behavior match the requested feature? | 2 | Multiline textarea sends on Enter, Ctrl+Enter, and Meta+Enter while Shift+Enter inserts a newline and composition/Alt are ignored; blank drafts are rejected. Submits build `{type:"send_message", payload:{text, projectId?}}` with projectId only under active Project focus, dispatch via App prop or temporary local sink, clear/blur, optimistically mark busy, and drive particle Listening/Thinking. Busy steering status renders live steered/queued-steering/queued-follow-up counts from stream updates in role=status; Settings hides composer; no attachments or voice capture. |
+| Verification | Did the required checks actually run, with evidence? | 2 | tokens:check, messages:check, strict tsc, 285 Bun tests (0 fail across 19 files, 264,788 expect calls; +30 composer state/SSR tests), Vite build (41 modules, 717.20 kB), `./init.sh`, dev browser smoke (multiline keyboard, Ctrl/Meta send, scoped/unscoped payloads, dev stream steering statuses, particle states, Settings/Conversation visibility, zero errors) and production preview smoke (textarea+send only, no driver/voice/attachment inputs, multiline send, Thinking, Settings hidden, no dev markers, zero errors). |
+| Scope discipline | Did the session stay inside the chosen feature scope? | 2 | Changes limited to composer state/component/dispatch, App/turn-stream wiring, dev-only prototype stream simulation, composer styles, catalog copy, and tests/docs; Hub transport and contract wiring remain fe-011/fe-012. |
+| Reliability | Does the result survive restart or rerun without repair? | 2 | Pure composer reducer/key/command functions with deterministic tests and no-op reference equality; stream unsubscribe cleanup; production tree-shakes dev controls/markers; `./init.sh` and generator drift checks pass from clean state. |
+| Maintainability | Is the code and documentation clear enough for the next session? | 2 | Pure `composerState.ts` isolates protocol/key/turn logic, presentational `Composer.tsx` is SSR-tested, temporary `commandDispatch.ts` seam is explicit, App wiring and dev driver are small; progress/handoff/quality docs updated. |
+| Handoff readiness | Can a fresh session continue work from repo artifacts only? | 2 | Next step fe-011, temporary sink/App stream props, empty live Project list, unused catalog entries, and TES-32/TES-33 mirror risk documented in progress/handoff. |
+
+### Verdict
+
+- Accept
+
+### Required Follow-Up
+
+- Missing evidence: none.
+- Required fixes: none.
+- Next review trigger: fe-011 completion.

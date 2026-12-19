@@ -246,7 +246,7 @@
       "area": "composer",
       "title": "Implement the global composer with multiline text and live turn state",
       "user_visible_behavior": "The global composer accepts multiline text only; Enter sends, Shift+Enter inserts a newline, and Mod+Enter also sends. It is scoped to the active Project, shows the Mind's live steered or queued state while a turn is busy, feeds the particle Listening state while typing, and has no voice capture or attachments.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Type a multiline message and confirm Shift+Enter adds a newline while Enter and Mod+Enter submit.",
         "Focus a Project and confirm the submit sends send_message with that projectId; clear focus and confirm an unscoped send.",
@@ -254,8 +254,12 @@
         "Confirm typing into the composer activates the particle Listening state and submitting drives the turn-active Thinking state.",
         "Confirm no attachment or voice controls exist and that Settings hides the composer."
       ],
-      "evidence": [],
-      "notes": "ADR 0009 Settings, composer, and notifications; ADR 0007 send_message {text, projectId?, taskId?, cardId?} and steering_updated stream counts (live-steered, queued-steering, queued-follow-up). Card Replies use their own inline reply field. Composer typing/listening events feed fe-006/fe-008; V1 has no voice capture, but the particle store exposes a listening flag for future voice input."
+      "evidence": [
+        "[2026-12-19T21:06:57Z] tokens:check and messages:check up to date; strict tsc --noEmit exit 0; 285 Bun tests pass / 0 fail across 19 files (264,788 expect calls; +30 composer state/key/command/reducer/Composer SSR tests); Vite build 41 modules (717.20 kB); ./init.sh passes verify-state.",
+        "[2026-12-19T21:06:57Z] Dev browser smoke (1280x800): composer form only TEXTAREA + submit; Shift+Enter produced multiline value with 0 sends; Enter sent {type:send_message,payload:{text:'line one\\nline two'}}, cleared/blurred, particle Listening while typing -> Thinking on submit; Ctrl+Enter and Meta+Enter sent; projectFocus Alpha sent {text:'scoped hello',projectId:'Alpha'} and cleared focus sent {text:'unscoped hello'} without projectId; dev steering updates rendered Steered into current turn/Queued to steer/Queued for next turn counts, clear hid status, busy send preserved queued status, idle cleared status/particle, steering update while idle set busy/Thinking, Settings hid composer, Conversation showed it, zero console/page errors.",
+        "[2026-12-19T21:06:57Z] Production preview smoke: composer region controls only TEXTAREA + submit; 0 input elements, no prototype driver/steering/voice/attachment controls; typing drove Listening, Shift+Enter multiline, Enter sent and drove Thinking, Settings hid composer, zero errors; bundle has no data-prototype-driver/data-prototype-steering/data-voice-listening markers."
+      ],
+      "notes": "ADR 0009 Settings, composer, and notifications; ADR 0007 send_message {text, projectId?, taskId?, cardId?} and steering_updated stream counts (live-steered, queued-steering, queued-follow-up). Card Replies use their own inline reply field. Composer typing/listening events feed fe-006/fe-008; V1 has no voice capture, but the particle store exposes a listening flag for future voice input.\n[2026-12-19T21:03:43Z] Starting global composer: multiline textarea with Enter/Mod+Enter send, Shift+Enter newline, scoped send_message, stealth steering status, particle Listening/Thinking wiring."
     },
     {
       "id": "fe-011",

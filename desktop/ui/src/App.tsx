@@ -1,6 +1,16 @@
-import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
-import type { FormEvent } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
 
+import Composer from "./composer/Composer";
+import { dispatchSendMessageCommand } from "./composer/commandDispatch";
+import {
+  beginComposerTurn,
+  buildSendMessageCommand,
+  createComposerTurnState,
+  reduceComposerStreamUpdate,
+  type ComposerStreamUpdate,
+  type ComposerTurnState,
+  type SendMessageCommand,
+} from "./composer/composerState";
 import { formatMessage, getMessage } from "./generated/messages";
 import { TYPING_AFTERGLOW_MS } from "./particles/inputState";
 import { createParticleStateController } from "./particles/stateController";
@@ -53,7 +63,14 @@ function createInitialShellState(): ShellState {
   });
 }
 
-export default function App() {
+export interface AppProps {
+  onSendMessage?: (command: SendMessageCommand) => void;
+  subscribeStream?: (
+    listener: (update: ComposerStreamUpdate) => void,
+  ) => () => void;
+}
+
+export default function App({ onSendMessage, subscribeStream }: AppProps = {}) {
   const [controller] = useState(() => createParticleStateController());
   const snapshot = useSyncExternalStore(
     controller.subscribe,
@@ -67,10 +84,36 @@ export default function App() {
   );
   const [isMac] = useState(() => detectMacPlatform());
   const [draft, setDraft] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
+  const [turnState, setTurnState] = useState<ComposerTurnState>(() =>
+    createComposerTurnState(),
+  );
+  const turnStateRef = useRef(turnState);
+  turnStateRef.current = turnState;
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const typingTimerRef = useRef<number | null>(null);
   const stateRef = useRef(shellState);
   stateRef.current = shellState;
+
+  const applyStreamUpdate = useCallback(
+    (update: ComposerStreamUpdate) => {
+      const current = turnStateRef.current;
+      const next = reduceComposerStreamUpdate(current, update);
+      if (next === current) {
+        return;
+      }
+      turnStateRef.current = next;
+      setTurnState(next);
+      controller.updateSignals({ turnActive: next.status === "busy" });
+    },
+    [controller],
+  );
+
+  useEffect(() => {
+    if (!subscribeStream) {
+      return;
+    }
+    return subscribeStream(applyStreamUpdate);
+  }, [subscribeStream, applyStreamUpdate]);
 
   function clearTypingTimer() {
     if (typingTimerRef.current !== null) {
@@ -184,12 +227,17 @@ export default function App() {
     });
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (draft.trim().length === 0) {
+  function handleSubmit() {
+    const command = buildSendMessageCommand(draft, {
+      projectId: composerScope.projectId,
+    });
+    if (command === null) {
       return;
     }
     clearTypingTimer();
+    const nextTurn = beginComposerTurn(turnStateRef.current);
+    turnStateRef.current = nextTurn;
+    setTurnState(nextTurn);
     controller.updateSignals({
       turnActive: true,
       draft: "",
@@ -198,6 +246,11 @@ export default function App() {
     });
     setDraft("");
     inputRef.current?.blur();
+    if (onSendMessage) {
+      onSendMessage(command);
+    } else {
+      dispatchSendMessageCommand(command);
+    }
   }
 
   function handlePaletteSelect(id: PaletteCommandId) {
@@ -221,35 +274,17 @@ export default function App() {
 
   const composerNode = (
     <>
-      <span
-        className="app-composer-scope"
-        data-composer-scope={shellState.projectFocus ?? ""}
-      >
-        {scopeLabel}
-      </span>
-      <form
-        className="app-composer"
-        data-composer=""
-        aria-label={getMessage("shell.composer.region")}
+      <Composer
+        draft={draft}
+        scopeLabel={scopeLabel}
+        projectFocus={shellState.projectFocus}
+        turnState={turnState}
+        onDraftChange={handleDraftChange}
+        onFocus={handleInputFocus}
+        onBlur={handleInputBlur}
         onSubmit={handleSubmit}
-      >
-        <input
-          ref={inputRef}
-          className="app-composer-input"
-          data-composer-input=""
-          type="text"
-          autoComplete="off"
-          value={draft}
-          aria-label={getMessage("composer.label")}
-          placeholder={getMessage("composer.placeholder")}
-          onFocus={handleInputFocus}
-          onBlur={handleInputBlur}
-          onChange={(event) => handleDraftChange(event.currentTarget.value)}
-        />
-        <button className="app-composer-send" type="submit">
-          {getMessage("composer.send")}
-        </button>
-      </form>
+        inputRef={inputRef}
+      />
       {import.meta.env.DEV ? (
         <PrototypeDriver
           prototypeState={snapshot.prototypeState}
@@ -258,6 +293,7 @@ export default function App() {
             controller.setPrototypeState(state)
           }
           onSignalsChange={(patch) => controller.updateSignals(patch)}
+          onStreamUpdate={applyStreamUpdate}
         />
       ) : null}
     </>

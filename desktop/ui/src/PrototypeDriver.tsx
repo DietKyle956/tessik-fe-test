@@ -1,5 +1,6 @@
 import { getMessage } from "./generated/messages";
 import type { MessageId } from "./generated/messages";
+import type { ComposerStreamUpdate } from "./composer/composerState";
 import type { ParticleStateSignals } from "./particles/stateController";
 import type { ParticleState } from "./particles/types";
 
@@ -24,11 +25,65 @@ const PROTOTYPE_STATE_OPTIONS: readonly PrototypeStateOption[] = [
   },
 ];
 
+interface PrototypeSteeringOption {
+  readonly value:
+    | "live_steered"
+    | "queued_steering"
+    | "queued_follow_up"
+    | "clear";
+  readonly update: ComposerStreamUpdate;
+  readonly messageId: MessageId;
+}
+
+const PROTOTYPE_STEERING_OPTIONS: readonly PrototypeSteeringOption[] = [
+  {
+    value: "live_steered",
+    update: {
+      type: "steering_updated",
+      queuedSteering: 0,
+      queuedFollowUp: 0,
+      liveSteered: 1,
+    },
+    messageId: "prototype.steering.liveSteered",
+  },
+  {
+    value: "queued_steering",
+    update: {
+      type: "steering_updated",
+      queuedSteering: 1,
+      queuedFollowUp: 0,
+      liveSteered: 0,
+    },
+    messageId: "prototype.steering.queuedSteering",
+  },
+  {
+    value: "queued_follow_up",
+    update: {
+      type: "steering_updated",
+      queuedSteering: 0,
+      queuedFollowUp: 1,
+      liveSteered: 0,
+    },
+    messageId: "prototype.steering.queuedFollowUp",
+  },
+  {
+    value: "clear",
+    update: {
+      type: "steering_updated",
+      queuedSteering: 0,
+      queuedFollowUp: 0,
+      liveSteered: 0,
+    },
+    messageId: "prototype.steering.clear",
+  },
+];
+
 interface PrototypeDriverProps {
   readonly prototypeState: ParticleState | null;
   readonly signals: ParticleStateSignals;
   readonly onPrototypeStateChange: (state: ParticleState | null) => void;
   readonly onSignalsChange: (patch: Partial<ParticleStateSignals>) => void;
+  readonly onStreamUpdate: (update: ComposerStreamUpdate) => void;
 }
 
 export default function PrototypeDriver({
@@ -36,6 +91,7 @@ export default function PrototypeDriver({
   signals,
   onPrototypeStateChange,
   onSignalsChange,
+  onStreamUpdate,
 }: PrototypeDriverProps) {
   return (
     <div className="app-prototype-controls" data-prototype-driver="">
@@ -78,11 +134,31 @@ export default function PrototypeDriver({
           type="checkbox"
           checked={signals.turnActive}
           onChange={(event) =>
-            onSignalsChange({ turnActive: event.currentTarget.checked })
+            onStreamUpdate({
+              type: "session_status",
+              state: event.currentTarget.checked ? "busy" : "idle",
+            })
           }
         />
         <span>{getMessage("prototype.mindThinking")}</span>
       </label>
+      <div
+        className="app-prototype-state-group"
+        role="group"
+        aria-label={getMessage("prototype.steeringGroup")}
+      >
+        {PROTOTYPE_STEERING_OPTIONS.map((option) => (
+          <button
+            key={option.value}
+            className="app-prototype-state-button"
+            type="button"
+            data-prototype-steering={option.value}
+            onClick={() => onStreamUpdate(option.update)}
+          >
+            {getMessage(option.messageId)}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

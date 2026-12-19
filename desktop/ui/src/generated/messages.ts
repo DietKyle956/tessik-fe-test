@@ -10,6 +10,10 @@ export const MESSAGE_IDS = [
   "composer.label",
   "composer.placeholder",
   "composer.send",
+  "composer.steering.liveSteered",
+  "composer.steering.queuedFollowUp",
+  "composer.steering.queuedSteering",
+  "composer.steering.region",
   "demo.controls.bloomStrength",
   "demo.controls.motionTrail",
   "demo.controls.particleColor",
@@ -29,6 +33,11 @@ export const MESSAGE_IDS = [
   "prototype.state.listening",
   "prototype.state.thinking",
   "prototype.stateGroup",
+  "prototype.steering.clear",
+  "prototype.steering.liveSteered",
+  "prototype.steering.queuedFollowUp",
+  "prototype.steering.queuedSteering",
+  "prototype.steeringGroup",
   "prototype.voiceListening",
   "shell.card.projectChip",
   "shell.composer.region",
@@ -64,6 +73,10 @@ export type MessageParams = {
   "composer.label": Record<never, never>;
   "composer.placeholder": Record<never, never>;
   "composer.send": Record<never, never>;
+  "composer.steering.liveSteered": { "count": string | number };
+  "composer.steering.queuedFollowUp": { "count": string | number };
+  "composer.steering.queuedSteering": { "count": string | number };
+  "composer.steering.region": Record<never, never>;
   "demo.controls.bloomStrength": { "value": string | number };
   "demo.controls.motionTrail": { "value": string | number };
   "demo.controls.particleColor": Record<never, never>;
@@ -83,6 +96,11 @@ export type MessageParams = {
   "prototype.state.listening": Record<never, never>;
   "prototype.state.thinking": Record<never, never>;
   "prototype.stateGroup": Record<never, never>;
+  "prototype.steering.clear": Record<never, never>;
+  "prototype.steering.liveSteered": Record<never, never>;
+  "prototype.steering.queuedFollowUp": Record<never, never>;
+  "prototype.steering.queuedSteering": Record<never, never>;
+  "prototype.steeringGroup": Record<never, never>;
   "prototype.voiceListening": Record<never, never>;
   "shell.card.projectChip": { "project": string | number };
   "shell.composer.region": Record<never, never>;
@@ -118,6 +136,10 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "composer.label": "Message",
     "composer.placeholder": "Message the Mind",
     "composer.send": "Send",
+    "composer.steering.liveSteered": "Steered into current turn: {count}",
+    "composer.steering.queuedFollowUp": "Queued for next turn: {count}",
+    "composer.steering.queuedSteering": "Queued to steer: {count}",
+    "composer.steering.region": "Message delivery state",
     "demo.controls.bloomStrength": "Bloom Strength: {value}",
     "demo.controls.motionTrail": "Motion Trail: {value}",
     "demo.controls.particleColor": "Particle Color:",
@@ -137,6 +159,11 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "prototype.state.listening": "Listening",
     "prototype.state.thinking": "Thinking",
     "prototype.stateGroup": "Preview state",
+    "prototype.steering.clear": "Clear steering",
+    "prototype.steering.liveSteered": "Live steered",
+    "prototype.steering.queuedFollowUp": "Queued follow-up",
+    "prototype.steering.queuedSteering": "Queued to steer",
+    "prototype.steeringGroup": "Simulate delivery state",
     "prototype.voiceListening": "Voice listening",
     "shell.card.projectChip": "Project: {project}",
     "shell.composer.region": "Message composer",
