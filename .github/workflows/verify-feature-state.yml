@@ -1,0 +1,38 @@
+name: Verify feature state
+
+# Runs verify-state.py against the committed feature_list.json and
+# feature-events.jsonl so that a hand-edited or illegal state transition
+# fails CI instead of merging.
+#
+# Copy this file into any repo that uses the harness files:
+#   .github/workflows/verify-feature-state.yml
+#
+# Expected files at the repo root: feature_list.json, feature-events.jsonl,
+# verify-state.py.
+#
+# Adjust the "branches" list below if your default branch is not "main".
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-state:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify feature state consistency
+        run: python3 verify-state.py
