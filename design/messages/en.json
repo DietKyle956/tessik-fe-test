@@ -1,0 +1,19 @@
+{
+  "locale": "en",
+  "messages": {
+    "app.title": "Tessik",
+    "demo.title": "Shape Morpher",
+    "demo.shapes.sphere": "Sphere",
+    "demo.shapes.cube": "Cube",
+    "demo.shapes.torus": "Torus",
+    "demo.shapes.icosahedron": "Icosahedron",
+    "demo.shapes.teapot": "Teapot",
+    "demo.shapes.dna": "DNA",
+    "demo.controls.particleSize": "Particle Size: {value}",
+    "demo.controls.rotationSpeed": "Rotation Speed: {value}",
+    "demo.controls.particleColor": "Particle Color:",
+    "demo.controls.bloomStrength": "Bloom Strength: {value}",
+    "demo.controls.motionTrail": "Motion Trail: {value}",
+    "demo.hint": "Drag to rotate | Scroll to zoom | Double-click to reset view"
+  }
+}

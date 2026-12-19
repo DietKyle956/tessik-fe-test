@@ -1,17 +1,19 @@
 import { useState, type ChangeEvent } from "react";
 
+import { formatMessage, type MessageId } from "./generated/messages";
+import { formatNumber } from "./lib/format";
 import type {
   ParticleDemoController,
   ParticleShape,
 } from "./particles/engine";
 
-const SHAPES: ReadonlyArray<{ value: ParticleShape; label: string }> = [
-  { value: "sphere", label: "Sphere" },
-  { value: "cube", label: "Cube" },
-  { value: "torus", label: "Torus" },
-  { value: "icosahedron", label: "Icosahedron" },
-  { value: "teapot", label: "Teapot" },
-  { value: "dna", label: "DNA" },
+const SHAPES: ReadonlyArray<{ value: ParticleShape; messageId: MessageId }> = [
+  { value: "sphere", messageId: "demo.shapes.sphere" },
+  { value: "cube", messageId: "demo.shapes.cube" },
+  { value: "torus", messageId: "demo.shapes.torus" },
+  { value: "icosahedron", messageId: "demo.shapes.icosahedron" },
+  { value: "teapot", messageId: "demo.shapes.teapot" },
+  { value: "dna", messageId: "demo.shapes.dna" },
 ];
 
 interface DemoChromeProps {
@@ -73,8 +75,8 @@ export default function DemoChrome({
   return (
     <>
       <div className="ui">
-        <div className="title">Shape Morpher</div>
-        {SHAPES.map(({ value, label }) => {
+        <div className="title">{formatMessage("demo.title")}</div>
+        {SHAPES.map(({ value, messageId }) => {
           const active = shape === value;
           return (
             <button
@@ -84,7 +86,7 @@ export default function DemoChrome({
               aria-pressed={active}
               onClick={() => handleShapeClick(value)}
             >
-              {label}
+              {formatMessage(messageId)}
             </button>
           );
         })}
@@ -94,7 +96,12 @@ export default function DemoChrome({
         <div className="control-group">
           <div className="slider-container">
             <label htmlFor="particle-size">
-              Particle Size: <span>{particleSize.toFixed(3)}</span>
+              {formatMessage("demo.controls.particleSize", {
+                value: formatNumber(particleSize, undefined, {
+                  minimumFractionDigits: 3,
+                  maximumFractionDigits: 3,
+                }),
+              })}
             </label>
             <input
               id="particle-size"
@@ -108,7 +115,12 @@ export default function DemoChrome({
           </div>
           <div className="slider-container">
             <label htmlFor="rotation-speed">
-              Rotation Speed: <span>{rotationSpeed.toFixed(2)}</span>
+              {formatMessage("demo.controls.rotationSpeed", {
+                value: formatNumber(rotationSpeed, undefined, {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                }),
+              })}
             </label>
             <input
               id="rotation-speed"
@@ -121,7 +133,9 @@ export default function DemoChrome({
             />
           </div>
           <div className="slider-container">
-            <label htmlFor="particle-color">Particle Color:</label>
+            <label htmlFor="particle-color">
+              {formatMessage("demo.controls.particleColor")}
+            </label>
             <input
               id="particle-color"
               type="color"
@@ -133,7 +147,12 @@ export default function DemoChrome({
         <div className="control-group">
           <div className="slider-container">
             <label htmlFor="bloom-strength">
-              Bloom Strength: <span>{bloomStrength.toFixed(1)}</span>
+              {formatMessage("demo.controls.bloomStrength", {
+                value: formatNumber(bloomStrength, undefined, {
+                  minimumFractionDigits: 1,
+                  maximumFractionDigits: 1,
+                }),
+              })}
             </label>
             <input
               id="bloom-strength"
@@ -147,7 +166,12 @@ export default function DemoChrome({
           </div>
           <div className="slider-container">
             <label htmlFor="motion-trail">
-              Motion Trail: <span>{motionTrail.toFixed(2)}</span>
+              {formatMessage("demo.controls.motionTrail", {
+                value: formatNumber(motionTrail, undefined, {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                }),
+              })}
             </label>
             <input
               id="motion-trail"
@@ -162,9 +186,7 @@ export default function DemoChrome({
         </div>
       </div>
 
-      <div className="info">
-        Drag to rotate | Scroll to zoom | Double-click to reset view
-      </div>
+      <div className="info">{formatMessage("demo.hint")}</div>
     </>
   );
 }

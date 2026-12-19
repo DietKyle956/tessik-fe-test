@@ -9,7 +9,9 @@
     "typecheck": "tsc --noEmit",
     "test": "bun test",
     "tokens:gen": "bun scripts/gen-tokens.ts",
-    "tokens:check": "bun scripts/gen-tokens.ts --check"
+    "tokens:check": "bun scripts/gen-tokens.ts --check",
+    "messages:gen": "bun scripts/gen-messages.ts",
+    "messages:check": "bun scripts/gen-messages.ts --check"
   },
   "dependencies": {
     "react": "19.3.1",
