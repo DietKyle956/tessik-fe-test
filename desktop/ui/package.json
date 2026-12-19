@@ -11,7 +11,8 @@
     "tokens:gen": "bun scripts/gen-tokens.ts",
     "tokens:check": "bun scripts/gen-tokens.ts --check",
     "messages:gen": "bun scripts/gen-messages.ts",
-    "messages:check": "bun scripts/gen-messages.ts --check"
+    "messages:check": "bun scripts/gen-messages.ts --check",
+    "contract:check": "bun scripts/check-contract.ts"
   },
   "dependencies": {
     "react": "19.3.1",

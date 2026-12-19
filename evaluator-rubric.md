@@ -211,3 +211,24 @@ Use this rubric after implementation and before final acceptance.
 - Missing evidence: none.
 - Required fixes: none.
 - Next review trigger: fe-011 completion.
+
+## Review: fe-011 (2026-12-19)
+
+| Category | Question | Score (0-2) | Notes |
+| --- | --- | --- | --- |
+| Correctness | Does the implemented behavior match the requested feature? | 2 | Generated `tessik-contract` types plus thin tag dispatch are mirrored byte-for-byte: decoders/encoders round-trip all 38 canonical fixtures, tolerate unknown top-level/nested fields, dispatch commands/results/events/server frames/client frames, map unknown event/frame kinds and decode failures to `snapshot_resync` instead of throwing, and map unknown error codes to `generic_error`. |
+| Verification | Did the required checks actually run, with evidence? | 2 | `contract:check ok (55 files)` byte parity; tokens/messages drift checks; strict `tsc --noEmit`; 444 Bun tests (0 fail across 21 files, 265,570 expect calls; +159 contract tests); inline dispatch smoke for unknown event/malformed payload/frame/unknown error code; missing-`TESSIK_REPO` failure exit 1; Vite build; `./init.sh`. |
+| Scope discipline | Did the session stay inside the chosen feature scope? | 2 | Changes limited to mirrored contract module/tests/fixtures, `check-contract.ts` + `contract:check`, `tsconfig.json` compatibility settings, and required docs/state artifacts; Hub transport remains fe-012. |
+| Reliability | Does the result survive restart or rerun without repair? | 2 | Deterministic generated decoders/dispatchers with comprehensive fixture/resync coverage; parity script fails loudly on drift or missing source; `./init.sh` and drift checks pass from clean state. |
+| Maintainability | Is the code and documentation clear enough for the next session? | 2 | Single generated contract source with deterministic header, upstream tests/fixtures committed, repeatable byte-parity check documented with `TESSIK_REPO`; tsconfig exclusion/flag rationale recorded in progress/handoff/quality docs. |
+| Handoff readiness | Can a fresh session continue work from repo artifacts only? | 2 | Next step fe-012, app-level `send_message`/stream shapes pending upstream contract, mirror-check and tsconfig notes, and remaining unused catalog entries documented in progress/handoff. |
+
+### Verdict
+
+- Accept
+
+### Required Follow-Up
+
+- Missing evidence: none.
+- Required fixes: none.
+- Next review trigger: fe-012 completion.
