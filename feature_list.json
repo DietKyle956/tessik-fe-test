@@ -181,7 +181,7 @@
       "area": "visual",
       "title": "Implement Thinking particle behavior",
       "user_visible_behavior": "While the Mind is thinking (turn active), the field enters Thinking: it keeps the same dense collapsed shell as Listening, but the shell ripples and pulses like water through a coherent traveling wave, and particle colors change in sync with the ripple phase. Thinking has no independent random drift; leaving Thinking returns to Idle or Listening with smooth easing.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Activate a Mind turn (or prototype Thinking state) and confirm density matches Listening while a continuous ripple/pulse moves through the shell without particles escaping the stage.",
         "Confirm particles remain coherent while the water-like wave travels through the field rather than floating aimlessly.",
@@ -189,8 +189,11 @@
         "Transition Thinking -> Listening -> Thinking and confirm density does not change across the boundary, only stillness versus ripple.",
         "Confirm the wave is delta-time based and runs consistently at 30, 60, and 120Hz."
       ],
-      "evidence": [],
-      "notes": "User notes: Thinking = same density as Listening, field pulses/ripples like water, color changing synchronized. Assumptions: ripple is a low-amplitude radial/traveling sine wave over the shell driven by time and per-particle angular phase; frequency around 0.25-0.5Hz with bounded amplitude so the sphere stays legible; the color pulse phase is locked to the wave phase; Thinking uses a distinct token color variant between Listening and Idle (or a spice/teal accent) settled during prototype tuning."
+      "evidence": [
+        "[2026-12-19T20:27:26Z] Unit/build gates: cd desktop/ui && bun run tokens:check && bun run messages:check && bun run typecheck && bun test && bun run build; ./init.sh — tokens/messages up to date, strict tsc exit 0, 132 tests pass / 0 fail across 9 files (260,840 expect calls; +33 thinkingMotion tests incl. 30/60/120Hz sampling consistency), Vite build 27 modules (697.34 kB), verify-state all checks passed.",
+        "[2026-12-19T20:27:26Z] Browser smoke (vite preview, 1280x800, WebGL2 buffer capture, zero console/page errors): Listening baseline meanR 1.5000 stdR 1.9e-7; Thinking steady meanR 1.5000, stdR 0.0418-0.0429, radius [1.4400,1.5600], max radial displacement 0.0600, concentric traveling-wave fit R²=1.000 amp=0.0600, color-wave fit R²=0.9396-0.9422, displacement/color phase correlation -0.969..-0.971; direct Thinking->Listening returned stdR to 0 in ~300ms with meanR 1.5000, direct Listening->Thinking ramped stdR to 0.0429 with meanR 1.5000; composer typing -> Listening -> Enter submit -> Thinking (turnActive checked) meanR 1.5000 stdR 0.0429 waveR²=1.000 colorR²=0.9426 dqCorr=-0.9709; reduced-motion Thinking static meanR 1.5000 stdR 1.9e-7 with buffer updates frozen over 600ms and uniform color ratio std 1.8e-8, then clearing reduced motion resumed ripple stdR 0.0417."
+      ],
+      "notes": "User notes: Thinking = same density as Listening, field pulses/ripples like water, color changing synchronized. Assumptions: ripple is a low-amplitude radial/traveling sine wave over the shell driven by time and per-particle angular phase; frequency around 0.25-0.5Hz with bounded amplitude so the sphere stays legible; the color pulse phase is locked to the wave phase; Thinking uses a distinct token color variant between Listening and Idle (or a spice/teal accent) settled during prototype tuning.\n[2026-12-19T20:22:09Z] Implement Thinking dense-shell traveling ripple, phase-locked color sync, and smooth transition weight in engine."
     },
     {
       "id": "fe-008",

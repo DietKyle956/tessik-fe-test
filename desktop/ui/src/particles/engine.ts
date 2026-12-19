@@ -15,11 +15,19 @@ import {
   writeParticleStateColors,
 } from "./listeningMotion";
 import type { ParticleRgb } from "./listeningMotion";
+import {
+  applyThinkingColorWave,
+  applyThinkingRipple,
+  approachThinkingWeight,
+  createThinkingMotionParams,
+  THINKING_EASE_TIME_CONSTANT_SECONDS,
+} from "./thinkingMotion";
 import { readParticleStageTokens } from "./stageTokens";
 import type { ParticleState, ParticleStageController } from "./types";
 
 const MAX_FRAME_DELTA_SECONDS = 0.1;
 const LOOSENESS_SNAP_EPSILON = 1e-4;
+const THINKING_WEIGHT_SNAP_EPSILON = 1e-4;
 
 function parseStateColor(hex: string): ParticleRgb {
   const color = new THREE.Color(hex);
@@ -64,6 +72,7 @@ export function createParticleStage(
   geometry.setAttribute("position", positionAttribute);
 
   const idleParams = createIdleMotionParams(homePositions);
+  const thinkingParams = createThinkingMotionParams(homePositions);
 
   const brightness = new Float32Array(NUM_PARTICLES);
   for (let i = 0; i < NUM_PARTICLES; i++) {
@@ -96,6 +105,11 @@ export function createParticleStage(
 
   let currentState: ParticleState = options?.state ?? "idle";
   let stateElapsedSeconds = 0;
+  let elapsedSeconds = 0;
+  let idleLooseness = 0;
+  let lastWrittenLooseness: number | null = null;
+  let thinkingWeight = 0;
+  let lastWrittenThinkingWeight: number | null = null;
 
   const applyStateColors = (): void => {
     writeParticleStateColors(
@@ -105,6 +119,16 @@ export function createParticleStage(
       brightness,
       colorArray,
     );
+    if (thinkingWeight > 0) {
+      applyThinkingColorWave(
+        thinkingParams,
+        elapsedSeconds,
+        thinkingWeight,
+        stateColors,
+        brightness,
+        colorArray,
+      );
+    }
     colorAttribute.needsUpdate = true;
   };
   applyStateColors();
@@ -114,11 +138,8 @@ export function createParticleStage(
   let lastFrameTime: number | null = null;
   let viewportWidth = 0;
   let viewportHeight = 0;
-  let elapsedSeconds = 0;
-  let idleLooseness = 0;
-  let lastWrittenLooseness: number | null = null;
 
-  const updateIdlePositions = (): void => {
+  const updatePositions = (): void => {
     writeIdlePositions(
       homePositions,
       idleParams,
@@ -126,8 +147,18 @@ export function createParticleStage(
       idleLooseness,
       positionArray,
     );
+    if (thinkingWeight > 0) {
+      applyThinkingRipple(
+        homePositions,
+        thinkingParams,
+        elapsedSeconds,
+        thinkingWeight,
+        positionArray,
+      );
+    }
     positionAttribute.needsUpdate = true;
     lastWrittenLooseness = idleLooseness;
+    lastWrittenThinkingWeight = thinkingWeight;
   };
 
   const mediaQuery =
@@ -207,14 +238,34 @@ export function createParticleStage(
     if (currentState !== "idle" && idleLooseness < LOOSENESS_SNAP_EPSILON) {
       idleLooseness = 0;
     }
+    const thinkingTarget = currentState === "thinking" ? 1 : 0;
+    thinkingWeight = approachThinkingWeight(
+      thinkingWeight,
+      thinkingTarget,
+      delta,
+      THINKING_EASE_TIME_CONSTANT_SECONDS,
+    );
+    if (
+      currentState !== "thinking" &&
+      thinkingWeight < THINKING_WEIGHT_SNAP_EPSILON
+    ) {
+      thinkingWeight = 0;
+    }
     if (
       currentState === "idle" ||
+      currentState === "thinking" ||
+      thinkingWeight > 0 ||
       lastWrittenLooseness === null ||
-      idleLooseness !== lastWrittenLooseness
+      idleLooseness !== lastWrittenLooseness ||
+      thinkingWeight !== lastWrittenThinkingWeight
     ) {
-      updateIdlePositions();
+      updatePositions();
     }
-    if (currentState === "listening") {
+    if (
+      currentState === "listening" ||
+      currentState === "thinking" ||
+      thinkingWeight > 0
+    ) {
       applyStateColors();
     }
     renderFrame();
@@ -236,10 +287,11 @@ export function createParticleStage(
     reducedMotion = event.matches;
     if (reducedMotion) {
       stopAnimation();
+      thinkingWeight = 0;
       idleLooseness = targetLoosenessForState(currentState);
       stateElapsedSeconds = 0;
       applyStateColors();
-      updateIdlePositions();
+      updatePositions();
       renderFrame();
       return;
     }
@@ -259,12 +311,13 @@ export function createParticleStage(
   mediaQuery?.addEventListener("change", handleReducedMotionChange);
 
   if (reducedMotion) {
+    thinkingWeight = 0;
     idleLooseness = targetLoosenessForState(currentState);
     elapsedSeconds = 0;
     stateElapsedSeconds = 0;
     applyStateColors();
   }
-  updateIdlePositions();
+  updatePositions();
   resize();
   if (!doc.hidden && !reducedMotion) {
     scheduleAnimation();
@@ -275,11 +328,12 @@ export function createParticleStage(
     if (next !== currentState) {
       currentState = next;
       stateElapsedSeconds = 0;
-      applyStateColors();
       if (reducedMotion) {
+        thinkingWeight = 0;
         idleLooseness = targetLoosenessForState(currentState);
-        updateIdlePositions();
+        updatePositions();
       }
+      applyStateColors();
     }
     renderFrame();
   };

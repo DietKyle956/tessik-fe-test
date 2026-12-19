@@ -127,3 +127,24 @@ Use this rubric after implementation and before final acceptance.
 - Missing evidence: none.
 - Required fixes: none.
 - Next review trigger: fe-007 completion.
+
+## Review: fe-007 (2026-12-19)
+
+| Category | Question | Score (0-2) | Notes |
+| --- | --- | --- | --- |
+| Correctness | Does the implemented behavior match the requested feature? | 2 | Thinking keeps the dense Listening shell (looseness 0) and adds a coherent concentric traveling radial ripple (3s period, 0.04R amplitude, max radius 1.56) with phase-locked color blending between listening and thinking tokens, no independent drift, smooth weight easing on entry/exit, and static solid rendering under reduced motion. |
+| Verification | Did the required checks actually run, with evidence? | 2 | `tokens:check`, `messages:check`, strict `tsc --noEmit`, 132 Bun tests (0 fail across 9 files, 260,840 expect calls; +33 thinkingMotion tests incl. 30/60/120Hz sampling consistency), Vite build (27 modules, 697.34 kB), `./init.sh`, and browser smoke covering ripple geometry, color sync correlation, direct Thinking <-> Listening density continuity, composer typing/submit -> Thinking, reduced-motion static/frozen updates + resume, and zero console/page errors. |
+| Scope discipline | Did the session stay inside the chosen feature scope? | 2 | Only `thinkingMotion.ts`, `thinkingMotion.test.ts`, `engine.ts`, and required repo docs/state artifacts changed; full state controller remains fe-008. |
+| Reliability | Does the result survive restart or rerun without repair? | 2 | Motion/color/easing are deterministic pure functions; delta-time consistency verified at 30/60/120Hz; reduced-motion path is static with frozen buffer uploads and no RAF; `./init.sh` and generator drift checks pass from clean state. |
+| Maintainability | Is the code and documentation clear enough for the next session? | 2 | Thinking math isolated in pure `thinkingMotion.ts` with named constants and 33 focused tests; engine upload conditions/weight easing documented in code and progress/handoff/quality docs. |
+| Handoff readiness | Can a fresh session continue work from repo artifacts only? | 2 | Next step fe-008, prototype flag fold-in, tunable ripple assumptions, unused `demo.*` catalog entries, and TES-32/TES-33 mirror risk documented in progress/handoff. |
+
+### Verdict
+
+- Accept
+
+### Required Follow-Up
+
+- Missing evidence: none.
+- Required fixes: none.
+- Next review trigger: fe-008 completion.
