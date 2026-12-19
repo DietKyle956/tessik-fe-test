@@ -4,12 +4,20 @@ import {
   NUM_PARTICLES,
   SPHERE_RADIUS,
 } from "./geometry";
+import {
+  approachIdleLooseness,
+  createIdleMotionParams,
+  IDLE_EASE_TIME_CONSTANT_SECONDS,
+  writeIdlePositions,
+} from "./idleMotion";
 import { readParticleStageTokens } from "./stageTokens";
 import type { ParticleState, ParticleStageController } from "./types";
 
-const ROTATION_SPEED_Y = 0.12;
-const ROTATION_SPEED_X = 0.035;
 const MAX_FRAME_DELTA_SECONDS = 0.1;
+
+function targetLoosenessForState(state: ParticleState): number {
+  return state === "idle" ? 1 : 0;
+}
 
 function brightnessFactorForIndex(index: number): number {
   const raw = Math.sin(index * 12.9898 + 78.233) * 43758.5453;
@@ -37,14 +45,18 @@ export function createParticleStage(
   renderer.setClearColor(canvasColor, 1);
   container.appendChild(renderer.domElement);
 
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute(
-    "position",
-    new THREE.BufferAttribute(
-      createFibonacciSpherePositions(NUM_PARTICLES, SPHERE_RADIUS),
-      3,
-    ),
+  const homePositions = createFibonacciSpherePositions(
+    NUM_PARTICLES,
+    SPHERE_RADIUS,
   );
+  const positionArray = new Float32Array(homePositions.length);
+  const positionAttribute = new THREE.BufferAttribute(positionArray, 3);
+  positionAttribute.setUsage(THREE.DynamicDrawUsage);
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", positionAttribute);
+
+  const idleParams = createIdleMotionParams(homePositions);
 
   const brightness = new Float32Array(NUM_PARTICLES);
   for (let i = 0; i < NUM_PARTICLES; i++) {
@@ -90,6 +102,19 @@ export function createParticleStage(
   let lastFrameTime: number | null = null;
   let viewportWidth = 0;
   let viewportHeight = 0;
+  let elapsedSeconds = 0;
+  let idleLooseness = 0;
+
+  const updateIdlePositions = (): void => {
+    writeIdlePositions(
+      homePositions,
+      idleParams,
+      elapsedSeconds,
+      idleLooseness,
+      positionArray,
+    );
+    positionAttribute.needsUpdate = true;
+  };
 
   const mediaQuery =
     typeof win.matchMedia === "function"
@@ -157,8 +182,14 @@ export function createParticleStage(
     );
     lastFrameTime = time;
 
-    points.rotation.y += delta * ROTATION_SPEED_Y;
-    points.rotation.x += delta * ROTATION_SPEED_X;
+    elapsedSeconds += delta;
+    idleLooseness = approachIdleLooseness(
+      idleLooseness,
+      targetLoosenessForState(currentState),
+      delta,
+      IDLE_EASE_TIME_CONSTANT_SECONDS,
+    );
+    updateIdlePositions();
     renderFrame();
     scheduleAnimation();
   }
@@ -178,6 +209,8 @@ export function createParticleStage(
     reducedMotion = event.matches;
     if (reducedMotion) {
       stopAnimation();
+      idleLooseness = targetLoosenessForState(currentState);
+      updateIdlePositions();
       renderFrame();
       return;
     }
@@ -196,6 +229,11 @@ export function createParticleStage(
   doc.addEventListener("visibilitychange", handleVisibilityChange);
   mediaQuery?.addEventListener("change", handleReducedMotionChange);
 
+  if (reducedMotion) {
+    idleLooseness = targetLoosenessForState(currentState);
+    elapsedSeconds = 0;
+  }
+  updateIdlePositions();
   resize();
   if (!doc.hidden && !reducedMotion) {
     scheduleAnimation();
@@ -205,6 +243,10 @@ export function createParticleStage(
     if (disposed) return;
     currentState = next;
     applyStateColor(currentState);
+    if (reducedMotion) {
+      idleLooseness = targetLoosenessForState(currentState);
+      updateIdlePositions();
+    }
     renderFrame();
   };
 

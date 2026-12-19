@@ -85,3 +85,24 @@ Use this rubric after implementation and before final acceptance.
 - Missing evidence: none.
 - Required fixes: none.
 - Next review trigger: fe-005 completion.
+
+## Review: fe-005 (2026-12-19)
+
+| Category | Question | Score (0-2) | Notes |
+| --- | --- | --- | --- |
+| Correctness | Does the implemented behavior match the requested feature? | 2 | Deterministic per-particle idle motion in `idleMotion.ts` writes radial looseness (`IDLE_LOOSENESS_MIN=0.15`..`IDLE_LOOSENESS_MAX=0.25`) plus bounded tangent wander (`IDLE_RADIAL_WOBBLE=0.02`, amplitudes 0.05-0.10 of home radius) as a pure function of time/looseness, exact home positions at looseness 0; `approachIdleLooseness` exponential delta-time-independent smoothing; `engine.ts` removed rigid rotation, keeps immutable `homePositions` with separate `DynamicDrawUsage` buffer, eases idle=1 vs listening/thinking=0, and reduced motion snaps to target looseness at static elapsed 0 with no RAF; lifecycle/visibility/resize/token color unchanged. |
+| Verification | Did the required checks actually run, with evidence? | 2 | `tokens:check`, `messages:check`, strict `tsc --noEmit`, 76 Bun tests (0 fail across 6 files, 239,506 expect calls), Vite build (24 modules, 692.72 kB), browser smoke for idle stage, drift (25,000 particles, pairwise change, bounded radii), state transitions, 30/60/120Hz bit-identical delta-time consistency, and reduced-motion 0 RAF. |
+| Scope discipline | Did the session stay inside the chosen feature scope? | 2 | Only `idleMotion.ts`, `idleMotion.test.ts`, and `engine.ts` changed; Listening/Thinking behaviors remain fe-006/007. |
+| Reliability | Does the result survive restart or rerun without repair? | 2 | Motion is a pure deterministic function of time/looseness; delta-time consistency produced bit-identical positions at 30/60/120Hz; reduced-motion path is static with no RAF; `./init.sh` and generator `--check` gates pass from clean state. |
+| Maintainability | Is the code and documentation clear enough for the next session? | 2 | Idle math isolated in pure `idleMotion.ts` with named constants and orthonormal tangent basis, 16 focused tests, engine contract preserved, progress/handoff/quality docs updated. |
+| Handoff readiness | Can a fresh session continue work from repo artifacts only? | 2 | Next step fe-006, non-idle dense-home base, unused `demo.*` catalog entries, and TES-32/TES-33 mirror risk documented in progress/handoff. |
+
+### Verdict
+
+- Accept
+
+### Required Follow-Up
+
+- Missing evidence: none.
+- Required fixes: none.
+- Next review trigger: fe-006 completion.

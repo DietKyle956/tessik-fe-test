@@ -134,7 +134,7 @@
       "area": "visual",
       "title": "Implement Idle particle behavior",
       "user_visible_behavior": "When the Mind is idle, the particle sphere loosens into a barely coherent spherical shell: each particle drifts continuously and independently on a slow bounded wander path with a small radial spread. Motion is calm and ambient with no abrupt jumps or rigid rotation, and returning to Idle from Listening or Thinking eases particles back out to the loose sphere.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Start in Idle and confirm over several seconds the sphere visibly loosens while remaining recognizably spherical and centered.",
         "Observe individual particles drifting aimlessly and slowly rather than moving as a rigid body or standing still; confirm motion is bounded inside the stage.",
@@ -142,8 +142,15 @@
         "Confirm all idle motion is delta-time based and consistent at 30, 60, and 120Hz.",
         "With prefers-reduced-motion enabled confirm the loose sphere renders statically."
       ],
-      "evidence": [],
-      "notes": "User notes: Idle = particle field loosens, individual particles float aimlessly, spherical shape barely coherent. Assumptions: per-particle wander uses deterministic noise/phase offsets around each Fibonacci-sphere home position; radial looseness around 15-25%; Idle is the brightest and most diffuse of the three particle states, with its base color token-derived from the Curved spice family."
+      "evidence": [
+        "[2026-12-19T20:08:54Z] Idle loosen/drift main stage smoke (1280x800): initial radius 1.5000 +/- 0.0000002; after 600ms meanR 1.8032, stdR 0.0480, minR 1.6963, maxR 1.9115, centroid <0.001, bbox ~1.89 cube; screenshot 1600x1000 non-bg bbox 715x715 centered (799,499) avg RGB (188.8,165.6,94.5); 0 errors.",
+        "[2026-12-19T20:08:54Z] Independent bounded wander: 25,000/25,000 particles moved over 1.2s (mean displacement 0.0520, max 0.1343); pairwise distances changed 0.0029-0.0418 (no rigid rotation); radii within [1.10R,1.30R]=[1.65,1.95] and below view half-height 2.886.",
+        "[2026-12-19T20:08:54Z] Transition easing harness: idle->listening meanR 1.8034->1.5003 smooth (max per-frame drop 0.0486, 11 intermediates); listening->thinking holds 1.5000 (std 0); thinking->idle rises 1.5->1.8038 smooth (max per-frame rise 0.0312, 7 intermediates, no snap); data-particle-state updates per state.",
+        "[2026-12-19T20:08:54Z] Delta-time consistency: synthetic RAF smoke at 30/60/120Hz over 2.0s simulated (61/121/241 ticks) produced bit-identical final positions (1,596-sample max abs diff 0; identical meanR 1.8036477532, minR 1.6965674737, maxR 1.9108152738, coordinate sums).",
+        "[2026-12-19T20:08:54Z] Reduced motion: prefers-reduced-motion true, 0 RAF requests/callbacks over ~1.0s, draws/updates stable at 5/4, loose shell static (meanR 1.8037, min 1.6964, max 1.9115, centroid <0.001), first equals current positions, 0 errors.",
+        "[2026-12-19T20:08:54Z] Gates: tokens:check, messages:check, tsc --noEmit strict, bun test 76 pass / 0 fail across 6 files (239,506 expect calls; +16 idleMotion tests), vite build 24 modules (692.72 kB)."
+      ],
+      "notes": "User notes: Idle = particle field loosens, individual particles float aimlessly, spherical shape barely coherent. Assumptions: per-particle wander uses deterministic noise/phase offsets around each Fibonacci-sphere home position; radial looseness around 15-25%; Idle is the brightest and most diffuse of the three particle states, with its base color token-derived from the Curved spice family.\n[2026-12-19T20:04:53Z] Implementing Idle particle behavior: per-particle bounded wander, radial looseness shell, eased return to idle, delta-time motion, reduced-motion static loose shell."
     },
     {
       "id": "fe-006",
