@@ -224,7 +224,7 @@
       "area": "shell",
       "title": "Build the app shell with four rail destinations and header controls",
       "user_visible_behavior": "The main window is a calm card-first workspace with a left rail containing exactly Cards, Tasks, Activity, and Settings; a header with Project focus and Conversation controls; a command palette for keyboard navigation; and a global composer anchored below the main stage and hidden in Settings. Cards remain global across Projects while scoped Cards show a Project chip. The particle stage is the default central visual behind/above the Cards stage.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Launch the app and confirm the left rail has exactly four destinations in order: Cards, Tasks, Activity, Settings.",
         "Confirm Project focus filters Tasks, Activity, and composer scope while Cards remain visible across all Projects.",
@@ -232,8 +232,13 @@
         "Confirm the composer appears on Cards, Tasks, Activity, and Conversation and is hidden in Settings.",
         "Confirm the default empty state is quiet, Cards is the initial destination, and the particle stage occupies the center."
       ],
-      "evidence": [],
-      "notes": "ADR 0009 Product surface: Shell layout. Conversation is never a rail destination. Project focus drives Tasks/Activity/composer; Cards stay global so no Project hides a pending decision."
+      "evidence": [
+        "[2026-12-19T20:54:23Z] tokens:check and messages:check up to date; strict tsc exit 0; 255 Bun tests pass / 0 fail across 17 files (264,452 expect calls; +88 shell tests for state/shortcuts/preferences, selectors, palette, components SSR, App SSR); Vite build 38 modules (713.66 kB); ./init.sh passes verify-state.",
+        "[2026-12-19T20:54:23Z] Browser smoke dev (1280x800) and production preview: rail exactly Cards/Tasks/Activity/Settings in order, default Cards active, quiet Cards empty state, header Project focus All Projects + Conversation, composer visible on Cards/Tasks/Activity/Conversation and hidden in Settings, particle canvas centered in stage visual (screenshot particle center within 0.5px), zero errors.",
+        "[2026-12-19T20:54:23Z] Browser keyboard/interaction smoke: Mod+K palette opens with five options and Ctrl+1..4/Ctrl+Shift+M hints, arrows/Enter navigate every destination and Conversation, filtering and empty state work, toggle/backdrop/Escape close and restore focus; Mod+1..4, Mod+,, Mod+Shift+M, Esc work; header Conversation button works; last destination persists across reload; typing/submit drive Listening/Thinking; Settings clears composer focus to Idle while preserving draft; production omits dev prototype driver.",
+        "[2026-12-19T20:54:23Z] Project-focus semantics verified by shellData unit tests and ShellStage SSR tests with seeded Alpha/Beta projects: Cards stay global with Project chip on scoped cards, Tasks/Activity filter by focus, composer scope resolves; live projects await Hub/View state fe-011/fe-012."
+      ],
+      "notes": "ADR 0009 Product surface: Shell layout. Conversation is never a rail destination. Project focus drives Tasks/Activity/composer; Cards stay global so no Project hides a pending decision.\n[2026-12-19T20:48:31Z] Starting app shell: four-destination rail, header controls, command palette, composer placement, project focus."
     },
     {
       "id": "fe-010",

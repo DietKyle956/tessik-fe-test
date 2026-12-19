@@ -1,0 +1,249 @@
+import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+
+import { formatMessage, getMessage } from "../generated/messages";
+import ShellHeader from "./ShellHeader";
+import ShellRail from "./ShellRail";
+import ShellStage from "./ShellStage";
+import type {
+  ProjectOption,
+  ShellActivityItem,
+  ShellCardItem,
+  ShellTaskItem,
+} from "./shellData";
+import type { ShellView } from "./shellState";
+
+const PROJECTS: readonly ProjectOption[] = [
+  { id: "p1", name: "Alpha" },
+  { id: "p2", name: "Beta" },
+];
+
+describe("ShellRail", () => {
+  test("renders the four destinations in order without conversation", () => {
+    const html = renderToStaticMarkup(
+      <ShellRail activeDestination={null} onNavigate={() => {}} />,
+    );
+
+    expect(html).toContain(`aria-label="${getMessage("shell.rail.label")}"`);
+
+    const destinations = [...html.matchAll(/data-shell-destination="([^"]+)"/g)].map(
+      (match) => match[1],
+    );
+    expect(destinations).toEqual(["cards", "tasks", "activity", "settings"]);
+    expect(html).not.toContain('data-shell-destination="conversation"');
+    expect(html.match(/<button/g)?.length).toBe(4);
+    expect(html).not.toContain('aria-current="page"');
+    expect(html).toContain(getMessage("shell.destination.cards"));
+    expect(html).toContain(getMessage("shell.destination.tasks"));
+    expect(html).toContain(getMessage("shell.destination.activity"));
+    expect(html).toContain(getMessage("shell.destination.settings"));
+  });
+
+  test("marks only the active destination with aria-current", () => {
+    const html = renderToStaticMarkup(
+      <ShellRail activeDestination="tasks" onNavigate={() => {}} />,
+    );
+
+    expect(html.match(/aria-current="page"/g)?.length).toBe(1);
+    expect(html).toMatch(
+      /<button(?=[^>]*data-shell-destination="tasks")(?=[^>]*aria-current="page")[^>]*>/,
+    );
+    expect(html).not.toMatch(
+      /<button(?=[^>]*data-shell-destination="cards")(?=[^>]*aria-current="page")[^>]*>/,
+    );
+  });
+});
+
+describe("ShellHeader", () => {
+  test("renders project options, selected focus, and conversation state", () => {
+    const html = renderToStaticMarkup(
+      <ShellHeader
+        projects={PROJECTS}
+        projectFocus="p2"
+        conversationActive={true}
+        onProjectFocusChange={() => {}}
+        onOpenConversation={() => {}}
+      />,
+    );
+
+    expect(html).toContain(getMessage("app.title"));
+    expect(html).toContain(getMessage("shell.header.projectFocus"));
+    expect(html).toContain(`<option value="">${getMessage("shell.project.all")}</option>`);
+    expect(html).toContain('<option value="p1">Alpha</option>');
+    expect(html).toContain('<option value="p2" selected="">Beta</option>');
+    expect(html).toMatch(
+      /<button(?=[^>]*class="shell-header-conversation")(?=[^>]*data-open-conversation="")(?=[^>]*aria-pressed="true")[^>]*>/,
+    );
+    expect(html).toContain(getMessage("shell.destination.conversation"));
+  });
+
+  test("renders all projects and unpressed conversation when inactive", () => {
+    const html = renderToStaticMarkup(
+      <ShellHeader
+        projects={PROJECTS}
+        projectFocus={null}
+        conversationActive={false}
+        onProjectFocusChange={() => {}}
+        onOpenConversation={() => {}}
+      />,
+    );
+
+    expect(html).toContain('<option value="" selected="">');
+    expect(html).toMatch(/data-open-conversation=""[^>]*aria-pressed="false"/);
+  });
+});
+
+describe("ShellStage", () => {
+  const baseProps = {
+    projectFocus: null,
+    projects: PROJECTS,
+    cards: [] as readonly ShellCardItem[],
+    tasks: [] as readonly ShellTaskItem[],
+    activity: [] as readonly ShellActivityItem[],
+    particleState: "idle" as const,
+    composer: <div data-test-composer="">composer</div>,
+  };
+
+  test("renders particle stage and quiet empty cards by default", () => {
+    const html = renderToStaticMarkup(
+      <ShellStage {...baseProps} view="cards" />,
+    );
+
+    expect(html).toContain('class="shell-particles"');
+    expect(html).toContain('class="particle-stage"');
+    expect(html).toContain('data-particle-state="idle"');
+    expect(html).toContain(`<h2 class="shell-stage-heading">${getMessage("shell.destination.cards")}</h2>`);
+    expect(html).toContain(`data-stage-empty="">${getMessage("shell.stage.cards.empty")}</p>`);
+    expect(html).not.toContain("data-cards-list");
+    expect(html).toContain("data-composer-region");
+  });
+
+  test("hides the composer for settings and shows it for other views", () => {
+    const settingsHtml = renderToStaticMarkup(
+      <ShellStage {...baseProps} view="settings" />,
+    );
+    expect(settingsHtml).toContain(getMessage("shell.destination.settings"));
+    expect(settingsHtml).not.toContain("data-composer-region");
+    expect(settingsHtml).not.toContain("data-stage-empty");
+
+    for (const view of ["cards", "tasks", "activity", "conversation"] as const) {
+      const html = renderToStaticMarkup(
+        <ShellStage {...baseProps} view={view} />,
+      );
+      expect(html).toContain("data-composer-region");
+      expect(html).toContain("data-test-composer");
+    }
+  });
+
+  test("keeps all cards visible under another focus and labels scoped cards", () => {
+    const cards: readonly ShellCardItem[] = [
+      { id: "c1", title: "Scoped card", projectId: "p1" },
+      { id: "c2", title: "Global card", projectId: null },
+    ];
+
+    const html = renderToStaticMarkup(
+      <ShellStage
+        {...baseProps}
+        view="cards"
+        projectFocus="p2"
+        cards={cards}
+      />,
+    );
+
+    expect(html).toContain("Scoped card");
+    expect(html).toContain("Global card");
+    expect(html).toContain('data-card-id="c1"');
+    expect(html).toContain('data-card-id="c2"');
+    expect(html.match(/data-project-chip=""/g)?.length).toBe(1);
+    expect(html).toContain(
+      formatMessage("shell.card.projectChip", { project: "Alpha" }),
+    );
+  });
+
+  test("filters tasks and activity by project focus and shows empty copy", () => {
+    const tasks: readonly ShellTaskItem[] = [
+      { id: "t1", title: "Alpha task", projectId: "p1" },
+      { id: "t2", title: "Beta task", projectId: "p2" },
+    ];
+    const activity: readonly ShellActivityItem[] = [
+      { id: "a1", text: "Alpha activity", projectId: "p1" },
+      { id: "a2", text: "Beta activity", projectId: "p2" },
+    ];
+
+    const tasksHtml = renderToStaticMarkup(
+      <ShellStage
+        {...baseProps}
+        view="tasks"
+        projectFocus="p1"
+        tasks={tasks}
+      />,
+    );
+    expect(tasksHtml).toContain("Alpha task");
+    expect(tasksHtml).not.toContain("Beta task");
+    expect(tasksHtml).not.toContain("data-stage-empty");
+
+    const activityHtml = renderToStaticMarkup(
+      <ShellStage
+        {...baseProps}
+        view="activity"
+        projectFocus="p2"
+        activity={activity}
+      />,
+    );
+    expect(activityHtml).toContain("Beta activity");
+    expect(activityHtml).not.toContain("Alpha activity");
+
+    const emptyTasksHtml = renderToStaticMarkup(
+      <ShellStage
+        {...baseProps}
+        view="tasks"
+        projectFocus="p2"
+        tasks={[tasks[0]!]}
+      />,
+    );
+    expect(emptyTasksHtml).toContain(
+      getMessage("shell.stage.tasks.empty"),
+    );
+    expect(emptyTasksHtml).not.toContain("data-tasks-list");
+
+    const emptyActivityHtml = renderToStaticMarkup(
+      <ShellStage
+        {...baseProps}
+        view="activity"
+        projectFocus="p2"
+        activity={[activity[0]!]}
+      />,
+    );
+    expect(emptyActivityHtml).toContain(
+      getMessage("shell.stage.activity.empty"),
+    );
+    expect(emptyActivityHtml).not.toContain("data-activity-list");
+  });
+
+  test("renders the conversation empty message", () => {
+    const html = renderToStaticMarkup(
+      <ShellStage {...baseProps} view="conversation" />,
+    );
+    expect(html).toContain(
+      getMessage("shell.stage.conversation.empty"),
+    );
+    expect(html).toContain(getMessage("shell.destination.conversation"));
+  });
+
+  test("renders destination headings for every view", () => {
+    const views: readonly ShellView[] = [
+      "cards",
+      "tasks",
+      "activity",
+      "settings",
+      "conversation",
+    ];
+    for (const view of views) {
+      const html = renderToStaticMarkup(
+        <ShellStage {...baseProps} view={view} />,
+      );
+      expect(html).toContain(`data-shell-view="${view}"`);
+      expect(html).toContain(`data-shell-destination="${view}"`);
+    }
+  });
+});

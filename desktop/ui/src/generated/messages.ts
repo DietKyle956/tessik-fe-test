@@ -30,6 +30,32 @@ export const MESSAGE_IDS = [
   "prototype.state.thinking",
   "prototype.stateGroup",
   "prototype.voiceListening",
+  "shell.card.projectChip",
+  "shell.composer.region",
+  "shell.composer.scope",
+  "shell.composer.scopeAll",
+  "shell.destination.activity",
+  "shell.destination.cards",
+  "shell.destination.conversation",
+  "shell.destination.settings",
+  "shell.destination.tasks",
+  "shell.header.projectFocus",
+  "shell.palette.close",
+  "shell.palette.empty",
+  "shell.palette.label",
+  "shell.palette.placeholder",
+  "shell.project.all",
+  "shell.rail.label",
+  "shell.shortcut.conversation",
+  "shell.shortcut.destination",
+  "shell.shortcut.modMac",
+  "shell.shortcut.modOther",
+  "shell.shortcut.palette",
+  "shell.shortcut.settings",
+  "shell.stage.activity.empty",
+  "shell.stage.cards.empty",
+  "shell.stage.conversation.empty",
+  "shell.stage.tasks.empty",
 ] as const;
 export type MessageId = (typeof MESSAGE_IDS)[number];
 
@@ -58,6 +84,32 @@ export type MessageParams = {
   "prototype.state.thinking": Record<never, never>;
   "prototype.stateGroup": Record<never, never>;
   "prototype.voiceListening": Record<never, never>;
+  "shell.card.projectChip": { "project": string | number };
+  "shell.composer.region": Record<never, never>;
+  "shell.composer.scope": { "project": string | number };
+  "shell.composer.scopeAll": Record<never, never>;
+  "shell.destination.activity": Record<never, never>;
+  "shell.destination.cards": Record<never, never>;
+  "shell.destination.conversation": Record<never, never>;
+  "shell.destination.settings": Record<never, never>;
+  "shell.destination.tasks": Record<never, never>;
+  "shell.header.projectFocus": Record<never, never>;
+  "shell.palette.close": Record<never, never>;
+  "shell.palette.empty": Record<never, never>;
+  "shell.palette.label": Record<never, never>;
+  "shell.palette.placeholder": Record<never, never>;
+  "shell.project.all": Record<never, never>;
+  "shell.rail.label": Record<never, never>;
+  "shell.shortcut.conversation": { "mod": string | number };
+  "shell.shortcut.destination": { "index": string | number; "mod": string | number };
+  "shell.shortcut.modMac": Record<never, never>;
+  "shell.shortcut.modOther": Record<never, never>;
+  "shell.shortcut.palette": { "mod": string | number };
+  "shell.shortcut.settings": { "mod": string | number };
+  "shell.stage.activity.empty": Record<never, never>;
+  "shell.stage.cards.empty": Record<never, never>;
+  "shell.stage.conversation.empty": Record<never, never>;
+  "shell.stage.tasks.empty": Record<never, never>;
 };
 
 export const messages: Record<Locale, Record<MessageId, string>> = {
@@ -86,6 +138,32 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "prototype.state.thinking": "Thinking",
     "prototype.stateGroup": "Preview state",
     "prototype.voiceListening": "Voice listening",
+    "shell.card.projectChip": "Project: {project}",
+    "shell.composer.region": "Message composer",
+    "shell.composer.scope": "Project: {project}",
+    "shell.composer.scopeAll": "All Projects",
+    "shell.destination.activity": "Activity",
+    "shell.destination.cards": "Cards",
+    "shell.destination.conversation": "Conversation",
+    "shell.destination.settings": "Settings",
+    "shell.destination.tasks": "Tasks",
+    "shell.header.projectFocus": "Project focus",
+    "shell.palette.close": "Close command palette",
+    "shell.palette.empty": "No destinations match.",
+    "shell.palette.label": "Command palette",
+    "shell.palette.placeholder": "Go to",
+    "shell.project.all": "All Projects",
+    "shell.rail.label": "Primary navigation",
+    "shell.shortcut.conversation": "{mod}+Shift+M",
+    "shell.shortcut.destination": "{mod}+{index}",
+    "shell.shortcut.modMac": "Cmd",
+    "shell.shortcut.modOther": "Ctrl",
+    "shell.shortcut.palette": "{mod}+K",
+    "shell.shortcut.settings": "{mod}+,",
+    "shell.stage.activity.empty": "No activity to show.",
+    "shell.stage.cards.empty": "Nothing needs your attention right now.",
+    "shell.stage.conversation.empty": "No conversation yet.",
+    "shell.stage.tasks.empty": "No tasks to show.",
   },
 };
 

@@ -169,3 +169,24 @@ Use this rubric after implementation and before final acceptance.
 - Missing evidence: none.
 - Required fixes: none.
 - Next review trigger: fe-009 completion.
+
+## Review: fe-009 (2026-12-19)
+
+| Category | Question | Score (0-2) | Notes |
+| --- | --- | --- | --- |
+| Correctness | Does the implemented behavior match the requested feature? | 2 | Shell boots to Cards with rail exactly Cards/Tasks/Activity/Settings, header Project focus + Conversation controls, Mod+K command palette navigating every destination and Conversation, composer on Cards/Tasks/Activity/Conversation hidden in Settings, quiet Cards empty state with centered particle stage, global Cards with Project chips, and Project-scoped Tasks/Activity/composer scope. |
+| Verification | Did the required checks actually run, with evidence? | 2 | tokens:check, messages:check, strict tsc, 255 Bun tests across 17 files (+88 shell tests), Vite build, `./init.sh`, and dev + production browser smoke covering rail order, shortcuts, palette keyboard/filter/toggle/backdrop/focus restore, Conversation header/Esc, composer visibility/signal cleanup/persistence, focus ring, centered particle screenshot pixel check, and zero errors. |
+| Scope discipline | Did the session stay inside the chosen feature scope? | 2 | Shell state/data/palette/components, App wiring, token-only shell styles, shell copy, and tests only; full surfaces remain fe-010/fe-014/fe-017..fe-020. |
+| Reliability | Does the result survive restart or rerun without repair? | 2 | Reducer/selectors/shortcuts are deterministic pure code; preferences read/write guarded; persistence across reload verified; `./init.sh` and generator drift checks pass from clean state. |
+| Maintainability | Is the code and documentation clear enough for the next session? | 2 | Pure shell modules isolated with focused tests, presentational components SSR-tested, App integration minimal, CSS token-only, progress/handoff/quality docs updated. |
+| Handoff readiness | Can a fresh session continue work from repo artifacts only? | 2 | Next step fe-010, live-data dependency for project focus, Activity composer wording conflict, and remaining placeholders documented in progress/handoff. |
+
+### Verdict
+
+- Accept
+
+### Required Follow-Up
+
+- Missing evidence: none.
+- Required fixes: none.
+- Next review trigger: fe-010 completion.
