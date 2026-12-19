@@ -25,15 +25,15 @@ agents do not update it automatically.
 
 ### Session 001
 
-- Date:
-- Goal:
-- Completed:
-- Verification run:
-- Evidence captured:
-- Commits:
-- Files or artifacts updated:
-- Known risk or unresolved issue:
-- Next best step:
+- Date: 2026-12-19
+- Goal: Explore ~/projects/tessik for frontend requirements and replace example features with the actual Tessik frontend feature plan.
+- Completed: Read ADR 0001, 0002, 0003, 0006, 0007, 0008, 0009, 0010, 0012, PRODUCT.md, GLOSSARY.md, workspace.md, tessik desktop/ui contract outputs, and fe.example.txt. Wrote 19 not_started features to feature_list.json covering stack/toolchain, Curved tokens, message catalog, particle demo port, shell, composer, contract/transport, Tauri shell, Cards stage/vehicles/bridge, Tasks, Activity, Conversation, Settings, notifications, accessibility, and test gates.
+- Verification run: python3 ./verify-state.py
+- Evidence captured: verify-state all checks passed.
+- Commits: initial harness commit a358f47; feature_list.json update pending commit.
+- Files or artifacts updated: feature_list.json, claude-progress.md
+- Known risk or unresolved issue: Tessik repo's design/tokens.json, design/messages/en.json, and xtask token/message generators are not implemented yet (workspace.md marks TES-32/TES-33 pending), so fe-002/fe-003 depend on the shared token/message source being defined or mirrored.
+- Next best step: Start fe-001 (Vite/React 19/TS strict Bun scaffold and port fe.example.txt into modules).
 
 ### Session 002
 
