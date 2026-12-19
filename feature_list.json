@@ -158,7 +158,7 @@
       "area": "visual",
       "title": "Implement Listening particle behavior and input trigger",
       "user_visible_behavior": "When the Citizen is typing input (composer/input focused with a draft or recent keystrokes) or speaking input (voice-listening flag active), the field enters Listening: it collapses inward to a denser sphere than Idle and each particle becomes static, while particle color shifts to a darker listening color and slowly pulses between the Idle and Listening colors. The visual state accepts both keyboard typing and a voice-listening flag so speaking input can drive the same behavior. Leaving input with no active turn returns to Idle; submitting or an active turn moves to Thinking.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Focus the composer and type; confirm the field enters Listening. Blur/clear with no active turn and confirm it returns to Idle.",
         "Toggle the prototype voice-listening flag and confirm the same Listening visual state activates.",
@@ -166,8 +166,14 @@
         "Confirm the color pulse is smooth and coherent across the field with no random per-particle flicker.",
         "Confirm Listening -> Thinking keeps the Listening density with no expand/collapse, and Listening -> Idle expands back to Idle density."
       ],
-      "evidence": [],
-      "notes": "User notes: Listening = when the Citizen is typing or speaking input, darker color, collapses to be more dense, individual particles become static, colors pulse from idle to listening color at a slow speed. Assumptions: typing means composer/input focus with a recent keystroke or non-empty draft, with a short idle timeout returning to Idle if no turn begins; speaking is an explicit voice-listening boolean on the visual state store even though V1 composer has no voice capture yet; both Idle and Listening colors are particle tokens, with Listening darker; pulse cycle ~4-6s."
+      "evidence": [
+        "[2026-12-19T20:17:33Z] tokens:check + messages:check up to date; tsc --noEmit strict exit 0; bun test 99 pass / 0 fail across 8 files (244182 expect calls); vite build 26 modules (695.54 kB); ./init.sh passes verify-state.",
+        "[2026-12-19T20:17:33Z] Browser smoke typing/clear: focus + type -> listening; collapse 1.8033->1.5454(140ms)->1.5001(680ms)->1.5000; steady meanR 1.5000 stdR 1.9e-7; 600ms position compare maxAbs 0 changed 0; blur -> idle meanR 1.8032 moving maxAbs 0.0561; real-key clear -> afterglow then idle ~1.8s; voice checkbox -> listening dense static, uncheck -> idle 1.8031.",
+        "[2026-12-19T20:17:33Z] Listening color pulse: over 7s mean linear red 0.2148-0.5838, ~5.18s min-to-min, max 250ms step 0.0741, particle ratio spread 1.9e-7 (coherent, no per-particle flicker); final built bundle reload pulse changed 0.3071->0.5146->0.5517.",
+        "[2026-12-19T20:17:33Z] Transitions/precedence/reduced motion: Enter submit listening->thinking dense checksum diff 0 over 700ms; turn off -> idle meanR 1.8032; voice over active turn -> listening then thinking; reduced motion 0 RAF requests, idle loose static meanR 1.8032, listening dense static 1.5000 at listening color 0.2146/0.1197/0.0258.",
+        "[2026-12-19T20:17:33Z] UI/layout: composer centered x=360 w=560 at 1280x800, controls bottom margin 24px, no input/send overlap, token colors, 13px/20px body, 12px/16px metadata, 2px spice focus ring offset 2px, 0 animations, 0 console/page errors."
+      ],
+      "notes": "User notes: Listening = when the Citizen is typing or speaking input, darker color, collapses to be more dense, individual particles become static, colors pulse from idle to listening color at a slow speed. Assumptions: typing means composer/input focus with a recent keystroke or non-empty draft, with a short idle timeout returning to Idle if no turn begins; speaking is an explicit voice-listening boolean on the visual state store even though V1 composer has no voice capture yet; both Idle and Listening colors are particle tokens, with Listening darker; pulse cycle ~4-6s.\n[2026-12-19T20:13:48Z] Implementing Listening particle behavior and input trigger: dense static shell, coherent 4-6s idle/listening color pulse, composer typing/voice trigger, and Listening->Thinking density continuity."
     },
     {
       "id": "fe-007",

@@ -7,6 +7,9 @@ export const DEFAULT_LOCALE: Locale = "en";
 
 export const MESSAGE_IDS = [
   "app.title",
+  "composer.label",
+  "composer.placeholder",
+  "composer.send",
   "demo.controls.bloomStrength",
   "demo.controls.motionTrail",
   "demo.controls.particleColor",
@@ -20,11 +23,16 @@ export const MESSAGE_IDS = [
   "demo.shapes.teapot",
   "demo.shapes.torus",
   "demo.title",
+  "prototype.mindThinking",
+  "prototype.voiceListening",
 ] as const;
 export type MessageId = (typeof MESSAGE_IDS)[number];
 
 export type MessageParams = {
   "app.title": Record<never, never>;
+  "composer.label": Record<never, never>;
+  "composer.placeholder": Record<never, never>;
+  "composer.send": Record<never, never>;
   "demo.controls.bloomStrength": { "value": string | number };
   "demo.controls.motionTrail": { "value": string | number };
   "demo.controls.particleColor": Record<never, never>;
@@ -38,11 +46,16 @@ export type MessageParams = {
   "demo.shapes.teapot": Record<never, never>;
   "demo.shapes.torus": Record<never, never>;
   "demo.title": Record<never, never>;
+  "prototype.mindThinking": Record<never, never>;
+  "prototype.voiceListening": Record<never, never>;
 };
 
 export const messages: Record<Locale, Record<MessageId, string>> = {
   "en": {
     "app.title": "Tessik",
+    "composer.label": "Message",
+    "composer.placeholder": "Message the Mind",
+    "composer.send": "Send",
     "demo.controls.bloomStrength": "Bloom Strength: {value}",
     "demo.controls.motionTrail": "Motion Trail: {value}",
     "demo.controls.particleColor": "Particle Color:",
@@ -56,6 +69,8 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "demo.shapes.teapot": "Teapot",
     "demo.shapes.torus": "Torus",
     "demo.title": "Shape Morpher",
+    "prototype.mindThinking": "Mind is thinking",
+    "prototype.voiceListening": "Voice listening",
   },
 };
 

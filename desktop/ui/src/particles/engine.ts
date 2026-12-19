@@ -10,13 +10,20 @@ import {
   IDLE_EASE_TIME_CONSTANT_SECONDS,
   writeIdlePositions,
 } from "./idleMotion";
+import {
+  targetLoosenessForState,
+  writeParticleStateColors,
+} from "./listeningMotion";
+import type { ParticleRgb } from "./listeningMotion";
 import { readParticleStageTokens } from "./stageTokens";
 import type { ParticleState, ParticleStageController } from "./types";
 
 const MAX_FRAME_DELTA_SECONDS = 0.1;
+const LOOSENESS_SNAP_EPSILON = 1e-4;
 
-function targetLoosenessForState(state: ParticleState): number {
-  return state === "idle" ? 1 : 0;
+function parseStateColor(hex: string): ParticleRgb {
+  const color = new THREE.Color(hex);
+  return { r: color.r, g: color.g, b: color.b };
 }
 
 function brightnessFactorForIndex(index: number): number {
@@ -81,21 +88,26 @@ export function createParticleStage(
   const points = new THREE.Points(geometry, material);
   scene.add(points);
 
-  const baseColor = new THREE.Color();
-  const applyStateColor = (state: ParticleState): void => {
-    baseColor.set(tokens.stateColors[state]);
-    for (let i = 0; i < NUM_PARTICLES; i++) {
-      const factor = brightness[i]!;
-      const offset = i * 3;
-      colorArray[offset] = Math.min(1, baseColor.r * factor);
-      colorArray[offset + 1] = Math.min(1, baseColor.g * factor);
-      colorArray[offset + 2] = Math.min(1, baseColor.b * factor);
-    }
-    colorAttribute.needsUpdate = true;
+  const stateColors: Record<ParticleState, ParticleRgb> = {
+    idle: parseStateColor(tokens.stateColors.idle),
+    listening: parseStateColor(tokens.stateColors.listening),
+    thinking: parseStateColor(tokens.stateColors.thinking),
   };
 
   let currentState: ParticleState = options?.state ?? "idle";
-  applyStateColor(currentState);
+  let stateElapsedSeconds = 0;
+
+  const applyStateColors = (): void => {
+    writeParticleStateColors(
+      currentState,
+      stateElapsedSeconds,
+      stateColors,
+      brightness,
+      colorArray,
+    );
+    colorAttribute.needsUpdate = true;
+  };
+  applyStateColors();
 
   let disposed = false;
   let rafId: number | null = null;
@@ -104,6 +116,7 @@ export function createParticleStage(
   let viewportHeight = 0;
   let elapsedSeconds = 0;
   let idleLooseness = 0;
+  let lastWrittenLooseness: number | null = null;
 
   const updateIdlePositions = (): void => {
     writeIdlePositions(
@@ -114,6 +127,7 @@ export function createParticleStage(
       positionArray,
     );
     positionAttribute.needsUpdate = true;
+    lastWrittenLooseness = idleLooseness;
   };
 
   const mediaQuery =
@@ -183,13 +197,26 @@ export function createParticleStage(
     lastFrameTime = time;
 
     elapsedSeconds += delta;
+    stateElapsedSeconds += delta;
     idleLooseness = approachIdleLooseness(
       idleLooseness,
       targetLoosenessForState(currentState),
       delta,
       IDLE_EASE_TIME_CONSTANT_SECONDS,
     );
-    updateIdlePositions();
+    if (currentState !== "idle" && idleLooseness < LOOSENESS_SNAP_EPSILON) {
+      idleLooseness = 0;
+    }
+    if (
+      currentState === "idle" ||
+      lastWrittenLooseness === null ||
+      idleLooseness !== lastWrittenLooseness
+    ) {
+      updateIdlePositions();
+    }
+    if (currentState === "listening") {
+      applyStateColors();
+    }
     renderFrame();
     scheduleAnimation();
   }
@@ -210,6 +237,8 @@ export function createParticleStage(
     if (reducedMotion) {
       stopAnimation();
       idleLooseness = targetLoosenessForState(currentState);
+      stateElapsedSeconds = 0;
+      applyStateColors();
       updateIdlePositions();
       renderFrame();
       return;
@@ -232,6 +261,8 @@ export function createParticleStage(
   if (reducedMotion) {
     idleLooseness = targetLoosenessForState(currentState);
     elapsedSeconds = 0;
+    stateElapsedSeconds = 0;
+    applyStateColors();
   }
   updateIdlePositions();
   resize();
@@ -241,11 +272,14 @@ export function createParticleStage(
 
   const setState = (next: ParticleState): void => {
     if (disposed) return;
-    currentState = next;
-    applyStateColor(currentState);
-    if (reducedMotion) {
-      idleLooseness = targetLoosenessForState(currentState);
-      updateIdlePositions();
+    if (next !== currentState) {
+      currentState = next;
+      stateElapsedSeconds = 0;
+      applyStateColors();
+      if (reducedMotion) {
+        idleLooseness = targetLoosenessForState(currentState);
+        updateIdlePositions();
+      }
     }
     renderFrame();
   };

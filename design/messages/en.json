@@ -14,6 +14,11 @@
     "demo.controls.particleColor": "Particle Color:",
     "demo.controls.bloomStrength": "Bloom Strength: {value}",
     "demo.controls.motionTrail": "Motion Trail: {value}",
-    "demo.hint": "Drag to rotate | Scroll to zoom | Double-click to reset view"
+    "demo.hint": "Drag to rotate | Scroll to zoom | Double-click to reset view",
+    "composer.label": "Message",
+    "composer.placeholder": "Message the Mind",
+    "composer.send": "Send",
+    "prototype.voiceListening": "Voice listening",
+    "prototype.mindThinking": "Mind is thinking"
   }
 }

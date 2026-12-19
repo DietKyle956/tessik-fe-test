@@ -106,3 +106,24 @@ Use this rubric after implementation and before final acceptance.
 - Missing evidence: none.
 - Required fixes: none.
 - Next review trigger: fe-006 completion.
+
+## Review: fe-006 (2026-12-19)
+
+| Category | Question | Score (0-2) | Notes |
+| --- | --- | --- | --- |
+| Correctness | Does the implemented behavior match the requested feature? | 2 | Listening collapses to the exact dense home sphere (meanR 1.5000) and becomes bit-static, color pulses coherently between listening and idle tokens on a 5s raised-cosine cycle, composer focus/draft/1500ms keystroke afterglow and voice flag drive Listening, blur/clear returns Idle, submit or active turn moves Thinking, and Listening -> Thinking preserves dense positions with zero checksum change while Listening -> Idle expands smoothly. |
+| Verification | Did the required checks actually run, with evidence? | 2 | `tokens:check`, `messages:check`, strict `tsc --noEmit`, 99 Bun tests (0 fail across 8 files, 244,182 expect calls), Vite build (26 modules, 695.54 kB), `./init.sh`, and browser smoke covering typing, blur, real-key clear afterglow, voice toggle, submit, density/static, ~5s pulse coherence, transitions, precedence, reduced motion, layout/tokens/focus, and final bundle reload. |
+| Scope discipline | Did the session stay inside the chosen feature scope? | 2 | Changes limited to listening motion/color, engine integration, input trigger + prototype voice/thinking flags, catalog copy for those controls, styles, tests, and docs; Thinking behavior remains fe-007 and full controller remains fe-008. |
+| Reliability | Does the result survive restart or rerun without repair? | 2 | Motion/color/input logic is deterministic and pure; 0 RAF under reduced motion; steady Listening skips position uploads; `./init.sh` and generator drift checks pass from clean state and after rebuild. |
+| Maintainability | Is the code and documentation clear enough for the next session? | 2 | Pure `listeningMotion.ts` and `inputState.ts` with focused tests, engine color/position paths isolated, catalog-driven copy, and progress/handoff/quality docs updated. |
+| Handoff readiness | Can a fresh session continue work from repo artifacts only? | 2 | Next step fe-007, minimal prototype flags to fold into fe-008, unused `demo.*` catalog entries, and TES-32/TES-33 mirror risk documented in progress/handoff. |
+
+### Verdict
+
+- Accept
+
+### Required Follow-Up
+
+- Missing evidence: none.
+- Required fixes: none.
+- Next review trigger: fe-007 completion.
