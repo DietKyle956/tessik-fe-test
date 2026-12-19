@@ -148,3 +148,24 @@ Use this rubric after implementation and before final acceptance.
 - Missing evidence: none.
 - Required fixes: none.
 - Next review trigger: fe-008 completion.
+
+## Review: fe-008 (2026-12-19)
+
+| Category | Question | Score (0-2) | Notes |
+| --- | --- | --- | --- |
+| Correctness | Does the implemented behavior match the requested feature? | 2 | Typed `stateController.ts` maps composer/voice/turn signals with Listening > Thinking > Idle precedence and a prototype override; fixed 450ms smoothstep `stateTransition.ts` weights drive engine density, color, and wave amplitude with continuous retarget and phase-locked Thinking ripple/color; dev-only `PrototypeDriver` exposes Auto/Idle/Listening/Thinking and voice/turn; production build removes the driver. |
+| Verification | Did the required checks actually run, with evidence? | 2 | `messages:gen`, `tokens:check`, `messages:check`, strict `tsc --noEmit`, 167 Bun tests (0 fail across 11 files, 263,451 expect calls; +35 controller/transition tests), Vite build (30 modules, 698.68 kB), `./init.sh`, and browser smoke on dev and production preview covering all six transitions, 438-487ms settle, mid-transition retarget, Auto composer/turn precedence, voice-over-turn, reduced motion, layout/tokens, and driver removal. |
+| Scope discipline | Did the session stay inside the chosen feature scope? | 2 | Changes limited to state controller/transition modules, engine transition integration, App/prototype driver/catalog/styles, tests, and required repo docs/state artifacts; shell and later features remain untouched. |
+| Reliability | Does the result survive restart or rerun without repair? | 2 | Controller/transition logic is deterministic pure code; fixed transition settles exactly one-hot; steady Listening skips position uploads while pulsing colors; reduced-motion path has 0 RAF requests; production tree-shakes dev driver markers; `./init.sh` and generator drift checks pass from clean state. |
+| Maintainability | Is the code and documentation clear enough for the next session? | 2 | Controller/transition math isolated in pure modules with exact contracts and focused tests; engine uses weights for all visual channels; prototype driver clearly gated by `import.meta.env.DEV`; progress/handoff/quality docs updated. |
+| Handoff readiness | Can a fresh session continue work from repo artifacts only? | 2 | Next step fe-009, production turn-end wiring note, unused catalog entries, and TES-32/TES-33 mirror risk documented in progress/handoff. |
+
+### Verdict
+
+- Accept
+
+### Required Follow-Up
+
+- Missing evidence: none.
+- Required fixes: none.
+- Next review trigger: fe-009 completion.

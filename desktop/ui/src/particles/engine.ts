@@ -5,9 +5,7 @@ import {
   SPHERE_RADIUS,
 } from "./geometry";
 import {
-  approachIdleLooseness,
   createIdleMotionParams,
-  IDLE_EASE_TIME_CONSTANT_SECONDS,
   writeIdlePositions,
 } from "./idleMotion";
 import {
@@ -16,18 +14,24 @@ import {
 } from "./listeningMotion";
 import type { ParticleRgb } from "./listeningMotion";
 import {
-  applyThinkingColorWave,
   applyThinkingRipple,
-  approachThinkingWeight,
   createThinkingMotionParams,
-  THINKING_EASE_TIME_CONSTANT_SECONDS,
 } from "./thinkingMotion";
 import { readParticleStageTokens } from "./stageTokens";
+import {
+  advanceStateTransition,
+  createStateTransition,
+  retargetStateTransition,
+  snapStateTransition,
+  writeParticleTransitionColors,
+} from "./stateTransition";
+import type {
+  ParticleStateWeights,
+  StateTransition,
+} from "./stateTransition";
 import type { ParticleState, ParticleStageController } from "./types";
 
 const MAX_FRAME_DELTA_SECONDS = 0.1;
-const LOOSENESS_SNAP_EPSILON = 1e-4;
-const THINKING_WEIGHT_SNAP_EPSILON = 1e-4;
 
 function parseStateColor(hex: string): ParticleRgb {
   const color = new THREE.Color(hex);
@@ -103,35 +107,14 @@ export function createParticleStage(
     thinking: parseStateColor(tokens.stateColors.thinking),
   };
 
-  let currentState: ParticleState = options?.state ?? "idle";
-  let stateElapsedSeconds = 0;
+  const transition: StateTransition = createStateTransition(
+    options?.state ?? "idle",
+  );
   let elapsedSeconds = 0;
-  let idleLooseness = 0;
-  let lastWrittenLooseness: number | null = null;
-  let thinkingWeight = 0;
-  let lastWrittenThinkingWeight: number | null = null;
-
-  const applyStateColors = (): void => {
-    writeParticleStateColors(
-      currentState,
-      stateElapsedSeconds,
-      stateColors,
-      brightness,
-      colorArray,
-    );
-    if (thinkingWeight > 0) {
-      applyThinkingColorWave(
-        thinkingParams,
-        elapsedSeconds,
-        thinkingWeight,
-        stateColors,
-        brightness,
-        colorArray,
-      );
-    }
-    colorAttribute.needsUpdate = true;
-  };
-  applyStateColors();
+  let listeningElapsedSeconds = 0;
+  let lastWrittenIdle: number | null = null;
+  let lastWrittenListening: number | null = null;
+  let lastWrittenThinking: number | null = null;
 
   let disposed = false;
   let rafId: number | null = null;
@@ -139,26 +122,68 @@ export function createParticleStage(
   let viewportWidth = 0;
   let viewportHeight = 0;
 
-  const updatePositions = (): void => {
+  const recordWrittenWeights = (weights: ParticleStateWeights): void => {
+    lastWrittenIdle = weights.idle;
+    lastWrittenListening = weights.listening;
+    lastWrittenThinking = weights.thinking;
+  };
+
+  const writePositions = (weights: ParticleStateWeights): void => {
     writeIdlePositions(
       homePositions,
       idleParams,
       elapsedSeconds,
-      idleLooseness,
+      weights.idle,
       positionArray,
     );
-    if (thinkingWeight > 0) {
-      applyThinkingRipple(
-        homePositions,
-        thinkingParams,
-        elapsedSeconds,
-        thinkingWeight,
-        positionArray,
-      );
-    }
+    applyThinkingRipple(
+      homePositions,
+      thinkingParams,
+      elapsedSeconds,
+      weights.thinking,
+      positionArray,
+    );
     positionAttribute.needsUpdate = true;
-    lastWrittenLooseness = idleLooseness;
-    lastWrittenThinkingWeight = thinkingWeight;
+  };
+
+  const writeColors = (weights: ParticleStateWeights): void => {
+    writeParticleTransitionColors(
+      weights,
+      listeningElapsedSeconds,
+      elapsedSeconds,
+      thinkingParams,
+      stateColors,
+      brightness,
+      colorArray,
+    );
+    colorAttribute.needsUpdate = true;
+  };
+
+  const writeReducedFrame = (): void => {
+    writeIdlePositions(
+      homePositions,
+      idleParams,
+      0,
+      targetLoosenessForState(transition.targetState),
+      positionArray,
+    );
+    positionAttribute.needsUpdate = true;
+    writeParticleStateColors(
+      transition.targetState,
+      0,
+      stateColors,
+      brightness,
+      colorArray,
+    );
+    colorAttribute.needsUpdate = true;
+    recordWrittenWeights(transition.weights);
+  };
+
+  const writeNormalFrame = (): void => {
+    const weights = transition.weights;
+    writePositions(weights);
+    writeColors(weights);
+    recordWrittenWeights(weights);
   };
 
   const mediaQuery =
@@ -228,45 +253,31 @@ export function createParticleStage(
     lastFrameTime = time;
 
     elapsedSeconds += delta;
-    stateElapsedSeconds += delta;
-    idleLooseness = approachIdleLooseness(
-      idleLooseness,
-      targetLoosenessForState(currentState),
-      delta,
-      IDLE_EASE_TIME_CONSTANT_SECONDS,
-    );
-    if (currentState !== "idle" && idleLooseness < LOOSENESS_SNAP_EPSILON) {
-      idleLooseness = 0;
-    }
-    const thinkingTarget = currentState === "thinking" ? 1 : 0;
-    thinkingWeight = approachThinkingWeight(
-      thinkingWeight,
-      thinkingTarget,
-      delta,
-      THINKING_EASE_TIME_CONSTANT_SECONDS,
-    );
+    listeningElapsedSeconds += delta;
+    const weights = advanceStateTransition(transition, delta);
+    const weightsChanged =
+      lastWrittenIdle === null ||
+      lastWrittenListening === null ||
+      lastWrittenThinking === null ||
+      weights.idle !== lastWrittenIdle ||
+      weights.listening !== lastWrittenListening ||
+      weights.thinking !== lastWrittenThinking;
     if (
-      currentState !== "thinking" &&
-      thinkingWeight < THINKING_WEIGHT_SNAP_EPSILON
+      weights.idle > 0 ||
+      weights.thinking > 0 ||
+      weightsChanged
     ) {
-      thinkingWeight = 0;
+      writePositions(weights);
     }
     if (
-      currentState === "idle" ||
-      currentState === "thinking" ||
-      thinkingWeight > 0 ||
-      lastWrittenLooseness === null ||
-      idleLooseness !== lastWrittenLooseness ||
-      thinkingWeight !== lastWrittenThinkingWeight
+      weights.listening > 0 ||
+      weights.thinking > 0 ||
+      weightsChanged
     ) {
-      updatePositions();
+      writeColors(weights);
     }
-    if (
-      currentState === "listening" ||
-      currentState === "thinking" ||
-      thinkingWeight > 0
-    ) {
-      applyStateColors();
+    if (weightsChanged) {
+      recordWrittenWeights(weights);
     }
     renderFrame();
     scheduleAnimation();
@@ -287,16 +298,15 @@ export function createParticleStage(
     reducedMotion = event.matches;
     if (reducedMotion) {
       stopAnimation();
-      thinkingWeight = 0;
-      idleLooseness = targetLoosenessForState(currentState);
-      stateElapsedSeconds = 0;
-      applyStateColors();
-      updatePositions();
+      snapStateTransition(transition, transition.targetState);
+      listeningElapsedSeconds = 0;
+      writeReducedFrame();
       renderFrame();
       return;
     }
 
     lastFrameTime = null;
+    writeNormalFrame();
     resize();
     scheduleAnimation();
   };
@@ -311,13 +321,12 @@ export function createParticleStage(
   mediaQuery?.addEventListener("change", handleReducedMotionChange);
 
   if (reducedMotion) {
-    thinkingWeight = 0;
-    idleLooseness = targetLoosenessForState(currentState);
     elapsedSeconds = 0;
-    stateElapsedSeconds = 0;
-    applyStateColors();
+    listeningElapsedSeconds = 0;
+    writeReducedFrame();
+  } else {
+    writeNormalFrame();
   }
-  updatePositions();
   resize();
   if (!doc.hidden && !reducedMotion) {
     scheduleAnimation();
@@ -325,15 +334,18 @@ export function createParticleStage(
 
   const setState = (next: ParticleState): void => {
     if (disposed) return;
-    if (next !== currentState) {
-      currentState = next;
-      stateElapsedSeconds = 0;
+    if (next !== transition.targetState) {
       if (reducedMotion) {
-        thinkingWeight = 0;
-        idleLooseness = targetLoosenessForState(currentState);
-        updatePositions();
+        snapStateTransition(transition, next);
+        listeningElapsedSeconds = 0;
+        writeReducedFrame();
+      } else {
+        retargetStateTransition(transition, next);
+        if (next === "listening") {
+          listeningElapsedSeconds = 0;
+        }
+        scheduleAnimation();
       }
-      applyStateColors();
     }
     renderFrame();
   };

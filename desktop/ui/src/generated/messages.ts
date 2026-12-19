@@ -23,7 +23,12 @@ export const MESSAGE_IDS = [
   "demo.shapes.teapot",
   "demo.shapes.torus",
   "demo.title",
+  "prototype.auto",
   "prototype.mindThinking",
+  "prototype.state.idle",
+  "prototype.state.listening",
+  "prototype.state.thinking",
+  "prototype.stateGroup",
   "prototype.voiceListening",
 ] as const;
 export type MessageId = (typeof MESSAGE_IDS)[number];
@@ -46,7 +51,12 @@ export type MessageParams = {
   "demo.shapes.teapot": Record<never, never>;
   "demo.shapes.torus": Record<never, never>;
   "demo.title": Record<never, never>;
+  "prototype.auto": Record<never, never>;
   "prototype.mindThinking": Record<never, never>;
+  "prototype.state.idle": Record<never, never>;
+  "prototype.state.listening": Record<never, never>;
+  "prototype.state.thinking": Record<never, never>;
+  "prototype.stateGroup": Record<never, never>;
   "prototype.voiceListening": Record<never, never>;
 };
 
@@ -69,7 +79,12 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "demo.shapes.teapot": "Teapot",
     "demo.shapes.torus": "Torus",
     "demo.title": "Shape Morpher",
+    "prototype.auto": "Auto",
     "prototype.mindThinking": "Mind is thinking",
+    "prototype.state.idle": "Idle",
+    "prototype.state.listening": "Listening",
+    "prototype.state.thinking": "Thinking",
+    "prototype.stateGroup": "Preview state",
     "prototype.voiceListening": "Voice listening",
   },
 };

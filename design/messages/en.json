@@ -18,6 +18,11 @@
     "composer.label": "Message",
     "composer.placeholder": "Message the Mind",
     "composer.send": "Send",
+    "prototype.auto": "Auto",
+    "prototype.stateGroup": "Preview state",
+    "prototype.state.idle": "Idle",
+    "prototype.state.listening": "Listening",
+    "prototype.state.thinking": "Thinking",
     "prototype.voiceListening": "Voice listening",
     "prototype.mindThinking": "Mind is thinking"
   }
