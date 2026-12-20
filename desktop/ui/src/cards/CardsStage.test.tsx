@@ -306,7 +306,8 @@ describe("CardHostChrome evidence rendering", () => {
     expect(html).toContain(
       formatMessage("cards.body.version", { number: 4 }),
     );
-    expect(html).toContain("Body text with https://example.com/guide");
+    expect(html).toContain("data-card-frame");
+    expect(html).not.toContain("Body text with https://example.com/guide");
     expect(html).toContain("data-card-expand");
     expect(html).toContain("data-card-id=\"dec-1\"");
   });
@@ -488,7 +489,7 @@ describe("stale rendered revision refusal", () => {
 });
 
 describe("CardHostChrome find and expand display", () => {
-  test("highlights matches with the current mark and shows the expanded body", () => {
+  test("keeps host find counts and renders inline and expanded bodies in frames", () => {
     const card = makeCard({ id: "dec-1", title: "Searchable card" });
     const body = "alpha beta gamma beta";
     const ranges = findTextRanges(body, "beta");
@@ -514,15 +515,32 @@ describe("CardHostChrome find and expand display", () => {
         total: ranges.length,
       }),
     );
-    expect(html.match(/class="card-find-match"/g)?.length).toBe(2);
-    expect(html.match(/data-find-current=""/g)?.length).toBe(1);
     expect(html).toContain('data-find-count=""');
+    expect(html).not.toContain('class="card-find-match"');
+    expect(html).not.toContain('data-find-current=""');
+    expect(html).not.toContain(body);
+
+    const bodyStart = html.indexOf('data-card-body=""');
+    expect(bodyStart).toBeGreaterThan(-1);
+    const bodySection = html.slice(
+      bodyStart,
+      html.indexOf("</section>", bodyStart),
+    );
+    expect(bodySection).toContain("data-card-frame");
+    expect(bodySection).toContain(getMessage("cards.body.frameTitle"));
+    expect(bodySection).not.toContain(body);
+
     expect(html).toContain('data-expanded-body=""');
     expect(html).toContain('role="dialog"');
     expect(html).toContain('aria-modal="true"');
     expect(html).toContain(getMessage("cards.expanded.title"));
     expect(html).toContain(getMessage("cards.expand.close"));
-    expect(html).toContain(body);
+    expect(html).not.toContain('<pre class="card-expanded-text">');
+    const expandedOverlay = html.slice(html.indexOf('data-expanded-body=""'));
+    expect(expandedOverlay).toContain("data-card-frame");
+    expect(expandedOverlay).toContain('data-frame-vehicle="srcdoc"');
+    expect(expandedOverlay).toContain(getMessage("cards.expanded.title"));
+    expect(expandedOverlay).not.toContain(body);
   });
 
   test("renders the file viewer contents when provided", () => {

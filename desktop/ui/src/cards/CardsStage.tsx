@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { CardRevision, CardSnapshot } from "../contract/generated";
+import { CardBodyFrame } from "../frames/CardBodyFrame";
 import {
   formatMessage,
   getMessage,
@@ -221,49 +222,6 @@ function sortMessages(messages: readonly CardMessage[]): CardMessage[] {
   return decorated.map((entry) => entry.message);
 }
 
-function renderHighlightedBody(
-  text: string,
-  ranges: readonly CardTextRange[],
-  currentIndex: number,
-): ReactNode {
-  if (ranges.length === 0) {
-    return text;
-  }
-
-  const parts: ReactNode[] = [];
-  let cursor = 0;
-  for (let index = 0; index < ranges.length; index += 1) {
-    const range = ranges[index];
-    if (range === undefined) {
-      continue;
-    }
-    if (
-      range.start < cursor ||
-      range.end > text.length ||
-      range.end <= range.start
-    ) {
-      continue;
-    }
-    if (range.start > cursor) {
-      parts.push(text.slice(cursor, range.start));
-    }
-    parts.push(
-      <mark
-        key={`match-${index}-${range.start}`}
-        className="card-find-match"
-        data-find-current={index === currentIndex ? "" : undefined}
-      >
-        {text.slice(range.start, range.end)}
-      </mark>,
-    );
-    cursor = range.end;
-  }
-  if (cursor < text.length) {
-    parts.push(text.slice(cursor));
-  }
-  return parts.length === 0 ? text : parts;
-}
-
 function isEditableTarget(target: EventTarget | null): boolean {
   if (target === null || typeof target !== "object") {
     return false;
@@ -437,8 +395,6 @@ export function CardHostChrome({
           0,
           Math.min(findState.currentIndex, computedFindRanges.length - 1),
         );
-  const activeFindRanges = findState.open ? computedFindRanges : [];
-  const activeFindIndex = findState.open ? safeFindIndex : -1;
   const findCountText =
     computedFindRanges.length === 0
       ? findState.query.trim().length === 0
@@ -723,11 +679,13 @@ export function CardHostChrome({
             </div>
             {revision !== null ? (
               <div className="card-body-preview" data-card-body="">
-                {renderHighlightedBody(
-                  bodyText,
-                  activeFindRanges,
-                  activeFindIndex,
-                )}
+                <CardBodyFrame
+                  cardId={card.id}
+                  revisionId={resolvedRevisionId}
+                  body={bodyText}
+                  title={getMessage("cards.body.frameTitle")}
+                  surface="inline"
+                />
               </div>
             ) : (
               <p className="card-body-empty">
@@ -1018,7 +976,15 @@ export function CardHostChrome({
                 {getMessage("cards.expand.close")}
               </button>
             </div>
-            <pre className="card-expanded-text">{revision.body}</pre>
+            <div className="card-expanded-body">
+              <CardBodyFrame
+                cardId={card.id}
+                revisionId={resolvedRevisionId}
+                body={revision.body}
+                title={getMessage("cards.expanded.frameTitle")}
+                surface="cover"
+              />
+            </div>
           </div>
         </div>
       ) : null}

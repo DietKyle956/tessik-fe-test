@@ -977,16 +977,49 @@ body {
 }
 
 .card-body-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
   padding: var(--space-3);
   background: var(--surface-elevated);
   color: var(--text-primary);
   border: var(--border-width) solid var(--border-subtle);
   border-radius: var(--radius-control);
+}
+
+.card-body-frame {
+  width: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.card-frame-iframe {
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 220px;
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-elevated);
+  display: block;
+}
+
+.card-frame-status,
+.card-frame-error {
+  margin: 0;
+  color: var(--text-secondary);
   font-family: var(--font-family-sans);
-  font-size: var(--font-size-body);
-  line-height: var(--line-height-body);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  font-size: var(--font-size-metadata);
+  line-height: var(--line-height-metadata);
+}
+
+.card-frame-error {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  flex-wrap: wrap;
+  color: var(--state-error);
 }
 
 .card-find-match {
@@ -1395,7 +1428,12 @@ body {
   font-weight: 600;
 }
 
-.card-expanded-text,
+.card-expanded-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 60vh;
+}
+
 .card-file-text {
   margin: 0;
   padding: var(--space-3);

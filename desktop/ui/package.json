@@ -12,7 +12,8 @@
     "tokens:check": "bun scripts/gen-tokens.ts --check",
     "messages:gen": "bun scripts/gen-messages.ts",
     "messages:check": "bun scripts/gen-messages.ts --check",
-    "contract:check": "bun scripts/check-contract.ts"
+    "contract:check": "bun scripts/check-contract.ts",
+    "bridge:check": "bun scripts/check-bridge.ts"
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",

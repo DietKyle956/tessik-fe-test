@@ -16,6 +16,11 @@ export const MESSAGE_IDS = [
   "cards.author.host",
   "cards.author.mind",
   "cards.body.empty",
+  "cards.body.frameError",
+  "cards.body.frameLoading",
+  "cards.body.frameRetry",
+  "cards.body.frameStopped",
+  "cards.body.frameTitle",
   "cards.body.heading",
   "cards.body.version",
   "cards.checks.empty",
@@ -40,6 +45,7 @@ export const MESSAGE_IDS = [
   "cards.evidence.verified",
   "cards.evidence.whatChanged",
   "cards.expand.close",
+  "cards.expanded.frameTitle",
   "cards.expanded.title",
   "cards.file.close",
   "cards.file.error",
@@ -156,6 +162,11 @@ export type MessageParams = {
   "cards.author.host": Record<never, never>;
   "cards.author.mind": Record<never, never>;
   "cards.body.empty": Record<never, never>;
+  "cards.body.frameError": Record<never, never>;
+  "cards.body.frameLoading": Record<never, never>;
+  "cards.body.frameRetry": Record<never, never>;
+  "cards.body.frameStopped": Record<never, never>;
+  "cards.body.frameTitle": Record<never, never>;
   "cards.body.heading": Record<never, never>;
   "cards.body.version": { "number": string | number };
   "cards.checks.empty": Record<never, never>;
@@ -180,6 +191,7 @@ export type MessageParams = {
   "cards.evidence.verified": Record<never, never>;
   "cards.evidence.whatChanged": Record<never, never>;
   "cards.expand.close": Record<never, never>;
+  "cards.expanded.frameTitle": Record<never, never>;
   "cards.expanded.title": Record<never, never>;
   "cards.file.close": Record<never, never>;
   "cards.file.error": Record<never, never>;
@@ -296,6 +308,11 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "cards.author.host": "Tessik",
     "cards.author.mind": "Mind",
     "cards.body.empty": "No content to show.",
+    "cards.body.frameError": "Could not show this Card content.",
+    "cards.body.frameLoading": "Loading Card content...",
+    "cards.body.frameRetry": "Retry",
+    "cards.body.frameStopped": "Card content stopped responding.",
+    "cards.body.frameTitle": "Card content",
     "cards.body.heading": "Card content",
     "cards.body.version": "Version {number}",
     "cards.checks.empty": "No checks.",
@@ -320,6 +337,7 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "cards.evidence.verified": "Verified",
     "cards.evidence.whatChanged": "What changed",
     "cards.expand.close": "Close expanded view",
+    "cards.expanded.frameTitle": "Expanded Card content",
     "cards.expanded.title": "Expanded Card",
     "cards.file.close": "Close file preview",
     "cards.file.error": "Could not open that file.",
