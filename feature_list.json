@@ -313,7 +313,7 @@
       "area": "tauri",
       "title": "Package the Tauri 2 desktop shell with Hub sidecar supervision",
       "user_visible_behavior": "Tauri 2 hosts the React UI and supervises tessik-hub as a sidecar: launch checks hub.json and /api/meta and either attaches to a live Hub or spawns the bundled Hub, single-instance focuses an existing window, quit stops only a Hub it spawned, native menus provide File/Edit/View/Window/Help with Zoom In/Out/Actual Size and destination accelerators, window geometry restores, and the capability surface stays narrow. No Node or Electron runtime ships, there is no tray/background mode, assetProtocol and withGlobalTauri stay disabled, and macOS allows local networking.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Build and launch the desktop app with no Hub running; confirm it spawns the sidecar, waits for hub.json, and connects.",
         "Launch with a live Hub; confirm it attaches without spawning a second Hub.",
@@ -322,8 +322,16 @@
         "Verify View menu zoom controls, destination accelerators, and window geometry restore after relaunch.",
         "Assert Card frames have no Tauri IPC access and assetProtocol/withGlobalTauri are false."
       ],
-      "evidence": [],
-      "notes": "ADR 0009 Platform, shell, and process model. Tauri 2 shell lives in desktop/src-tauri; tessik-hub is bundled as the externalBin sidecar. Native title bar and standard OS menus; closing the last window quits the app. Deferred until the frontend prototype no longer needs a browser-only mock driver."
+      "evidence": [
+        "[2026-12-20T02:48:11Z] tokens:check/messages:check up to date; strict tsc exit 0; 515 Bun tests pass / 0 fail across 26 files (265,985 expect calls); Vite build 56 modules; ./init.sh verify-state passes; cargo test desktop 5 passed/0 failed, sidecar 0 tests; tauri build --debug --no-bundle succeeds via beforeBuildCommand.",
+        "[2026-12-20T02:48:11Z] Sidecar standalone smoke: hub.json 0600, hub.lock 0600, /api/meta 200, /api/snapshot 401 without/wrong bearer and 200 with bearer, WS 101 + welcome frame, SIGTERM removes hub.json.",
+        "[2026-12-20T02:48:11Z] Owned launch: sidecar child spawned, hub.json written, 2 loopback ESTAB sockets, UI hub name Tessik with no error; Ctrl+Q removed hub.json and stopped sidecar. External attach: single sidecar per TESSIK_HOME, no second spawn, app connected; closing app left external sidecar alive with hub.json; terminating external removed hub.json.",
+        "[2026-12-20T02:48:11Z] Single-instance: second launch exit 0, focused existing Tessik window, desktop count 1, sidecar count 1.",
+        "[2026-12-20T02:48:11Z] Menus: Ctrl+1/2/3/4 and Ctrl+Shift+M OCR showed Cards/Tasks/Activity/Settings/Conversation (Settings hid composer); Ctrl+=/Ctrl+-/Ctrl+0 changed and restored layout scale.",
+        "[2026-12-20T02:48:11Z] Geometry restore under XWayland: .window-state.json saved 1000x700 at 150,120 maximized false; relaunch restored [150,120] [1000,700].",
+        "[2026-12-20T02:48:11Z] Containment: tauri.conf assetProtocol.enable=false and withGlobalTauri=false; capabilities windows [main] with core:default/http:default loopback allow/websocket:default, no shell; sandboxed iframe probe: main __TAURI__=undefined, __TAURI_INTERNALS__=object, frame hasTauri=undefined, hasInternals=undefined, parentInternals=blocked, invoke=none; Info.plist NSAllowsLocalNetworking."
+      ],
+      "notes": "ADR 0009 Platform, shell, and process model. Tauri 2 shell lives in desktop/src-tauri; tessik-hub is bundled as the externalBin sidecar. Native title bar and standard OS menus; closing the last window quits the app. Deferred until the frontend prototype no longer needs a browser-only mock driver.\n[2026-12-20T02:48:11Z] Started Tauri 2 desktop shell, sidecar supervision, and menu bridge\n[2026-12-20T02:48:11Z] Tauri 2 shell, sidecar supervision, menus, window state, capabilities, and menu bridge verified"
     },
     {
       "id": "fe-014",

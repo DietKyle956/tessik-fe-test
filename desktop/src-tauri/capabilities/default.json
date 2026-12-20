@@ -1,0 +1,22 @@
+{
+  "identifier": "default",
+  "description": "Core, loopback HTTP, and WebSocket access for the main Tessik window",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    {
+      "identifier": "http:default",
+      "allow": [
+        {
+          "url": "http://127.0.0.1:*/*"
+        },
+        {
+          "url": "http://localhost:*/*"
+        }
+      ]
+    },
+    "websocket:default"
+  ]
+}

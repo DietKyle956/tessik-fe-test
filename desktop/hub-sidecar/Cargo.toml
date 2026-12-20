@@ -1,0 +1,18 @@
+[package]
+name = "tessik-hub-sidecar"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "tessik-hub"
+path = "src/main.rs"
+
+[dependencies]
+base64 = "0.22"
+getrandom = "0.3"
+serde_json = "1"
+sha1 = "0.10"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

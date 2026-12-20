@@ -253,3 +253,24 @@ Use this rubric after implementation and before final acceptance.
 - Missing evidence: none.
 - Required fixes: none.
 - Next review trigger: fe-013 completion.
+
+## Review: fe-013 (2026-12-19)
+
+| Category | Question | Score (0-2) | Notes |
+| --- | --- | --- | --- |
+| Correctness | Does the implemented behavior match the requested feature? | 2 | Tauri 2 shell supervises a bundled `tessik-hub` sidecar: validates `hub.json`/`/api/meta`, attaches to live Hub or spawns with process group/Job Object, stops only owned Hub on exit, focuses existing window on second launch, restores window state via plugin, provides File/Edit/View/Window/Help menus with destination and Zoom accelerators, serves `read_hub_config` only to main webview, keeps capabilities main-window-only and loopback-scoped, disables assetProtocol/withGlobalTauri, and adds macOS NSAllowsLocalNetworking. Frontend parses `tessik:menu` and dispatches navigation/conversation. |
+| Verification | Did the required checks actually run, with evidence? | 2 | tokens:check, messages:check, strict tsc, 515 Bun tests (0 fail across 26 files, 265,985 expect calls), Vite build, `./init.sh`, `cargo test` desktop 5/5 and sidecar 0, `tauri build --debug --no-bundle` with before hooks. Sidecar standalone HTTP/WS smoke; runtime Hyprland smoke: owned spawn/connect/Ctrl+Q cleanup, external attach/quit survival, single-instance focus with 1 desktop/1 sidecar, OCR-verified Ctrl+1..4/Ctrl+Shift+M navigation and Ctrl+=/-/0 zoom, XWayland geometry save (`1000x700@150,120`) and relaunch restore, config/capability assertions plus sandboxed-iframe probe (`__TAURI__=undefined`, frame `__TAURI_INTERNALS__=undefined`, parent access blocked, invoke none). |
+| Scope discipline | Did the session stay inside the chosen feature scope? | 2 | Changes limited to Tauri shell crate/config/capabilities/icons/scripts, self-contained sidecar stub crate, frontend menu bridge + App wiring/tests, dependency/gitignore updates, and required docs/state artifacts; full Hub backend and Card surfaces remain later features. |
+| Reliability | Does the result survive restart or rerun without repair? | 2 | Sidecar/shell rebuild deterministically via staging script and Tauri before hooks; `hub.json` atomic 0600, lock exclusive 0600, signal cleanup; attach-or-spawn never spawns duplicate; owned-only cleanup leaves external Hub intact; geometry state persisted/restored; `./init.sh` and all gates pass from clean state. |
+| Maintainability | Is the code and documentation clear enough for the next session? | 2 | Rust shell separates config validation, probe, supervision, menu, and command handling; sidecar protocol minimal and self-contained; frontend bridge lazy-loads Tauri event API and validates payloads; progress/handoff/quality docs document stub scope, bash staging, Wayland verification limit, and command set. |
+| Handoff readiness | Can a fresh session continue work from repo artifacts only? | 2 | Next step fe-014, required commands and staging behavior, external contract/snapshot gaps, and containment follow-through documented in progress/handoff; all feature state transitions recorded via `transition.sh`. |
+
+### Verdict
+
+- Accept
+
+### Required Follow-Up
+
+- Missing evidence: none.
+- Required fixes: none.
+- Next review trigger: fe-014 completion.

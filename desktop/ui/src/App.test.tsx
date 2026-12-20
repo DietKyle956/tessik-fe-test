@@ -1,8 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import App from "./App";
+import App, { wireShellMenu } from "./App";
 import { getMessage } from "./generated/messages";
+import type { ShellMenuAction } from "./shell/menuBridge";
+import {
+  createShellState,
+  getRailActiveDestination,
+  isComposerVisible,
+  reduceShellState,
+  type ShellState,
+} from "./shell/shellState";
 
 function renderApp(): string {
   return renderToStaticMarkup(<App />);
@@ -111,5 +119,60 @@ describe("App shell", () => {
       `data-stage-empty="">${getMessage("shell.stage.cards.empty")}</p>`,
     );
     expect(html).not.toContain("data-shell-error");
+  });
+});
+
+describe("App menu wiring", () => {
+  function createMenuHarness() {
+    let handler: ((action: ShellMenuAction) => void) | null = null;
+    let unlistenCalls = 0;
+    let state: ShellState = createShellState();
+    const mountMenu = (onAction: (action: ShellMenuAction) => void) => {
+      handler = onAction;
+      return () => {
+        unlistenCalls += 1;
+      };
+    };
+    const unmount = wireShellMenu(mountMenu, (action) => {
+      state = reduceShellState(state, action);
+    });
+    return {
+      dispatch: (action: ShellMenuAction) => {
+        expect(handler).not.toBeNull();
+        handler!(action);
+      },
+      getState: () => state,
+      unmount,
+      getUnlistenCalls: () => unlistenCalls,
+    };
+  }
+
+  test("navigate events dispatch destinations and update rail and composer visibility", () => {
+    const harness = createMenuHarness();
+
+    harness.dispatch({ type: "navigate", destination: "tasks" });
+    expect(harness.getState().view).toBe("tasks");
+    expect(getRailActiveDestination(harness.getState())).toBe("tasks");
+    expect(isComposerVisible(harness.getState().view)).toBe(true);
+
+    harness.dispatch({ type: "navigate", destination: "settings" });
+    expect(harness.getState().view).toBe("settings");
+    expect(getRailActiveDestination(harness.getState())).toBe("settings");
+    expect(isComposerVisible(harness.getState().view)).toBe(false);
+  });
+
+  test("conversation events open the conversation view", () => {
+    const harness = createMenuHarness();
+
+    harness.dispatch({ type: "openConversation" });
+    expect(harness.getState().view).toBe("conversation");
+    expect(getRailActiveDestination(harness.getState())).toBeNull();
+  });
+
+  test("unmounting unsubscribes the menu listener", () => {
+    const harness = createMenuHarness();
+
+    harness.unmount();
+    expect(harness.getUnlistenCalls()).toBe(1);
   });
 });

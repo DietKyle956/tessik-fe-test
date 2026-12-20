@@ -27,6 +27,10 @@ import CommandPalette from "./shell/CommandPalette";
 import ShellHeader from "./shell/ShellHeader";
 import ShellRail from "./shell/ShellRail";
 import ShellStage from "./shell/ShellStage";
+import {
+  subscribeShellMenu,
+  type ShellMenuAction,
+} from "./shell/menuBridge";
 import type { PaletteCommandId } from "./shell/paletteCommands";
 import {
   resolveComposerScope,
@@ -41,6 +45,7 @@ import {
   reduceShellState,
   resolveShellShortcut,
   writeShellPreferences,
+  type ShellAction,
   type ShellState,
 } from "./shell/shellState";
 import type { HubHost } from "./transport/hubHost";
@@ -75,6 +80,26 @@ function createInitialShellState(): ShellState {
   });
 }
 
+export type ShellMenuSubscriber = (
+  handler: (action: ShellMenuAction) => void,
+) => () => void;
+
+export function wireShellMenu(
+  menuSubscriber: ShellMenuSubscriber,
+  dispatch: (action: ShellAction) => void,
+): () => void {
+  return menuSubscriber((action) => {
+    switch (action.type) {
+      case "navigate":
+        dispatch({ type: "navigate", destination: action.destination });
+        break;
+      case "openConversation":
+        dispatch({ type: "openConversation" });
+        break;
+    }
+  });
+}
+
 export interface AppProps {
   onSendMessage?: (command: SendMessageCommand) => void;
   subscribeStream?: (
@@ -82,6 +107,7 @@ export interface AppProps {
   ) => () => void;
   hubHost?: HubHost;
   viewStore?: ViewStore;
+  menuSubscriber?: ShellMenuSubscriber;
 }
 
 export default function App({
@@ -89,6 +115,7 @@ export default function App({
   subscribeStream,
   hubHost,
   viewStore,
+  menuSubscriber = subscribeShellMenu,
 }: AppProps = {}) {
   const [store] = useState(() => viewStore ?? createViewStore());
   const hubName = useViewStore(store, (state) => state.hubName);
@@ -163,6 +190,10 @@ export default function App({
     }
     return subscribeStream(applyStreamUpdate);
   }, [subscribeStream, applyStreamUpdate]);
+
+  useEffect(() => {
+    return wireShellMenu(menuSubscriber, dispatchShell);
+  }, [menuSubscriber]);
 
   function clearTypingTimer() {
     if (typingTimerRef.current !== null) {
