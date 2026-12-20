@@ -234,6 +234,75 @@ describe("CardsStage seeded cards without a data source", () => {
   });
 });
 
+describe("CardsStage initial card selection", () => {
+  test("selects a later open card matched by initialCardId", () => {
+    const cards: readonly CardSnapshot[] = [
+      makeCard({
+        id: "open-1",
+        title: "First open",
+        createdAt: "2026-12-15T09:00:00.000Z",
+      }),
+      makeCard({
+        id: "open-2",
+        title: "Second open",
+        createdAt: "2026-12-16T09:00:00.000Z",
+      }),
+    ];
+
+    const html = renderToStaticMarkup(
+      <CardsStage
+        cards={cards}
+        projects={PROJECTS}
+        isMac={false}
+        initialCardId="open-2"
+      />,
+    );
+
+    expect(html).toContain('data-card-id="open-2"');
+    expect(html).toContain("Second open");
+    expect(html).not.toContain("First open");
+    expect(html).toContain(
+      formatMessage("cards.pager.position", { current: 2, total: 2 }),
+    );
+    expect(html).toContain('aria-pressed="false"');
+    expect(html).toContain(getMessage("cards.history.show"));
+  });
+
+  test("opens a history card in History mode when matched by initialCardId", () => {
+    const cards: readonly CardSnapshot[] = [
+      makeCard({
+        id: "open-1",
+        title: "Open card",
+        createdAt: "2026-12-16T09:00:00.000Z",
+      }),
+      makeCard({
+        id: "hist-2",
+        title: "Closed target",
+        status: CardStatus.Answered,
+        answeredAt: "2026-12-16T12:00:00.000Z",
+      }),
+    ];
+
+    const html = renderToStaticMarkup(
+      <CardsStage
+        cards={cards}
+        projects={PROJECTS}
+        isMac={false}
+        initialCardId="hist-2"
+      />,
+    );
+
+    expect(html).toContain('data-card-id="hist-2"');
+    expect(html).toContain('data-card-history="true"');
+    expect(html).toContain("Closed target");
+    expect(html).not.toContain("Open card");
+    expect(html).toMatch(
+      /<button(?=[^>]*data-history-toggle="")(?=[^>]*aria-pressed="true")[^>]*>/,
+    );
+    expect(html).toContain(getMessage("cards.history.hide"));
+  });
+});
+
 describe("CardHostChrome evidence rendering", () => {
   test("renders evidence rows, checks, pictures, links, and version", () => {
     const card = makeCard({

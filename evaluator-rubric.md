@@ -358,3 +358,24 @@ Use this rubric after implementation and before final acceptance.
 - Missing evidence: none.
 - Required fixes: none.
 - Next review trigger: fe-018 completion.
+
+## Review: fe-018 (2026-12-20)
+
+| Category | Question | Score (0-2) | Notes |
+| --- | --- | --- | --- |
+| Correctness | Does the implemented behavior match the requested feature? | 2 | Activity renders a newest-first, day-grouped, plain-language feed over the ADR Activity-visible set (Card created/answered/withdrawn, Task created/status_changed/settled, Drone lifecycle except steering, cut-off opened/resolved/dismissed), filters by Project focus, hides quiet events (Card read/revised/replied, usage, command receipts, Task edits/links, steering, Session lifecycle, hub name), opens referenced Tasks (including Closed filter selection) and Cards (including History selection for closed Cards) from each targetable line, updates live from View state, has no inline editing/inputs/form/inline composer, and treats unknown event types as a resync with recovery. Shell-level global composer remains on Activity per fe-009/ADR 0009 shell layout; the feed itself has no composer/editing. |
+| Verification | Did the required checks actually run, with evidence? | 2 | `bridge:check ok (6222f506...)`, tokens/messages up to date, strict tsc exit 0, 1020 Bun tests pass / 0 fail across 48 files (276,675 expect calls), Vite build 82 modules (49.40 kB CSS, 977.13 kB main), `./init.sh` passes. Seeded mock-Hub Playwright/Chromium dev smoke 45/45 checks: 9 visible vs 11 quiet events, 3 day groups Today/Yesterday/Dec 18, exact visible seq set, newest-first ordering, quiet text/seq absent, Project focus Alpha/Beta filter, no inline editing/inputs/form/composer inside Activity stage, global composer shell-level only, Task/Card line clicks open correct detail/history/filter, live visible + quiet WS events with cursor advance, unknown event triggers snapshot resync (snapshots 2, events fetches 2) and recovers with 9 lines/no error, zero console/page errors. Production preview smoke: Activity empty state, 0 controls, global composer 1, dev driver absent, zero page errors. |
+| Scope discipline | Did the session stay inside the chosen feature scope? | 2 | Changes limited to `activity/` wire/model/data source/stage, view store/transport activity event reads/routing/resync, App/ShellStage/Activity target wiring, CardsStage/TasksStage initial selection props, Activity catalog copy/styles, FakeTransport stubs, and required docs/state artifacts; Conversation/Settings remain fe-019/fe-020. |
+| Reliability | Does the result survive restart or rerun without repair? | 2 | Pure deterministic parsers/model with dedupe/ordering; Activity fetch gated on connection live after snapshot apply and re-run on resync reconnect, eliminating the snapshot-clear race; unknown events trigger resync and recover; `./init.sh`, drift checks, strict typecheck, tests, build, dev smoke, and production preview pass from clean state. |
+| Maintainability | Is the code and documentation clear enough for the next session? | 2 | App-level `activityWire.ts` isolates contract gaps, pure `activityModel.ts` holds parsing/derivation/grouping/formatting, `activityDataSource.ts` wraps transport/store, presentational `ActivityStage` is SSR-testable, token-only CSS, catalog-driven copy; docs record app-level event assumptions, sidecar gap, and composer conflict resolution. |
+| Handoff readiness | Can a fresh session continue work from repo artifacts only? | 2 | Next step fe-019 documented with known limits (app-level activity event shapes until upstream contract, sidecar no `/api/events`, WS app-level events don't mutate Task/Drone snapshots, targetless cutoff lines, shell composer kept on Activity, unused demo copy, contract mirror drift) in progress/handoff/quality. |
+
+### Verdict
+
+- Accept
+
+### Required Follow-Up
+
+- Missing evidence: none.
+- Required fixes: none.
+- Next review trigger: fe-019 completion.

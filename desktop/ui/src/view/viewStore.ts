@@ -30,6 +30,13 @@ import {
   parseTaskRecord,
 } from "../tasks/taskModel";
 import type { DroneRecord, TaskRecord } from "../tasks/taskWire";
+import { mergeActivityEvents } from "../activity/activityModel";
+import {
+  createEmptyActivityPayload,
+  type ActivityActorKind,
+  type ActivityEventRecord,
+  type ActivityVisibleEventType,
+} from "../activity/activityWire";
 
 export type ViewConnectionStatus =
   | "idle"
@@ -81,6 +88,7 @@ export interface ViewStoreState {
   sessions: readonly SessionSnapshot[];
   devices: readonly DeviceSnapshot[];
   standingDirections: readonly StandingDirectionSnapshot[];
+  activityEvents: readonly ActivityEventRecord[];
   error: ViewErrorInfo | null;
   lastResyncReason: string | null;
   resyncCount: number;
@@ -88,6 +96,8 @@ export interface ViewStoreState {
   setStatus(status: ViewConnectionStatus): void;
   applySnapshot(snapshot: Snapshot, entities?: SnapshotEntities): void;
   applyEvent(event: ViewEvent): EventApplyResult;
+  applyActivityEvents(records: readonly ActivityEventRecord[]): void;
+  applyActivityEvent(record: ActivityEventRecord): EventApplyResult;
   applyCardDetail(card: CardSnapshot): void;
   markCardRead(cardId: string, readAt: string): void;
   upsertTaskRecord(record: TaskRecord): void;
@@ -114,6 +124,7 @@ interface ViewStoreData {
   sessions: readonly SessionSnapshot[];
   devices: readonly DeviceSnapshot[];
   standingDirections: readonly StandingDirectionSnapshot[];
+  activityEvents: readonly ActivityEventRecord[];
   error: ViewErrorInfo | null;
   lastResyncReason: string | null;
   resyncCount: number;
@@ -135,6 +146,7 @@ function createInitialData(): ViewStoreData {
     sessions: [],
     devices: [],
     standingDirections: [],
+    activityEvents: [],
     error: null,
     lastResyncReason: null,
     resyncCount: 0,
@@ -151,6 +163,59 @@ function mapActorKindToCardAuthor(kind: ActorKind): CardAuthor {
     case ActorKind.Drone:
       return CardAuthor.Drone;
   }
+}
+
+function mapActorKindToActivityActor(kind: ActorKind): ActivityActorKind {
+  switch (kind) {
+    case ActorKind.Host:
+      return "host";
+    case ActorKind.Mind:
+      return "mind";
+    case ActorKind.Drone:
+      return "drone";
+  }
+}
+
+interface CardActivityEventSource {
+  seq: number;
+  createdAt: string;
+  actor: { kind: ActorKind };
+  refs: {
+    projectId?: string;
+    taskId?: string;
+    droneId?: string;
+    cardId?: string;
+    sessionId?: string;
+  };
+  payload: { cardId: string; status: string };
+}
+
+function buildCardActivityRecord(
+  type: ActivityVisibleEventType,
+  event: CardActivityEventSource,
+  cardTitle: string,
+): ActivityEventRecord {
+  const refs = {
+    projectId: event.refs.projectId ?? null,
+    taskId: event.refs.taskId ?? null,
+    droneId: event.refs.droneId ?? null,
+    cardId: event.refs.cardId ?? null,
+    sessionId: event.refs.sessionId ?? null,
+  };
+  const payload = createEmptyActivityPayload();
+  payload.projectId = refs.projectId;
+  payload.cardId = event.payload.cardId;
+  payload.cardTitle = cardTitle;
+  payload.cardStatus = String(event.payload.status);
+  return {
+    seq: event.seq,
+    type,
+    createdAt: event.createdAt,
+    actorKind: mapActorKindToActivityActor(event.actor.kind),
+    refs,
+    payload,
+    visible: true,
+  };
 }
 
 function applyCardCreated(
@@ -389,6 +454,7 @@ export function createViewStore(): ViewStore {
         sessions: [...snapshot.sessions],
         devices: [...snapshot.devices],
         standingDirections: [...snapshot.standingDirections],
+        activityEvents: [],
         error: null,
       });
     },
@@ -422,7 +488,17 @@ export function createViewStore(): ViewStore {
         if ("mismatch" in result) {
           return { outcome: "semantic_mismatch", reason: result.mismatch };
         }
-        set(result.data);
+        const activityRecord = buildCardActivityRecord(
+          "card_created",
+          event.event,
+          event.event.payload.title,
+        );
+        set({
+          ...result.data,
+          activityEvents: mergeActivityEvents(state.activityEvents, [
+            activityRecord,
+          ]),
+        });
         return { outcome: "applied", seq };
       }
 
@@ -431,7 +507,20 @@ export function createViewStore(): ViewStore {
         if ("mismatch" in result) {
           return { outcome: "semantic_mismatch", reason: result.mismatch };
         }
-        set(result.data);
+        const existingCard = state.cards.find(
+          (card) => card.id === event.event.payload.cardId,
+        );
+        const activityRecord = buildCardActivityRecord(
+          "card_answered",
+          event.event,
+          existingCard?.title ?? "",
+        );
+        set({
+          ...result.data,
+          activityEvents: mergeActivityEvents(state.activityEvents, [
+            activityRecord,
+          ]),
+        });
         return { outcome: "applied", seq };
       }
 
@@ -449,11 +538,56 @@ export function createViewStore(): ViewStore {
         if ("mismatch" in result) {
           return { outcome: "semantic_mismatch", reason: result.mismatch };
         }
-        set(result.data);
+        const activityRecord = buildCardActivityRecord(
+          "card_withdrawn",
+          event.event,
+          event.event.payload.title,
+        );
+        set({
+          ...result.data,
+          activityEvents: mergeActivityEvents(state.activityEvents, [
+            activityRecord,
+          ]),
+        });
         return { outcome: "applied", seq };
       }
 
       return { outcome: "semantic_mismatch", reason: "unknown_event" };
+    },
+
+    applyActivityEvents(records) {
+      const visible = records.filter((record) => record.visible);
+      if (visible.length === 0) {
+        return;
+      }
+      const state = get();
+      set({
+        activityEvents: mergeActivityEvents(state.activityEvents, visible),
+      });
+    },
+
+    applyActivityEvent(record) {
+      const state = get();
+      const seq = record.seq;
+      if (seq <= state.seq) {
+        return { outcome: "duplicate", seq };
+      }
+      if (seq !== state.seq + 1) {
+        return {
+          outcome: "gap",
+          expectedSeq: state.seq + 1,
+          receivedSeq: seq,
+        };
+      }
+      const activityEvents = record.visible
+        ? mergeActivityEvents(state.activityEvents, [record])
+        : state.activityEvents;
+      const snapshot =
+        state.snapshot === null
+          ? null
+          : { ...state.snapshot, seq };
+      set({ activityEvents, seq, snapshot });
+      return { outcome: "applied", seq };
     },
 
     applyCardDetail(card) {
@@ -689,6 +823,12 @@ export function selectDroneRecords(
   state: ViewStoreState,
 ): readonly DroneRecord[] {
   return mapDroneSnapshotsToDroneRecords(state.drones);
+}
+
+export function selectActivityEvents(
+  state: ViewStoreState,
+): readonly ActivityEventRecord[] {
+  return state.activityEvents;
 }
 
 export function selectShellActivity(

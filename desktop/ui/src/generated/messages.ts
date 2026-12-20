@@ -6,6 +6,31 @@ export type Locale = (typeof LOCALES)[number];
 export const DEFAULT_LOCALE: Locale = "en";
 
 export const MESSAGE_IDS = [
+  "activity.day.today",
+  "activity.day.yesterday",
+  "activity.empty",
+  "activity.error",
+  "activity.fallback.activity",
+  "activity.fallback.card",
+  "activity.fallback.task",
+  "activity.kind.cardAnswered",
+  "activity.kind.cardCreated",
+  "activity.kind.cardWithdrawn",
+  "activity.kind.droneCancelled",
+  "activity.kind.droneDispatched",
+  "activity.kind.droneFailed",
+  "activity.kind.droneFinished",
+  "activity.kind.droneInterrupted",
+  "activity.kind.droneReported",
+  "activity.kind.taskCreated",
+  "activity.kind.taskSettled",
+  "activity.kind.taskStatusChanged",
+  "activity.kind.turnCutoffDismissed",
+  "activity.kind.turnCutoffOpened",
+  "activity.kind.turnCutoffResolved",
+  "activity.loading",
+  "activity.region",
+  "activity.retry",
   "app.title",
   "cards.action.error",
   "cards.action.expand",
@@ -276,6 +301,31 @@ export const MESSAGE_IDS = [
 export type MessageId = (typeof MESSAGE_IDS)[number];
 
 export type MessageParams = {
+  "activity.day.today": Record<never, never>;
+  "activity.day.yesterday": Record<never, never>;
+  "activity.empty": Record<never, never>;
+  "activity.error": Record<never, never>;
+  "activity.fallback.activity": Record<never, never>;
+  "activity.fallback.card": Record<never, never>;
+  "activity.fallback.task": Record<never, never>;
+  "activity.kind.cardAnswered": { "card": string | number };
+  "activity.kind.cardCreated": { "card": string | number };
+  "activity.kind.cardWithdrawn": { "card": string | number };
+  "activity.kind.droneCancelled": { "task": string | number };
+  "activity.kind.droneDispatched": { "task": string | number };
+  "activity.kind.droneFailed": { "task": string | number };
+  "activity.kind.droneFinished": { "task": string | number };
+  "activity.kind.droneInterrupted": { "task": string | number };
+  "activity.kind.droneReported": { "task": string | number };
+  "activity.kind.taskCreated": { "task": string | number };
+  "activity.kind.taskSettled": { "outcome": string | number; "task": string | number };
+  "activity.kind.taskStatusChanged": { "status": string | number; "task": string | number };
+  "activity.kind.turnCutoffDismissed": { "target": string | number };
+  "activity.kind.turnCutoffOpened": { "target": string | number };
+  "activity.kind.turnCutoffResolved": { "target": string | number };
+  "activity.loading": Record<never, never>;
+  "activity.region": Record<never, never>;
+  "activity.retry": Record<never, never>;
   "app.title": Record<never, never>;
   "cards.action.error": Record<never, never>;
   "cards.action.expand": Record<never, never>;
@@ -546,6 +596,31 @@ export type MessageParams = {
 
 export const messages: Record<Locale, Record<MessageId, string>> = {
   "en": {
+    "activity.day.today": "Today",
+    "activity.day.yesterday": "Yesterday",
+    "activity.empty": "No activity to show.",
+    "activity.error": "Could not load Activity.",
+    "activity.fallback.activity": "Activity",
+    "activity.fallback.card": "Card",
+    "activity.fallback.task": "Task",
+    "activity.kind.cardAnswered": "Card answered: {card}",
+    "activity.kind.cardCreated": "New Card: {card}",
+    "activity.kind.cardWithdrawn": "Card withdrawn: {card}",
+    "activity.kind.droneCancelled": "Drone cancelled: {task}",
+    "activity.kind.droneDispatched": "Drone started: {task}",
+    "activity.kind.droneFailed": "Drone failed: {task}",
+    "activity.kind.droneFinished": "Drone finished: {task}",
+    "activity.kind.droneInterrupted": "Drone interrupted: {task}",
+    "activity.kind.droneReported": "Drone reported: {task}",
+    "activity.kind.taskCreated": "Task created: {task}",
+    "activity.kind.taskSettled": "Task {task} settled as {outcome}",
+    "activity.kind.taskStatusChanged": "Task {task} moved to {status}",
+    "activity.kind.turnCutoffDismissed": "Paused turn dismissed: {target}",
+    "activity.kind.turnCutoffOpened": "Turn paused: {target}",
+    "activity.kind.turnCutoffResolved": "Turn resumed: {target}",
+    "activity.loading": "Loading activity...",
+    "activity.region": "Activity feed",
+    "activity.retry": "Try again",
     "app.title": "Tessik",
     "cards.action.error": "Could not complete that action. Try again.",
     "cards.action.expand": "Expand",

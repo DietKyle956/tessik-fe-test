@@ -3,6 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import App, { wireShellMenu } from "./App";
 import {
+  createEmptyActivityPayload,
+  type ActivityEventRecord,
+} from "./activity/activityWire";
+import {
   decodeCardSnapshot,
   decodeSnapshot,
   type ProjectSnapshot,
@@ -153,6 +157,28 @@ describe("App shell", () => {
     expect(html).not.toContain("data-shell-error");
   });
 
+  test("boots on Cards without a hub host and without Activity loading or error", () => {
+    const html = renderApp();
+
+    expect(html).toContain('data-shell-view="cards"');
+    expect(html).toContain("data-cards-stage");
+    expect(html).not.toContain("data-shell-error");
+    expect(html).not.toContain("data-activity-loading");
+    expect(html).not.toContain("data-activity-error");
+    expect(html).not.toContain(getMessage("activity.error"));
+  });
+
+  test("does not start Activity loading without a hub host even when live", () => {
+    const store = createViewStore();
+    store.getState().setStatus("live");
+
+    const html = renderApp(store);
+
+    expect(html).toContain('data-shell-view="cards"');
+    expect(html).not.toContain("data-activity-loading");
+    expect(html).not.toContain("data-activity-error");
+  });
+
   test("renders the first open decision card through CardsStage from the view store", () => {
     const store = createViewStore();
     store.getState().applySnapshot(seededSnapshot());
@@ -210,6 +236,62 @@ describe("App shell", () => {
     );
     expect(html).toContain("data-cards-stage");
     expect(html).toContain(decisionCardFixture.title);
+  });
+
+  test("keeps Cards default with tasks, cards, and seeded activity events in the view store", () => {
+    const rawTask = {
+      id: "0190d8f0-0000-7000-8000-000000000010",
+      projectId: "0190d8f0-0000-7000-8000-000000000003",
+      key: "CORE-1",
+      title: "Seeded activity task",
+      description: "",
+      status: "open",
+      outcome: null,
+      summary: null,
+      parentId: null,
+      repoId: null,
+      repoName: null,
+      links: [],
+      held: false,
+      curvedLinked: false,
+      curvedStatus: null,
+      createdAt: "2026-12-16T16:50:20.617Z",
+      updatedAt: "2026-12-16T16:50:20.617Z",
+      settledAt: null,
+    };
+    const event: ActivityEventRecord = {
+      seq: 1,
+      type: "card_created",
+      createdAt: "2026-12-16T16:51:00.000Z",
+      actorKind: "mind",
+      refs: {
+        projectId: null,
+        taskId: null,
+        droneId: null,
+        cardId: decisionCardFixture.id,
+        sessionId: null,
+      },
+      payload: {
+        ...createEmptyActivityPayload(),
+        cardId: decisionCardFixture.id,
+        cardTitle: decisionCardFixture.title,
+        cardStatus: "open",
+      },
+      visible: true,
+    };
+    const store = createViewStore();
+    store.getState().applySnapshot({
+      ...seededSnapshot(),
+      tasks: [rawTask] as unknown as TaskSnapshot[],
+    });
+    store.getState().applyActivityEvents([event]);
+
+    const html = renderApp(store);
+
+    expect(html).toContain('data-shell-view="cards"');
+    expect(html).toContain("data-cards-stage");
+    expect(html).toContain(decisionCardFixture.title);
+    expect(html).not.toContain("data-activity-error");
   });
 });
 

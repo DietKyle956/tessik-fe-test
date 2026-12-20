@@ -425,15 +425,19 @@
       "area": "activity",
       "title": "Build the Activity feed",
       "user_visible_behavior": "Activity is one chronological, day-grouped, plain-language feed over the ADR-defined Activity-visible event subset, filtered by Project focus. Every line opens its Task or Card. Activity has no inline editing and no composer.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Emit a mix of Activity-visible and quiet events and confirm only the visible subset appears, grouped by day and filtered by Project.",
         "Click Activity lines and confirm each opens the referenced Task or Card.",
         "Confirm quiet events (Card reads, revisions, replies, usage, command receipts, task edits, link changes, steering, session open/renew) do not appear.",
         "Confirm Activity has no composer or inline editing and unknown event types trigger resync rather than a broken line."
       ],
-      "evidence": [],
-      "notes": "ADR 0006 Activity visible set; ADR 0008 and ADR 0009. Activity-visible: card created/answered/withdrawn, task_created/status_changed/settled, Drone lifecycle except drone_steered, and cut-off events."
+      "evidence": [
+        "[2026-12-20T17:12:01Z] Verification gates: bridge:check ok (6222f506...), tokens:check/messages:check up to date, strict tsc exit 0, 1020 Bun tests pass / 0 fail across 48 files (276,675 expect calls), Vite build 82 modules (49.40 kB CSS, 977.13 kB main), ./init.sh verify-state passes.",
+        "[2026-12-20T17:12:01Z] Seeded mock-Hub Playwright/Chromium Vite dev smoke ok 45/45 checks: 9 visible vs 11 quiet events (exact seq set [1,2,5,6,7,9,10,11,12]), quiet text absent, 3 day groups Today/Yesterday/Dec 18 2026, newest-first ordering, Project focus Alpha/Beta filtering, no inline editing/form/inputs/composer inside Activity stage while global shell composer remains outside, Task/Card line clicks open correct detail/history/Closed filter, live visible + quiet WS events with cursor continuity, unknown event triggers snapshot resync (snapshots 2, events fetches 2) and recovers with 9 lines/no error/broken line, zero console/page errors excluding Vite favicon 404.",
+        "[2026-12-20T17:12:01Z] Production static dist preview smoke: Activity empty state, zero inline controls, global shell composer 1, no dev driver, zero page errors. Docs updated: claude-progress Session 020, session-handoff, quality-document Activity stage row/history, evaluator-rubric Review fe-018."
+      ],
+      "notes": "ADR 0006 Activity visible set; ADR 0008 and ADR 0009. Activity-visible: card created/answered/withdrawn, task_created/status_changed/settled, Drone lifecycle except drone_steered, and cut-off events.\n[2026-12-20T17:04:04Z] Session 020: implementing Activity feed (visible subset, day grouping, project focus, target opening, live/resync)."
     },
     {
       "id": "fe-019",

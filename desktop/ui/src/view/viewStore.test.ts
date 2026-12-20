@@ -26,6 +26,7 @@ import {
   mapProjectSnapshotsToOptions,
   mapTaskSnapshotsToShellItems,
   mapTaskSnapshotsToTaskRecords,
+  selectActivityEvents,
   selectDroneRecords,
   selectShellActivity,
   selectShellCards,
@@ -42,6 +43,31 @@ import type {
   ProjectRecord,
   TaskRecord,
 } from "../tasks/taskWire";
+import {
+  createEmptyActivityPayload,
+  type ActivityEventRecord,
+} from "../activity/activityWire";
+
+function makeActivityRecord(
+  overrides: Partial<ActivityEventRecord> = {},
+): ActivityEventRecord {
+  return {
+    seq: 1,
+    type: "task_created",
+    createdAt: "2026-12-20T00:00:00.000Z",
+    actorKind: "host",
+    refs: {
+      projectId: null,
+      taskId: null,
+      droneId: null,
+      cardId: null,
+      sessionId: null,
+    },
+    payload: createEmptyActivityPayload(),
+    visible: true,
+    ...overrides,
+  };
+}
 
 async function readFixture(name: string): Promise<unknown> {
   const text = await Bun.file(
@@ -138,6 +164,7 @@ describe("viewStore initial state", () => {
     expect(state.sessions).toEqual([]);
     expect(state.devices).toEqual([]);
     expect(state.standingDirections).toEqual([]);
+    expect(state.activityEvents).toEqual([]);
     expect(state.error).toBeNull();
     expect(state.lastResyncReason).toBeNull();
     expect(state.resyncCount).toBe(0);
@@ -608,6 +635,196 @@ describe("viewStore events", () => {
   });
 });
 
+describe("viewStore activity events", () => {
+  test("applyActivityEvents merges visible events without touching seq or snapshot", () => {
+    const store = createViewStore();
+    store.getState().applySnapshot(snapshotFixture);
+    const before = store.getState();
+
+    store.getState().applyActivityEvents([
+      makeActivityRecord({ seq: 3 }),
+      makeActivityRecord({ seq: 1 }),
+      makeActivityRecord({
+        seq: 2,
+        type: "card_read",
+        visible: false,
+      }),
+    ]);
+
+    const state = store.getState();
+    expect(selectActivityEvents(state)).toEqual(state.activityEvents);
+    expect(state.activityEvents.map((event) => event.seq)).toEqual([1, 3]);
+    expect(state.seq).toBe(before.seq);
+    expect(state.snapshot).toBe(before.snapshot);
+
+    store.getState().applyActivityEvents([
+      makeActivityRecord({ seq: 2, type: "drone_reported" }),
+      makeActivityRecord({ seq: 1, type: "task_created" }),
+    ]);
+    expect(
+      store.getState().activityEvents.map((event) => event.seq),
+    ).toEqual([1, 2, 3]);
+  });
+
+  test("applyActivityEvent gates seq, advances state and snapshot, and skips duplicate or gap", () => {
+    const store = createViewStore();
+    store.getState().applySnapshot(snapshotFixture);
+
+    expect(
+      store.getState().applyActivityEvent(makeActivityRecord({ seq: 2 })),
+    ).toEqual({ outcome: "gap", expectedSeq: 1, receivedSeq: 2 });
+    expect(store.getState().seq).toBe(0);
+    expect(store.getState().activityEvents).toEqual([]);
+
+    const visible = makeActivityRecord({ seq: 1 });
+    expect(store.getState().applyActivityEvent(visible)).toEqual({
+      outcome: "applied",
+      seq: 1,
+    });
+    expect(store.getState().seq).toBe(1);
+    expect(store.getState().snapshot?.seq).toBe(1);
+    expect(store.getState().activityEvents).toEqual([visible]);
+
+    expect(store.getState().applyActivityEvent(visible)).toEqual({
+      outcome: "duplicate",
+      seq: 1,
+    });
+    expect(
+      store.getState().applyActivityEvent(makeActivityRecord({ seq: 0 })),
+    ).toEqual({ outcome: "duplicate", seq: 0 });
+    expect(store.getState().activityEvents).toEqual([visible]);
+
+    const quiet = makeActivityRecord({
+      seq: 2,
+      type: "card_read",
+      visible: false,
+    });
+    expect(store.getState().applyActivityEvent(quiet)).toEqual({
+      outcome: "applied",
+      seq: 2,
+    });
+    expect(store.getState().seq).toBe(2);
+    expect(store.getState().snapshot?.seq).toBe(2);
+    expect(store.getState().activityEvents).toEqual([visible]);
+  });
+
+  test("applyActivityEvent without a snapshot still advances seq", () => {
+    const store = createViewStore();
+    const record = makeActivityRecord({ seq: 1 });
+
+    expect(store.getState().applyActivityEvent(record)).toEqual({
+      outcome: "applied",
+      seq: 1,
+    });
+    expect(store.getState().seq).toBe(1);
+    expect(store.getState().snapshot).toBeNull();
+    expect(store.getState().activityEvents).toEqual([record]);
+  });
+
+  test("applySnapshot and reset clear activityEvents", () => {
+    const store = createViewStore();
+    store.getState().applySnapshot(snapshotFixture);
+    store.getState().applyActivityEvents([makeActivityRecord({ seq: 1 })]);
+
+    store.getState().applySnapshot(snapshotFixture);
+    expect(store.getState().activityEvents).toEqual([]);
+
+    store.getState().applyActivityEvents([makeActivityRecord({ seq: 1 })]);
+    store.getState().reset();
+    expect(store.getState().activityEvents).toEqual([]);
+  });
+
+  test("generated card events append visible activity records", () => {
+    const store = createViewStore();
+    store.getState().applySnapshot(snapshotFixture);
+
+    expect(
+      store.getState().applyEvent(cardCreatedEvent(cardCreatedFixture)),
+    ).toEqual({ outcome: "applied", seq: 1 });
+    expect(store.getState().activityEvents).toHaveLength(1);
+    expect(store.getState().activityEvents[0]).toEqual({
+      seq: 1,
+      type: "card_created",
+      createdAt: cardCreatedFixture.createdAt,
+      actorKind: "host",
+      refs: {
+        projectId: cardCreatedFixture.refs.projectId ?? null,
+        taskId: cardCreatedFixture.refs.taskId ?? null,
+        droneId: cardCreatedFixture.refs.droneId ?? null,
+        cardId: cardCreatedFixture.refs.cardId ?? null,
+        sessionId: cardCreatedFixture.refs.sessionId ?? null,
+      },
+      payload: {
+        ...createEmptyActivityPayload(),
+        projectId: cardCreatedFixture.refs.projectId ?? null,
+        cardId: cardCreatedFixture.payload.cardId,
+        cardTitle: cardCreatedFixture.payload.title,
+        cardStatus: String(cardCreatedFixture.payload.status),
+      },
+      visible: true,
+    });
+
+    expect(
+      store.getState().applyEvent(cardAnsweredEvent(cardAnsweredFixture)),
+    ).toEqual({ outcome: "applied", seq: 2 });
+    expect(store.getState().activityEvents).toHaveLength(2);
+    expect(store.getState().activityEvents[1]).toMatchObject({
+      seq: 2,
+      type: "card_answered",
+      createdAt: cardAnsweredFixture.createdAt,
+      actorKind: "host",
+      visible: true,
+      payload: {
+        projectId: cardAnsweredFixture.refs.projectId ?? null,
+        cardId: cardAnsweredFixture.payload.cardId,
+        cardTitle: cardCreatedFixture.payload.title,
+        cardStatus: String(cardAnsweredFixture.payload.status),
+      },
+    });
+
+    expect(
+      store.getState().applyEvent(cardWithdrawnEvent(cardWithdrawnFixture)),
+    ).toEqual({ outcome: "applied", seq: 3 });
+    expect(store.getState().activityEvents).toHaveLength(3);
+    expect(store.getState().activityEvents[2]).toMatchObject({
+      seq: 3,
+      type: "card_withdrawn",
+      payload: {
+        cardTitle: cardWithdrawnFixture.payload.title,
+        cardStatus: String(cardWithdrawnFixture.payload.status),
+      },
+      visible: true,
+    });
+  });
+
+  test("quiet generated events do not add activity entries", () => {
+    const store = createViewStore();
+    store.getState().applySnapshot(snapshotFixture);
+    store.getState().applyEvent(cardCreatedEvent(cardCreatedFixture));
+
+    const revised: CardRevisedEvent = {
+      ...cardRevisedFixture,
+      seq: 2,
+    };
+    expect(store.getState().applyEvent(cardRevisedEvent(revised))).toEqual({
+      outcome: "applied",
+      seq: 2,
+    });
+    expect(store.getState().activityEvents).toHaveLength(1);
+
+    const hubName: HubNameSetEvent = {
+      ...hubNameSetFixture,
+      seq: 3,
+    };
+    expect(store.getState().applyEvent(hubNameSetEvent(hubName))).toEqual({
+      outcome: "applied",
+      seq: 3,
+    });
+    expect(store.getState().activityEvents).toHaveLength(1);
+    expect(store.getState().activityEvents[0]?.type).toBe("card_created");
+  });
+});
+
 describe("viewStore card reads and details", () => {
   test("markCardRead sets readAt once without touching seq or activity", () => {
     const store = createViewStore();
@@ -816,6 +1033,7 @@ describe("viewStore error, resync, reconnect, reset", () => {
     expect(state.sessions).toEqual([]);
     expect(state.devices).toEqual([]);
     expect(state.standingDirections).toEqual([]);
+    expect(state.activityEvents).toEqual([]);
     expect(state.error).toBeNull();
     expect(state.lastResyncReason).toBeNull();
     expect(state.resyncCount).toBe(0);
