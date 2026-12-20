@@ -21,6 +21,7 @@ export interface ShellStageProps {
   composer?: ReactNode;
   cardsContent?: ReactNode;
   tasksContent?: ReactNode;
+  activityContent?: ReactNode;
   settingsSection?: SettingsSection;
 }
 
@@ -41,6 +42,7 @@ export default function ShellStage({
   composer,
   cardsContent,
   tasksContent,
+  activityContent,
   settingsSection,
 }: ShellStageProps) {
   const headingLabel = getMessage(VIEW_HEADINGS[view]);
@@ -78,6 +80,10 @@ export default function ShellStage({
       break;
     }
     case "activity": {
+      if (activityContent !== undefined) {
+        body = activityContent;
+        break;
+      }
       const visibleActivity = filterActivityByProject(activity, projectFocus);
       body =
         visibleActivity.length === 0 ? (

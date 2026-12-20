@@ -1493,7 +1493,15 @@ export default function TasksStage({
   initialDropConfirmOpen = false,
 }: TasksStageProps) {
   const focus = normalizeProjectFocus(projectFocus);
-  const [filter, setFilter] = useState<TaskFilter>(initialFilter);
+  const [filter, setFilter] = useState<TaskFilter>(() => {
+    if (initialSelectedTaskId !== null) {
+      const selected = tasks.find((task) => task.id === initialSelectedTaskId);
+      if (selected !== undefined) {
+        return classifyTaskFilter(selected, tasks, drones);
+      }
+    }
+    return initialFilter;
+  });
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(
     initialSelectedTaskId,
   );

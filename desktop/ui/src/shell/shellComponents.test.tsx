@@ -317,6 +317,59 @@ describe("ShellStage", () => {
     );
   });
 
+  test("renders supplied activity content in place of fallback list and empty state", () => {
+    const activity: readonly ShellActivityItem[] = [
+      { id: "a1", text: "Fallback activity", projectId: "p1" },
+    ];
+
+    const populatedHtml = renderToStaticMarkup(
+      <ShellStage
+        {...baseProps}
+        view="activity"
+        projectFocus="p1"
+        activity={activity}
+        activityContent={<div data-test-activity="">activity stage</div>}
+      />,
+    );
+    expect(populatedHtml).toContain("data-test-activity");
+    expect(populatedHtml).not.toContain("Fallback activity");
+    expect(populatedHtml).not.toContain("data-activity-list");
+    expect(populatedHtml).not.toContain(
+      getMessage("shell.stage.activity.empty"),
+    );
+    expect(populatedHtml).toContain("data-composer-region");
+    expect(populatedHtml).toContain("data-test-composer");
+
+    const emptyHtml = renderToStaticMarkup(
+      <ShellStage
+        {...baseProps}
+        view="activity"
+        projectFocus="p2"
+        activity={[activity[0]!]}
+        activityContent={<div data-test-activity="">activity stage</div>}
+      />,
+    );
+    expect(emptyHtml).toContain("data-test-activity");
+    expect(emptyHtml).not.toContain(
+      getMessage("shell.stage.activity.empty"),
+    );
+    expect(emptyHtml).not.toContain("data-stage-empty");
+    expect(emptyHtml).toContain("data-composer-region");
+
+    const fallbackHtml = renderToStaticMarkup(
+      <ShellStage
+        {...baseProps}
+        view="activity"
+        projectFocus="p1"
+        activity={activity}
+      />,
+    );
+    expect(fallbackHtml).toContain("Fallback activity");
+    expect(fallbackHtml).toContain("data-activity-list");
+    expect(fallbackHtml).toContain("data-composer-region");
+    expect(fallbackHtml).not.toContain("data-test-activity");
+  });
+
   test("renders the conversation empty message", () => {
     const html = renderToStaticMarkup(
       <ShellStage {...baseProps} view="conversation" />,

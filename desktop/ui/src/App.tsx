@@ -8,6 +8,9 @@ import {
   useSyncExternalStore,
 } from "react";
 
+import ActivityStage from "./activity/ActivityStage";
+import { createTransportActivityDataSource } from "./activity/activityDataSource";
+import type { ActivityTarget } from "./activity/activityWire";
 import CardsStage from "./cards/CardsStage";
 import { createTransportCardDataSource } from "./cards/cardDataSource";
 import type { CardEffectIntent } from "./cards/cardWire";
@@ -136,6 +139,7 @@ export default function App({
   const hubName = useViewStore(store, (state) => state.hubName);
   const connectionStatus = useViewStore(store, (state) => state.status);
   const viewError = useViewStore(store, (state) => state.error);
+  const activityEvents = useViewStore(store, (state) => state.activityEvents);
   const cards = useViewStore(store, (state) => state.cards);
   const projects = useViewStore(store, (state) => state.projects);
   const tasksRaw = useViewStore(store, (state) => state.tasks);
@@ -188,6 +192,51 @@ export default function App({
         : createTransportTaskDataSource(transport, store),
     [transport, store],
   );
+  const activityDataSource = useMemo(
+    () =>
+      transport === null
+        ? null
+        : createTransportActivityDataSource(transport, store),
+    [transport, store],
+  );
+  const [activityLoading, setActivityLoading] = useState(false);
+  const [activityError, setActivityError] = useState(false);
+  const activityRequestRef = useRef(0);
+  const loadActivity = useCallback(async () => {
+    if (activityDataSource === null) {
+      return;
+    }
+    const requestId = activityRequestRef.current + 1;
+    activityRequestRef.current = requestId;
+    setActivityLoading(true);
+    setActivityError(false);
+    try {
+      await activityDataSource.fetchActivityEvents();
+      if (activityRequestRef.current !== requestId) {
+        return;
+      }
+      setActivityLoading(false);
+    } catch {
+      if (activityRequestRef.current !== requestId) {
+        return;
+      }
+      setActivityLoading(false);
+      setActivityError(true);
+    }
+  }, [activityDataSource]);
+  useEffect(() => {
+    if (activityDataSource === null || connectionStatus !== "live") {
+      return;
+    }
+    void loadActivity();
+  }, [activityDataSource, connectionStatus, loadActivity]);
+  useEffect(
+    () => () => {
+      activityRequestRef.current += 1;
+    },
+    [],
+  );
+  const [openTarget, setOpenTarget] = useState<ActivityTarget | null>(null);
   const snapshot = useSyncExternalStore(
     controller.subscribe,
     controller.getSnapshot,
@@ -198,6 +247,9 @@ export default function App({
     undefined,
     createInitialShellState,
   );
+  useEffect(() => {
+    setOpenTarget(null);
+  }, [shellState.view]);
   const [isMac] = useState(() => detectMacPlatform());
   const [draft, setDraft] = useState("");
   const draftRef = useRef(draft);
@@ -415,6 +467,14 @@ export default function App({
     }
   }
 
+  function handleOpenActivityTarget(target: ActivityTarget) {
+    setOpenTarget(target);
+    dispatchShell({
+      type: "navigate",
+      destination: target.kind === "task" ? "tasks" : "cards",
+    });
+  }
+
   function handleOpenExternalLink(url: string) {
     if (openExternalLink) {
       openExternalLink(url);
@@ -494,6 +554,19 @@ export default function App({
         projectFocus={shellState.projectFocus}
         tasks={shellTasks}
         activity={EMPTY_ACTIVITY}
+        activityContent={
+          <ActivityStage
+            events={activityEvents}
+            cards={cards}
+            tasks={taskRecords}
+            drones={droneRecords}
+            projectFocus={shellState.projectFocus}
+            loading={activityLoading}
+            error={activityError}
+            onRetry={loadActivity}
+            onOpenTarget={handleOpenActivityTarget}
+          />
+        }
         particleState={snapshot.state}
         composer={composerNode}
         cardsContent={
@@ -502,6 +575,9 @@ export default function App({
             projects={projectOptions}
             isMac={isMac}
             dataSource={cardDataSource}
+            initialCardId={
+              openTarget?.kind === "card" ? openTarget.cardId : null
+            }
             onCardDetail={(card) => store.getState().applyCardDetail(card)}
             onCardEffect={handleCardEffect}
             onOpenExternalLink={handleOpenExternalLink}
@@ -516,6 +592,9 @@ export default function App({
             projects={projectOptions}
             projectFocus={shellState.projectFocus}
             dataSource={taskDataSource}
+            initialSelectedTaskId={
+              openTarget?.kind === "task" ? openTarget.taskId : null
+            }
           />
         }
         settingsSection={shellState.settingsSection}

@@ -22,6 +22,7 @@ import type {
 } from "../tasks/taskWire";
 import {
   createViewStore,
+  selectActivityEvents,
   selectDroneRecords,
   selectShellProjects,
   selectTaskRecords,
@@ -110,6 +111,9 @@ class FakeHost implements HubHost {
   cardHandler:
     | ((request: HubHttpRequest) => HubHttpResponse | Promise<HubHttpResponse>)
     | null = null;
+  eventsHandler:
+    | ((request: HubHttpRequest) => HubHttpResponse | Promise<HubHttpResponse>)
+    | null = null;
   bytesRequests: HubHttpRequest[] = [];
   fetchBytes?: (
     request: HubHttpRequest,
@@ -149,6 +153,12 @@ class FakeHost implements HubHost {
         return await this.commandHandler(request);
       }
       return { status: 500, bodyText: "{}" };
+    }
+    if (request.url === `${BASE_URL}/api/events`) {
+      if (this.eventsHandler !== null) {
+        return await this.eventsHandler(request);
+      }
+      return { status: 404, bodyText: "{}" };
     }
     if (this.cardHandler !== null) {
       return await this.cardHandler(request);
@@ -2077,6 +2087,424 @@ describe("hub transport card lifecycle events", () => {
       expect(store.getState().cards[0]?.withdrawnAt).toBe(TIMESTAMP);
       expect(store.getState().resyncCount).toBe(0);
       expect(host.snapshotFetchCount).toBe(1);
+    } finally {
+      await transport.stop();
+    }
+  });
+});
+
+function rawActivityEvent(
+  seq: number,
+  type: string,
+  overrides: {
+    refs?: Record<string, unknown>;
+    payload?: Record<string, unknown>;
+    actorKind?: string;
+    createdAt?: string;
+  } = {},
+) {
+  return {
+    seq,
+    type,
+    actor: { kind: overrides.actorKind ?? "host" },
+    createdAt: overrides.createdAt ?? TIMESTAMP,
+    refs: {
+      projectId: null,
+      taskId: null,
+      droneId: null,
+      cardId: null,
+      sessionId: null,
+      ...(overrides.refs ?? {}),
+    },
+    payload: overrides.payload ?? {},
+  };
+}
+
+function appActivityEventFrame(
+  seq: number,
+  type: string,
+  overrides: {
+    refs?: Record<string, unknown>;
+    payload?: Record<string, unknown>;
+    actorKind?: string;
+    createdAt?: string;
+  } = {},
+) {
+  return { kind: "event", event: rawActivityEvent(seq, type, overrides) };
+}
+
+describe("hub transport activity events", () => {
+  test("fetchActivityEvents GETs /api/events with auth and merges only visible events into the store", async () => {
+    const host = new FakeHost();
+    host.eventsHandler = () => ({
+      status: 200,
+      bodyText: JSON.stringify({
+        events: [
+          rawActivityEvent(2, "drone_reported", {
+            refs: { projectId: PROJECT_ID, taskId: TASK_ID, droneId: DRONE_ID },
+            payload: {
+              projectId: PROJECT_ID,
+              taskId: TASK_ID,
+              droneId: DRONE_ID,
+              outcome: "done",
+              summary: "Reported",
+            },
+          }),
+          rawActivityEvent(1, "task_created", {
+            refs: { projectId: PROJECT_ID, taskId: TASK_ID },
+            payload: {
+              projectId: PROJECT_ID,
+              taskId: TASK_ID,
+              taskKey: "CORE-1",
+              taskTitle: "Created task",
+              status: "open",
+            },
+          }),
+          rawActivityEvent(3, "card_read", {
+            refs: { cardId: CARD_ID },
+            payload: { cardId: CARD_ID },
+          }),
+        ],
+      }),
+    });
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      const outcome = await transport.fetchActivityEvents();
+      expect(outcome.kind).toBe("ok");
+      expect(host.requests).toHaveLength(1);
+      const request = host.requests[0];
+      expect(request?.method).toBe("GET");
+      expect(request?.url).toBe(`${BASE_URL}/api/events`);
+      expect(request?.headers).toEqual({
+        Authorization: `Bearer ${SECRET}`,
+        Accept: "application/json",
+      });
+
+      const state = store.getState();
+      expect(selectActivityEvents(state)).toEqual(state.activityEvents);
+      expect(state.activityEvents.map((event) => event.seq)).toEqual([1, 2]);
+      expect(state.activityEvents.map((event) => event.type)).toEqual([
+        "task_created",
+        "drone_reported",
+      ]);
+      expect(state.seq).toBe(0);
+      expect(state.snapshot).toBeNull();
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("fetchActivityEvents returns the parsed events array", async () => {
+    const host = new FakeHost();
+    host.eventsHandler = () => ({
+      status: 200,
+      bodyText: JSON.stringify([
+        rawActivityEvent(1, "task_created", {
+          refs: { projectId: PROJECT_ID, taskId: TASK_ID },
+        }),
+      ]),
+    });
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      const outcome = await transport.fetchActivityEvents();
+      expect(outcome.kind).toBe("ok");
+      if (outcome.kind === "ok") {
+        expect(outcome.value).toHaveLength(1);
+        expect(outcome.value[0]?.seq).toBe(1);
+        expect(outcome.value[0]?.type).toBe("task_created");
+      }
+      expect(store.getState().activityEvents).toHaveLength(1);
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("fetchActivityEvents unknown event type returns resync error and notes resync when disconnected", async () => {
+    const host = new FakeHost();
+    host.eventsHandler = () => ({
+      status: 200,
+      bodyText: JSON.stringify({
+        events: [rawActivityEvent(1, "unknown_hub_event")],
+      }),
+    });
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      const outcome = await transport.fetchActivityEvents();
+      expect(outcome.kind).toBe("error");
+      if (outcome.kind === "error") {
+        expect(outcome.error.code).toBe("resync_required");
+        expect(outcome.error.retryable).toBe(true);
+        expect(outcome.error.generic).toBe(true);
+        expect(outcome.error.message.length).toBeGreaterThan(0);
+      }
+      expect(store.getState().resyncCount).toBe(1);
+      expect(store.getState().lastResyncReason).not.toBeNull();
+      expect(store.getState().activityEvents).toEqual([]);
+      expect(host.snapshotFetchCount).toBe(0);
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("fetchActivityEvents resyncs an active session when connected", async () => {
+    const host = new FakeHost([
+      makeSnapshot(),
+      makeSnapshot({ seq: 2, hubName: "Fresh" }),
+    ]);
+    host.eventsHandler = () => ({
+      status: 200,
+      bodyText: JSON.stringify({
+        events: [rawActivityEvent(1, "unknown_hub_event")],
+      }),
+    });
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      transport.start();
+      const socket = await waitForSocket(host, 0);
+      socket.emitFrame(welcomeFrame());
+      await waitForLive(store);
+
+      const outcome = await transport.fetchActivityEvents();
+      expect(outcome.kind).toBe("error");
+      if (outcome.kind === "error") {
+        expect(outcome.error.code).toBe("resync_required");
+      }
+      await waitFor(
+        () =>
+          store.getState().resyncCount === 1 &&
+          host.snapshotFetchCount === 2,
+      );
+      expect(store.getState().lastResyncReason).not.toBeNull();
+      expect(store.getState().hubName).toBe("Fresh");
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("fetchActivityEvents maps missing endpoint and malformed JSON responses", async () => {
+    const host = new FakeHost();
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      host.eventsHandler = () => ({ status: 404, bodyText: "{}" });
+      const missing = await transport.fetchActivityEvents();
+      expect(missing.kind).toBe("error");
+      if (missing.kind === "error") {
+        expect(missing.error.code).toBe("invalid_response");
+      }
+
+      host.eventsHandler = () => ({
+        status: 403,
+        bodyText: JSON.stringify({
+          error: {
+            code: "forbidden",
+            message: `denied ${SECRET}`,
+            retryable: false,
+          },
+        }),
+      });
+      const denied = await transport.fetchActivityEvents();
+      expect(denied.kind).toBe("error");
+      if (denied.kind === "error") {
+        expect(denied.error).toEqual({
+          code: "forbidden",
+          message: "denied [redacted]",
+          retryable: false,
+          generic: false,
+        });
+        expect(JSON.stringify(denied.error)).not.toContain(SECRET);
+      }
+
+      host.eventsHandler = () => ({
+        status: 200,
+        bodyText: `not-json ${SECRET}`,
+      });
+      const malformed = await transport.fetchActivityEvents();
+      expect(malformed.kind).toBe("error");
+      if (malformed.kind === "error") {
+        expect(malformed.error.code).toBe("invalid_response");
+        expect(malformed.error.retryable).toBe(true);
+        expect(malformed.error.generic).toBe(true);
+        expect(malformed.error.message).not.toContain(SECRET);
+      }
+      expect(store.getState().activityEvents).toEqual([]);
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("WS visible app-level events advance seq and append activity entries", async () => {
+    const host = new FakeHost();
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      transport.start();
+      const socket = await waitForSocket(host, 0);
+      socket.emitFrame(welcomeFrame());
+      await waitForLive(store);
+
+      socket.emitFrame(
+        appActivityEventFrame(1, "task_created", {
+          refs: { projectId: PROJECT_ID, taskId: TASK_ID },
+          payload: {
+            projectId: PROJECT_ID,
+            taskId: TASK_ID,
+            taskKey: "CORE-1",
+            taskTitle: "Created task",
+            status: "open",
+          },
+        }),
+      );
+      socket.emitFrame(
+        appActivityEventFrame(2, "drone_reported", {
+          refs: { projectId: PROJECT_ID, taskId: TASK_ID, droneId: DRONE_ID },
+          payload: {
+            projectId: PROJECT_ID,
+            taskId: TASK_ID,
+            droneId: DRONE_ID,
+            outcome: "done",
+            summary: "Reported",
+          },
+        }),
+      );
+      await waitFor(
+        () =>
+          store.getState().seq === 2 &&
+          store.getState().activityEvents.length === 2,
+      );
+      const state = store.getState();
+      expect(state.snapshot?.seq).toBe(2);
+      expect(state.activityEvents.map((event) => event.seq)).toEqual([1, 2]);
+      expect(state.activityEvents.map((event) => event.type)).toEqual([
+        "task_created",
+        "drone_reported",
+      ]);
+      expect(state.activityEvents.every((event) => event.visible)).toBe(true);
+      expect(state.resyncCount).toBe(0);
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("WS quiet app-level events advance seq without adding activity entries", async () => {
+    const host = new FakeHost();
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      transport.start();
+      const socket = await waitForSocket(host, 0);
+      socket.emitFrame(welcomeFrame());
+      await waitForLive(store);
+
+      socket.emitFrame(
+        appActivityEventFrame(1, "card_read", {
+          refs: { cardId: CARD_ID },
+          payload: { cardId: CARD_ID },
+        }),
+      );
+      socket.emitFrame(
+        appActivityEventFrame(2, "drone_steered", {
+          refs: { droneId: DRONE_ID },
+          payload: { droneId: DRONE_ID },
+        }),
+      );
+      await waitFor(() => store.getState().seq === 2);
+      expect(store.getState().activityEvents).toEqual([]);
+      expect(store.getState().snapshot?.seq).toBe(2);
+      expect(store.getState().resyncCount).toBe(0);
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("WS unknown event types still request resync", async () => {
+    const host = new FakeHost();
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      transport.start();
+      const first = await waitForSocket(host, 0);
+      first.emitFrame(welcomeFrame());
+      await waitForLive(store);
+
+      first.emitFrame(appActivityEventFrame(1, "unknown_hub_event"));
+      await waitFor(
+        () =>
+          store.getState().resyncCount === 1 &&
+          host.snapshotFetchCount === 2,
+      );
+      expect(store.getState().lastResyncReason).toContain("unknown_event_type");
+      expect(store.getState().activityEvents).toEqual([]);
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("WS generated card events still update cards and append activity entries", async () => {
+    const host = new FakeHost();
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      transport.start();
+      const socket = await waitForSocket(host, 0);
+      socket.emitFrame(welcomeFrame());
+      await waitForLive(store);
+
+      socket.emitFrame({
+        kind: "event",
+        event: {
+          seq: 1,
+          type: "card_created",
+          actor: { kind: "host" },
+          createdAt: TIMESTAMP,
+          refs: {
+            projectId: PROJECT_ID,
+            taskId: null,
+            droneId: null,
+            cardId: CARD_ID,
+            sessionId: null,
+          },
+          payload: {
+            cardId: CARD_ID,
+            revisionId: REVISION_A,
+            title: "Live card",
+            status: CardStatus.Open,
+          },
+        },
+      });
+      await waitFor(
+        () =>
+          store.getState().seq === 1 &&
+          store.getState().cards.length === 1 &&
+          store.getState().activityEvents.length === 1,
+      );
+      expect(store.getState().cards[0]?.id).toBe(CARD_ID);
+      expect(store.getState().cards[0]?.title).toBe("Live card");
+      expect(store.getState().activityEvents[0]).toMatchObject({
+        seq: 1,
+        type: "card_created",
+        visible: true,
+        payload: {
+          projectId: PROJECT_ID,
+          cardId: CARD_ID,
+          cardTitle: "Live card",
+          cardStatus: CardStatus.Open,
+        },
+      });
+      expect(store.getState().resyncCount).toBe(0);
     } finally {
       await transport.stop();
     }

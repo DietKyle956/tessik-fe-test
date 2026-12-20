@@ -5,6 +5,7 @@ import type {
   CardMessage,
 } from "../cards/cardWire";
 import type { CardRevision, Command, Snapshot } from "../contract/generated";
+import type { ActivityEventRecord } from "../activity/activityWire";
 import type {
   CardReadOutcome,
   CommandOutcome,
@@ -204,6 +205,12 @@ class FakeTransport implements HubTransport {
 
   async replyToCard(): Promise<CardReadOutcome<{ messageId: string }>> {
     throw new Error("card reply stub is unused");
+  }
+
+  async fetchActivityEvents(): Promise<
+    CardReadOutcome<readonly ActivityEventRecord[]>
+  > {
+    throw new Error("activity events stub is unused");
   }
 
   async fetchTaskTimeline(

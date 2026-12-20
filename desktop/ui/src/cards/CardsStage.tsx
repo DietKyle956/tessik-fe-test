@@ -59,6 +59,7 @@ export interface CardsStageProps {
   projects: readonly ProjectOption[];
   isMac: boolean;
   dataSource?: CardDataSource | null;
+  initialCardId?: string | null;
   onOpenExternalLink?: (url: string) => void;
   onCardEffect?: (intent: CardEffectIntent) => void;
   onCardDetail?: (card: CardSnapshot) => void;
@@ -1141,6 +1142,7 @@ export default function CardsStage({
   projects,
   isMac,
   dataSource = null,
+  initialCardId = null,
   onOpenExternalLink,
   onCardEffect,
   onCardDetail,
@@ -1153,13 +1155,21 @@ export default function CardsStage({
     () => historyCards.map((card) => card.id),
     [historyCards],
   );
+  const initialCardIsOpen =
+    initialCardId !== null &&
+    openCards.some((card) => card.id === initialCardId);
+  const initialCardIsHistory =
+    initialCardId !== null &&
+    !initialCardIsOpen &&
+    historyCards.some((card) => card.id === initialCardId);
 
-  const [historyMode, setHistoryMode] = useState(false);
-  const [openSelectedId, setOpenSelectedId] = useState<string | null>(
-    () => openCards[0]?.id ?? null,
+  const [historyMode, setHistoryMode] = useState(initialCardIsHistory);
+  const [openSelectedId, setOpenSelectedId] = useState<string | null>(() =>
+    initialCardIsOpen ? initialCardId : (openCards[0]?.id ?? null),
   );
   const [historySelectedId, setHistorySelectedId] = useState<string | null>(
-    () => historyCards[0]?.id ?? null,
+    () =>
+      initialCardIsHistory ? initialCardId : (historyCards[0]?.id ?? null),
   );
   const prevOpenIdsRef = useRef<readonly string[]>(openIds);
   const prevHistoryIdsRef = useRef<readonly string[]>(historyIds);

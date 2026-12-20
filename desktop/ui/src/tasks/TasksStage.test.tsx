@@ -298,6 +298,52 @@ describe("TasksStage list and filters", () => {
     );
   });
 
+  test("initialSelectedTaskId selects the matching filter and opens its overview", () => {
+    const { ready, active, blocked, closed, drones } = seedFilterTasks();
+    const tasks = [ready, active, blocked, closed];
+
+    const closedHtml = renderToStaticMarkup(
+      <TasksStage
+        tasks={tasks}
+        drones={drones}
+        cards={[]}
+        projects={PROJECTS}
+        projectFocus={null}
+        initialSelectedTaskId={closed.id}
+      />,
+    );
+
+    expect(closedHtml).toMatch(
+      /<button(?=[^>]*data-task-filter="closed")(?=[^>]*aria-pressed="true")[^>]*>/,
+    );
+    expect(closedHtml).toContain('data-task-id="task-closed"');
+    expect(closedHtml).toContain('data-task-detail=""');
+    expect(closedHtml).toContain('data-task-panel="overview"');
+    expect(closedHtml).toContain(
+      `<h4 class="tasks-overview-title">${closed.title}</h4>`,
+    );
+
+    const activeHtml = renderToStaticMarkup(
+      <TasksStage
+        tasks={tasks}
+        drones={drones}
+        cards={[]}
+        projects={PROJECTS}
+        projectFocus={null}
+        initialSelectedTaskId={active.id}
+      />,
+    );
+
+    expect(activeHtml).toMatch(
+      /<button(?=[^>]*data-task-filter="active")(?=[^>]*aria-pressed="true")[^>]*>/,
+    );
+    expect(activeHtml).toContain('data-task-id="task-active"');
+    expect(activeHtml).toContain('data-task-detail=""');
+    expect(activeHtml).toContain(
+      `<h4 class="tasks-overview-title">${active.title}</h4>`,
+    );
+  });
+
   test("shows the filter empty state and the select hint when nothing is selected", () => {
     const closed = makeTask({
       id: "only-closed",

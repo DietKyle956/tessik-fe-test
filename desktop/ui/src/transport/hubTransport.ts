@@ -53,6 +53,15 @@ import type {
   ViewStore,
 } from "../view/viewStore";
 import {
+  parseActivityEvent,
+  parseActivityEvents,
+} from "../activity/activityModel";
+import {
+  isActivityKnownEventType,
+  type ActivityEventParseOutcome,
+  type ActivityEventRecord,
+} from "../activity/activityWire";
+import {
   buildHttpUrl,
   buildWebSocketUrl,
   parseHubConfig,
@@ -109,6 +118,9 @@ export interface HubTransport {
   cancelDrone(
     command: CancelDroneCommand,
   ): Promise<TaskReadOutcome<CancelDroneResult>>;
+  fetchActivityEvents(): Promise<
+    CardReadOutcome<readonly ActivityEventRecord[]>
+  >;
 }
 
 export interface HubTransportOptions {
@@ -132,6 +144,13 @@ interface ActiveSession {
 }
 
 const FATAL_CLOSE_CODES: ReadonlySet<number> = new Set([4400, 4401, 4403]);
+const GENERATED_ACTIVITY_EVENT_TYPES: Readonly<Record<string, true>> = {
+  card_created: true,
+  card_answered: true,
+  card_revised: true,
+  card_withdrawn: true,
+  hub_name_set: true,
+};
 const TEXT_DECODER = new TextDecoder();
 const TEXT_ENCODER = new TextEncoder();
 
@@ -421,6 +440,14 @@ export function createHubTransport(
     settleSession(session, { kind: "resync", reason }, true);
   }
 
+  function triggerResync(reason: string): void {
+    if (activeSession !== null) {
+      requestResync(activeSession, reason);
+    } else {
+      store.getState().noteResync(reason);
+    }
+  }
+
   async function fetchSnapshot(
     configValue: HubConnectionConfig,
   ): Promise<
@@ -529,6 +556,55 @@ export function createHubTransport(
         initialState.recordId ?? initialState.snapshot?.recordId ?? "";
       const helloAfterSeq = initialState.seq;
 
+      const handleAppActivityEvent = (
+        active: ActiveSession,
+        rawFrame: string,
+      ): boolean => {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(rawFrame);
+        } catch {
+          return false;
+        }
+        if (!isObjectRecord(parsed) || parsed["kind"] !== "event") {
+          return false;
+        }
+        const rawEvent = parsed["event"];
+        if (!isObjectRecord(rawEvent)) {
+          return false;
+        }
+        const type = rawEvent["type"];
+        if (typeof type !== "string") {
+          return false;
+        }
+        if (!isActivityKnownEventType(type)) {
+          return false;
+        }
+        if (GENERATED_ACTIVITY_EVENT_TYPES[type] === true) {
+          return false;
+        }
+        let outcome: ActivityEventParseOutcome;
+        try {
+          outcome = parseActivityEvent(rawEvent);
+        } catch {
+          return false;
+        }
+        if (outcome.kind === "resync") {
+          requestResync(active, outcome.reason);
+          return true;
+        }
+        const result = store.getState().applyActivityEvent(outcome.event);
+        if (result.outcome === "gap") {
+          requestResync(active, "gap_detected");
+          return true;
+        }
+        if (result.outcome === "semantic_mismatch") {
+          requestResync(active, result.reason);
+          return true;
+        }
+        return true;
+      };
+
       const handleMessage = (data: string | Uint8Array): void => {
         if (session.settled) {
           return;
@@ -541,6 +617,10 @@ export function createHubTransport(
             session,
             `invalid_frame_payload:${errorMessage(error)}`,
           );
+          return;
+        }
+
+        if (handleAppActivityEvent(session, raw)) {
           return;
         }
 
@@ -1211,6 +1291,70 @@ export function createHubTransport(
     );
   }
 
+  async function fetchActivityEvents(): Promise<
+    CardReadOutcome<readonly ActivityEventRecord[]>
+  > {
+    let configValue: HubConnectionConfig;
+    try {
+      configValue = await loadConfig();
+    } catch (error) {
+      return {
+        kind: "error",
+        error: mapException(error, config?.token ?? ""),
+      };
+    }
+
+    try {
+      const response = await host.fetch({
+        method: "GET",
+        url: buildHttpUrl(configValue, "/api/events"),
+        headers: {
+          Authorization: `Bearer ${configValue.token}`,
+          Accept: "application/json",
+        },
+      });
+      if (response.status !== 200) {
+        return {
+          kind: "error",
+          error: mapHttpError(response.bodyText, configValue.token),
+        };
+      }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(response.bodyText);
+      } catch (error) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            "activity events",
+            errorMessage(error),
+            configValue.token,
+          ),
+        };
+      }
+      const outcome = parseActivityEvents(parsed);
+      if (outcome.kind === "resync") {
+        triggerResync(outcome.reason);
+        return {
+          kind: "error",
+          error: {
+            code: "resync_required",
+            message: outcome.reason,
+            retryable: true,
+            generic: true,
+          },
+        };
+      }
+      store.getState().applyActivityEvents(outcome.events);
+      return { kind: "ok", value: outcome.events };
+    } catch (error) {
+      return {
+        kind: "error",
+        error: mapException(error, configValue.token),
+      };
+    }
+  }
+
   async function fetchTaskTimeline(
     taskId: string,
   ): Promise<TaskReadOutcome<readonly TaskTimelineEntry[]>> {
@@ -1547,5 +1691,6 @@ export function createHubTransport(
     settleTask,
     steerDrone,
     cancelDrone,
+    fetchActivityEvents,
   };
 }

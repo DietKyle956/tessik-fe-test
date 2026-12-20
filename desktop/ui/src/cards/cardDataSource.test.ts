@@ -9,6 +9,7 @@ import {
   type Command,
   type WithdrawCard,
 } from "../contract/generated";
+import type { ActivityEventRecord } from "../activity/activityWire";
 import type {
   CardReadOutcome,
   CommandOutcome,
@@ -195,6 +196,12 @@ class FakeTransport implements HubTransport {
     _droneId: string,
   ): Promise<CardReadOutcome<readonly DroneTranscriptEntry[]>> {
     return { kind: "error", error: TRANSPORT_ERROR };
+  }
+
+  async fetchActivityEvents(): Promise<
+    CardReadOutcome<readonly ActivityEventRecord[]>
+  > {
+    throw new Error("activity events stub is unused");
   }
 
   async settleTask(
