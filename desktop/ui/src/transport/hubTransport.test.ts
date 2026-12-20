@@ -4,11 +4,16 @@ import {
   CardAuthor,
   CardStatus,
   ClientFrameKind,
+  StreamTopicKind,
   decodeHelloFrame,
+  decodeSubscribeStreamFrame,
+  decodeUnsubscribeStreamFrame,
   type CardSnapshot,
   type Command,
   type Snapshot,
 } from "../contract/generated";
+import type { ComposerStreamUpdate } from "../composer/composerState";
+import type { ConversationItem } from "../conversation/conversationWire";
 import type { CardMessage } from "../cards/cardWire";
 import type {
   CancelDroneCommand,
@@ -114,6 +119,9 @@ class FakeHost implements HubHost {
   eventsHandler:
     | ((request: HubHttpRequest) => HubHttpResponse | Promise<HubHttpResponse>)
     | null = null;
+  transcriptHandler:
+    | ((request: HubHttpRequest) => HubHttpResponse | Promise<HubHttpResponse>)
+    | null = null;
   bytesRequests: HubHttpRequest[] = [];
   fetchBytes?: (
     request: HubHttpRequest,
@@ -157,6 +165,15 @@ class FakeHost implements HubHost {
     if (request.url === `${BASE_URL}/api/events`) {
       if (this.eventsHandler !== null) {
         return await this.eventsHandler(request);
+      }
+      return { status: 404, bodyText: "{}" };
+    }
+    if (
+      request.url.startsWith(`${BASE_URL}/api/sessions/`) &&
+      request.url.endsWith("/transcript")
+    ) {
+      if (this.transcriptHandler !== null) {
+        return await this.transcriptHandler(request);
       }
       return { status: 404, bodyText: "{}" };
     }
@@ -1563,6 +1580,37 @@ describe("hub transport snapshot raw entities", () => {
       await transport.stop();
     }
   });
+
+  test("passes the raw sessions array from snapshot JSON into the view store", async () => {
+    const rawSession = {
+      id: "0190d8f0-0000-7000-8000-000000002001",
+      kind: "mind",
+      status: "open",
+      updatedAt: TIMESTAMP,
+    };
+    const host = new FakeHost();
+    host.snapshotHandler = () => ({
+      status: 200,
+      bodyText: JSON.stringify({
+        ...makeSnapshot(),
+        sessions: [rawSession],
+      }),
+    });
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      transport.start();
+      await waitFor(() => store.getState().sessions.length === 1);
+      const state = store.getState();
+
+      expect(state.snapshot?.sessions).toHaveLength(1);
+      expect(state.sessions).toEqual([rawSession]);
+      expect(state.sessions[0]).toEqual(rawSession);
+    } finally {
+      await transport.stop();
+    }
+  });
 });
 
 describe("hub transport task reads", () => {
@@ -2504,6 +2552,1003 @@ describe("hub transport activity events", () => {
           cardStatus: CardStatus.Open,
         },
       });
+      expect(store.getState().resyncCount).toBe(0);
+    } finally {
+      await transport.stop();
+    }
+  });
+});
+
+const CONVERSATION_SESSION_ID = "0190d8f0-0000-7000-8000-000000000191";
+
+function conversationStreamFrame(
+  streamId: string,
+  streamSeq: number,
+  payload: unknown,
+) {
+  return { kind: "stream", streamId, streamSeq, payload };
+}
+
+function userMessagePayload(
+  messageId: string,
+  text: string,
+  steering: boolean = false,
+) {
+  return {
+    type: "user_message",
+    content: { messageId, text, steering },
+  };
+}
+
+function conversationTranscriptRequests(host: FakeHost): HubHttpRequest[] {
+  return host.requests.filter(
+    (request) =>
+      request.url.startsWith(`${BASE_URL}/api/sessions/`) &&
+      request.url.endsWith("/transcript"),
+  );
+}
+
+async function waitForSentCount(
+  socket: FakeSocket,
+  count: number,
+): Promise<void> {
+  await waitFor(() => socket.sent.length >= count);
+  if (socket.sent.length < count) {
+    throw new Error(`socket did not send ${count} frames`);
+  }
+}
+
+describe("hub transport conversation", () => {
+  test("fetchConversationTranscript GETs with auth, parses entries, and applies history", async () => {
+    const host = new FakeHost();
+    host.transcriptHandler = () => ({
+      status: 200,
+      bodyText: JSON.stringify({
+        entries: [
+          {
+            id: "entry-1",
+            createdAt: TIMESTAMP,
+            type: "user_message",
+            content: { messageId: "msg-1", text: "Hello", steering: false },
+          },
+          {
+            type: "assistant_message",
+            content: {
+              messageId: "msg-2",
+              blocks: [{ type: "text", text: "Hi there" }],
+              stopReason: "end_turn",
+            },
+          },
+          { type: "tool_call_started", content: { callId: "tool-1" } },
+        ],
+      }),
+    });
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      const outcome = await transport.fetchConversationTranscript(
+        "session/one",
+      );
+      const expected: ConversationItem[] = [
+        { kind: "message", id: "msg-1", speaker: "citizen", text: "Hello" },
+        { kind: "message", id: "msg-2", speaker: "mind", text: "Hi there" },
+      ];
+
+      expect(outcome.kind).toBe("ok");
+      if (outcome.kind === "ok") {
+        expect(outcome.value).toEqual(expected);
+      }
+      expect(host.requests).toHaveLength(1);
+      const request = host.requests[0];
+      expect(request?.method).toBe("GET");
+      expect(request?.url).toBe(
+        `${BASE_URL}/api/sessions/session%2Fone/transcript`,
+      );
+      expect(request?.headers).toEqual({
+        Authorization: `Bearer ${SECRET}`,
+        Accept: "application/json",
+      });
+      expect(store.getState().conversationItems).toEqual(expected);
+      expect(store.getState().conversationStatus).toBe("idle");
+      expect(store.getState().resyncCount).toBe(0);
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("fetchConversationTranscript maps HTTP, parse, and network errors without mutating history", async () => {
+    const host = new FakeHost();
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      host.transcriptHandler = () => ({
+        status: 403,
+        bodyText: JSON.stringify({
+          error: {
+            code: "forbidden",
+            message: `denied ${SECRET}`,
+            retryable: false,
+          },
+        }),
+      });
+      const denied = await transport.fetchConversationTranscript(
+        CONVERSATION_SESSION_ID,
+      );
+      expect(denied.kind).toBe("error");
+      if (denied.kind === "error") {
+        expect(denied.error).toEqual({
+          code: "forbidden",
+          message: "denied [redacted]",
+          retryable: false,
+          generic: false,
+        });
+        expect(JSON.stringify(denied.error)).not.toContain(SECRET);
+      }
+
+      host.transcriptHandler = () => ({
+        status: 200,
+        bodyText: JSON.stringify({
+          entries: [
+            { type: "user_message", content: { messageId: "msg-bad" } },
+          ],
+        }),
+      });
+      const malformedEntry = await transport.fetchConversationTranscript(
+        CONVERSATION_SESSION_ID,
+      );
+      expect(malformedEntry.kind).toBe("error");
+      if (malformedEntry.kind === "error") {
+        expect(malformedEntry.error.code).toBe("invalid_response");
+        expect(malformedEntry.error.generic).toBe(true);
+        expect(malformedEntry.error.retryable).toBe(true);
+        expect(malformedEntry.error.message).toContain(
+          "invalid conversation transcript response:",
+        );
+      }
+
+      host.transcriptHandler = () => ({
+        status: 200,
+        bodyText: `not-json ${SECRET}`,
+      });
+      const malformedJson = await transport.fetchConversationTranscript(
+        CONVERSATION_SESSION_ID,
+      );
+      expect(malformedJson.kind).toBe("error");
+      if (malformedJson.kind === "error") {
+        expect(malformedJson.error.code).toBe("invalid_response");
+        expect(malformedJson.error.message).not.toContain(SECRET);
+      }
+
+      host.transcriptHandler = () => {
+        throw new Error(`network failed for ${SECRET}`);
+      };
+      const network = await transport.fetchConversationTranscript(
+        CONVERSATION_SESSION_ID,
+      );
+      expect(network.kind).toBe("error");
+      if (network.kind === "error") {
+        expect(network.error).toEqual({
+          code: "network_error",
+          message: "network failed for [redacted]",
+          retryable: true,
+          generic: true,
+        });
+      }
+
+      expect(store.getState().conversationItems).toEqual([]);
+      expect(store.getState().conversationStatus).toBe("idle");
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("subscribes to the active conversation session after welcome with a valid frame", async () => {
+    const host = new FakeHost();
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      transport.setConversationSession(CONVERSATION_SESSION_ID);
+      transport.start();
+      const socket = await waitForSocket(host, 0);
+      expect(socket.sent).toHaveLength(1);
+
+      socket.emitFrame(welcomeFrame());
+      await waitForLive(store);
+      await waitForSentCount(socket, 2);
+
+      const subscribe = decodeSubscribeStreamFrame(socket.sent[1]);
+      expect(subscribe.kind).toBe(ClientFrameKind.SubscribeStream);
+      expect(subscribe.topic).toEqual({
+        kind: StreamTopicKind.Session,
+        sessionId: CONVERSATION_SESSION_ID,
+      });
+      expect(subscribe.streamId.length).toBeGreaterThan(0);
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("setConversationSession null sends an unsubscribe frame and ignores old stream frames", async () => {
+    const host = new FakeHost();
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      transport.start();
+      const socket = await waitForSocket(host, 0);
+      transport.setConversationSession(CONVERSATION_SESSION_ID);
+      socket.emitFrame(welcomeFrame());
+      await waitForLive(store);
+      await waitForSentCount(socket, 2);
+
+      const subscribe = decodeSubscribeStreamFrame(socket.sent[1]);
+      transport.setConversationSession(null);
+      expect(socket.sent).toHaveLength(3);
+      const unsubscribe = decodeUnsubscribeStreamFrame(socket.sent[2]);
+      expect(unsubscribe.kind).toBe(ClientFrameKind.UnsubscribeStream);
+      expect(unsubscribe.streamId).toBe(subscribe.streamId);
+
+      transport.setConversationSession(null);
+      expect(socket.sent).toHaveLength(3);
+
+      socket.emitFrame(
+        conversationStreamFrame(
+          subscribe.streamId,
+          1,
+          userMessagePayload("msg-ignored", "Ignored"),
+        ),
+      );
+      expect(store.getState().conversationItems).toEqual([]);
+      expect(conversationTranscriptRequests(host)).toHaveLength(0);
+      expect(store.getState().resyncCount).toBe(0);
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("applies live conversation stream updates and dedupes duplicate streamSeq", async () => {
+    const host = new FakeHost();
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      transport.start();
+      const socket = await waitForSocket(host, 0);
+      transport.setConversationSession(CONVERSATION_SESSION_ID);
+      socket.emitFrame(welcomeFrame());
+      await waitForLive(store);
+      await waitForSentCount(socket, 2);
+      const subscribe = decodeSubscribeStreamFrame(socket.sent[1]);
+
+      socket.emitFrame(
+        conversationStreamFrame(
+          subscribe.streamId,
+          1,
+          userMessagePayload("msg-1", "Hello"),
+        ),
+      );
+      await waitFor(
+        () => store.getState().conversationItems.length === 1,
+      );
+
+      socket.emitFrame(
+        conversationStreamFrame(subscribe.streamId, 2, {
+          type: "assistant_delta",
+          content: { messageId: "msg-2", delta: "Hel" },
+        }),
+      );
+      socket.emitFrame(
+        conversationStreamFrame(subscribe.streamId, 3, {
+          type: "assistant_delta",
+          content: { messageId: "msg-2", delta: "lo" },
+        }),
+      );
+      await waitFor(
+        () =>
+          store.getState().conversationItems.length === 2 &&
+          store.getState().conversationItems[1]?.id === "msg-2",
+      );
+
+      expect(store.getState().conversationItems).toEqual([
+        { kind: "message", id: "msg-1", speaker: "citizen", text: "Hello" },
+        {
+          kind: "message",
+          id: "msg-2",
+          speaker: "mind",
+          text: "Hello",
+          streaming: true,
+        },
+      ]);
+
+      const beforeDuplicate = store.getState().conversationItems;
+      socket.emitFrame(
+        conversationStreamFrame(subscribe.streamId, 3, {
+          type: "assistant_delta",
+          content: { messageId: "msg-2", delta: "!" },
+        }),
+      );
+      expect(store.getState().conversationItems).toBe(beforeDuplicate);
+      expect(conversationTranscriptRequests(host)).toHaveLength(0);
+      expect(store.getState().resyncCount).toBe(0);
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("a stream sequence gap refetches the transcript and subscribes with a fresh stream id", async () => {
+    const host = new FakeHost();
+    host.transcriptHandler = () => ({
+      status: 200,
+      bodyText: JSON.stringify({
+        entries: [
+          {
+            type: "user_message",
+            content: {
+              messageId: "msg-transcript",
+              text: "From transcript",
+              steering: false,
+            },
+          },
+        ],
+      }),
+    });
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      transport.start();
+      const socket = await waitForSocket(host, 0);
+      transport.setConversationSession(CONVERSATION_SESSION_ID);
+      socket.emitFrame(welcomeFrame());
+      await waitForLive(store);
+      await waitForSentCount(socket, 2);
+      const firstSubscribe = decodeSubscribeStreamFrame(socket.sent[1]);
+
+      socket.emitFrame(
+        conversationStreamFrame(firstSubscribe.streamId, 2, {
+          type: "session_status",
+          content: { state: "busy" },
+        }),
+      );
+      await waitForSentCount(socket, 4);
+
+      const unsubscribe = decodeUnsubscribeStreamFrame(socket.sent[2]);
+      expect(unsubscribe.streamId).toBe(firstSubscribe.streamId);
+      const secondSubscribe = decodeSubscribeStreamFrame(socket.sent[3]);
+      expect(secondSubscribe.kind).toBe(ClientFrameKind.SubscribeStream);
+      expect(secondSubscribe.topic).toEqual({
+        kind: StreamTopicKind.Session,
+        sessionId: CONVERSATION_SESSION_ID,
+      });
+      expect(secondSubscribe.streamId).not.toBe(firstSubscribe.streamId);
+
+      const transcriptRequests = conversationTranscriptRequests(host);
+      expect(transcriptRequests).toHaveLength(1);
+      expect(transcriptRequests[0]?.headers).toEqual({
+        Authorization: `Bearer ${SECRET}`,
+        Accept: "application/json",
+      });
+      expect(store.getState().conversationItems).toEqual([
+        {
+          kind: "message",
+          id: "msg-transcript",
+          speaker: "citizen",
+          text: "From transcript",
+        },
+      ]);
+      expect(store.getState().conversationStatus).toBe("idle");
+      expect(store.getState().resyncCount).toBe(0);
+
+      socket.emitFrame(
+        conversationStreamFrame(secondSubscribe.streamId, 1, {
+          type: "session_status",
+          content: { state: "busy" },
+        }),
+      );
+      await waitFor(
+        () => store.getState().conversationStatus === "busy",
+      );
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("a malformed known stream payload refetches the transcript and resubscribes", async () => {
+    const host = new FakeHost();
+    host.transcriptHandler = () => ({
+      status: 200,
+      bodyText: JSON.stringify({ entries: [] }),
+    });
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      transport.start();
+      const socket = await waitForSocket(host, 0);
+      transport.setConversationSession(CONVERSATION_SESSION_ID);
+      socket.emitFrame(welcomeFrame());
+      await waitForLive(store);
+      await waitForSentCount(socket, 2);
+      const firstSubscribe = decodeSubscribeStreamFrame(socket.sent[1]);
+
+      socket.emitFrame(
+        conversationStreamFrame(firstSubscribe.streamId, 1, {
+          type: "session_status",
+          content: { state: "not-a-status" },
+        }),
+      );
+      await waitForSentCount(socket, 4);
+
+      const unsubscribe = decodeUnsubscribeStreamFrame(socket.sent[2]);
+      expect(unsubscribe.streamId).toBe(firstSubscribe.streamId);
+      const secondSubscribe = decodeSubscribeStreamFrame(socket.sent[3]);
+      expect(secondSubscribe.streamId).not.toBe(firstSubscribe.streamId);
+      expect(conversationTranscriptRequests(host)).toHaveLength(1);
+      expect(store.getState().conversationStatus).toBe("idle");
+      expect(store.getState().conversationItems).toEqual([]);
+      expect(store.getState().resyncCount).toBe(0);
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("a failed transcript refetch during stream resync requests transport resync", async () => {
+    const host = new FakeHost([makeSnapshot(), makeSnapshot()]);
+    host.transcriptHandler = () => ({
+      status: 500,
+      bodyText: JSON.stringify({
+        error: {
+          code: "internal",
+          message: "transcript unavailable",
+          retryable: true,
+        },
+      }),
+    });
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      transport.start();
+      const socket = await waitForSocket(host, 0);
+      transport.setConversationSession(CONVERSATION_SESSION_ID);
+      socket.emitFrame(welcomeFrame());
+      await waitForLive(store);
+      await waitForSentCount(socket, 2);
+      const subscribe = decodeSubscribeStreamFrame(socket.sent[1]);
+
+      socket.emitFrame(
+        conversationStreamFrame(subscribe.streamId, 2, {
+          type: "session_status",
+          content: { state: "busy" },
+        }),
+      );
+      await waitFor(
+        () =>
+          store.getState().resyncCount === 1 &&
+          host.snapshotFetchCount === 2,
+      );
+      expect(store.getState().lastResyncReason).toBe(
+        "conversation_stream_resync_failed",
+      );
+      expect(socket.closeCalls).toBe(1);
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("foreign stream ids are ignored while the active stream still advances", async () => {
+    const host = new FakeHost();
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      transport.start();
+      const socket = await waitForSocket(host, 0);
+      transport.setConversationSession(CONVERSATION_SESSION_ID);
+      socket.emitFrame(welcomeFrame());
+      await waitForLive(store);
+      await waitForSentCount(socket, 2);
+      const subscribe = decodeSubscribeStreamFrame(socket.sent[1]);
+
+      socket.emitFrame(
+        conversationStreamFrame(
+          "0190d8f0-0000-7000-8000-000000000199",
+          1,
+          userMessagePayload("msg-foreign", "Foreign"),
+        ),
+      );
+      expect(store.getState().conversationItems).toEqual([]);
+      expect(socket.sent).toHaveLength(2);
+      expect(conversationTranscriptRequests(host)).toHaveLength(0);
+
+      socket.emitFrame(
+        conversationStreamFrame(
+          subscribe.streamId,
+          1,
+          userMessagePayload("msg-1", "Hello"),
+        ),
+      );
+      await waitFor(
+        () => store.getState().conversationItems.length === 1,
+      );
+      expect(store.getState().conversationItems[0]).toEqual({
+        kind: "message",
+        id: "msg-1",
+        speaker: "citizen",
+        text: "Hello",
+      });
+      expect(store.getState().resyncCount).toBe(0);
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("hidden payload types update nothing but advance the stream sequence", async () => {
+    const host = new FakeHost();
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      transport.start();
+      const socket = await waitForSocket(host, 0);
+      transport.setConversationSession(CONVERSATION_SESSION_ID);
+      socket.emitFrame(welcomeFrame());
+      await waitForLive(store);
+      await waitForSentCount(socket, 2);
+      const subscribe = decodeSubscribeStreamFrame(socket.sent[1]);
+
+      socket.emitFrame(
+        conversationStreamFrame(subscribe.streamId, 1, {
+          type: "tool_call_started",
+          content: { callId: "tool-1", name: "read_file" },
+        }),
+      );
+      expect(store.getState().conversationItems).toEqual([]);
+      expect(conversationTranscriptRequests(host)).toHaveLength(0);
+      expect(store.getState().resyncCount).toBe(0);
+
+      socket.emitFrame(
+        conversationStreamFrame(
+          subscribe.streamId,
+          2,
+          userMessagePayload("msg-1", "After hidden"),
+        ),
+      );
+      await waitFor(
+        () => store.getState().conversationItems.length === 1,
+      );
+      expect(store.getState().conversationItems[0]).toEqual({
+        kind: "message",
+        id: "msg-1",
+        speaker: "citizen",
+        text: "After hidden",
+      });
+      expect(store.getState().resyncCount).toBe(0);
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("subscribeTurnUpdates forwards steering and status updates and supports unsubscribe", async () => {
+    const host = new FakeHost();
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+    const received: ComposerStreamUpdate[] = [];
+    const unsubscribe = transport.subscribeTurnUpdates((update) => {
+      received.push(update);
+    });
+
+    try {
+      transport.start();
+      const socket = await waitForSocket(host, 0);
+      transport.setConversationSession(CONVERSATION_SESSION_ID);
+      socket.emitFrame(welcomeFrame());
+      await waitForLive(store);
+      await waitForSentCount(socket, 2);
+      const subscribe = decodeSubscribeStreamFrame(socket.sent[1]);
+
+      socket.emitFrame(
+        conversationStreamFrame(subscribe.streamId, 1, {
+          type: "steering_updated",
+          content: { queuedSteering: 2, queuedFollowUp: 1, liveSteered: 3 },
+        }),
+      );
+      socket.emitFrame(
+        conversationStreamFrame(subscribe.streamId, 2, {
+          type: "session_status",
+          content: { state: "busy" },
+        }),
+      );
+      await waitFor(() => received.length === 2);
+      expect(received).toEqual([
+        {
+          type: "steering_updated",
+          queuedSteering: 2,
+          queuedFollowUp: 1,
+          liveSteered: 3,
+        },
+        { type: "session_status", state: "busy" },
+      ]);
+      expect(store.getState().conversationStatus).toBe("busy");
+
+      unsubscribe();
+      socket.emitFrame(
+        conversationStreamFrame(subscribe.streamId, 3, {
+          type: "session_status",
+          content: { state: "idle" },
+        }),
+      );
+      await waitFor(
+        () => store.getState().conversationStatus === "idle",
+      );
+      expect(received).toHaveLength(2);
+      expect(store.getState().conversationItems).toEqual([]);
+    } finally {
+      unsubscribe();
+      await transport.stop();
+    }
+  });
+
+  test("sendMessage posts the send_message command and parses an entry response without mutating the store", async () => {
+    const host = new FakeHost();
+    const capture = { body: "" };
+    host.commandHandler = (request) => {
+      capture.body = request.body ?? "";
+      const parsed = JSON.parse(capture.body) as { commandId: string };
+      return {
+        status: 200,
+        bodyText: JSON.stringify({
+          commandId: parsed.commandId,
+          result: {
+            type: "message_sent",
+            content: {
+              createdAt: TIMESTAMP,
+              entry: {
+                type: "user_message",
+                content: {
+                  messageId: "msg-1",
+                  text: "Hello",
+                  steering: false,
+                },
+              },
+            },
+          },
+        }),
+      };
+    };
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      const outcome = await transport.sendMessage({
+        type: "send_message",
+        payload: { text: "Hello", projectId: PROJECT_ID },
+      });
+      expect(outcome.kind).toBe("ok");
+      if (outcome.kind === "ok") {
+        expect(outcome.value).toEqual({
+          messageId: "msg-1",
+          text: "Hello",
+          createdAt: TIMESTAMP,
+        });
+      }
+
+      expect(capture.body.endsWith("\n")).toBe(true);
+      const parsedBody = JSON.parse(capture.body) as {
+        commandId: string;
+        command: { type: string; content: Record<string, unknown> };
+      };
+      expect(parsedBody.commandId).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      );
+      expect(parsedBody.command).toEqual({
+        type: "send_message",
+        content: { text: "Hello", projectId: PROJECT_ID },
+      });
+      expect("taskId" in parsedBody.command.content).toBe(false);
+      expect("cardId" in parsedBody.command.content).toBe(false);
+
+      expect(host.requests).toHaveLength(1);
+      const request = host.requests[0];
+      expect(request?.method).toBe("POST");
+      expect(request?.url).toBe(`${BASE_URL}/api/commands`);
+      expect(request?.headers).toEqual({
+        Authorization: `Bearer ${SECRET}`,
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      });
+      expect(store.getState().conversationItems).toEqual([]);
+      expect(store.getState().conversationStatus).toBe("idle");
+      expect(store.getState().resyncCount).toBe(0);
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("sendMessage accepts userMessage and flat responses and includes defined scope fields", async () => {
+    const host = new FakeHost();
+    const bodies: string[] = [];
+    host.commandHandler = (request) => {
+      bodies.push(request.body ?? "");
+      const parsed = JSON.parse(request.body ?? "") as { commandId: string };
+      return {
+        status: 200,
+        bodyText: JSON.stringify({
+          commandId: parsed.commandId,
+          result: {
+            type: "message_sent",
+            content: {
+              userMessage: {
+                type: "user_message",
+                content: {
+                  messageId: "msg-2",
+                  text: "From userMessage",
+                  steering: false,
+                },
+              },
+            },
+          },
+        }),
+      };
+    };
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      const entryOutcome = await transport.sendMessage({
+        type: "send_message",
+        payload: {
+          text: "Scoped",
+          projectId: "project-1",
+          taskId: "task-1",
+          cardId: "card-1",
+        },
+      });
+      expect(entryOutcome.kind).toBe("ok");
+      if (entryOutcome.kind === "ok") {
+        expect(entryOutcome.value).toEqual({
+          messageId: "msg-2",
+          text: "From userMessage",
+        });
+      }
+      const firstBody = JSON.parse(bodies[0] ?? "") as {
+        command: { content: Record<string, unknown> };
+      };
+      expect(firstBody.command.content).toEqual({
+        text: "Scoped",
+        projectId: "project-1",
+        taskId: "task-1",
+        cardId: "card-1",
+      });
+
+      host.commandHandler = (request) => {
+        bodies.push(request.body ?? "");
+        const parsed = JSON.parse(request.body ?? "") as {
+          commandId: string;
+        };
+        return {
+          status: 200,
+          bodyText: JSON.stringify({
+            commandId: parsed.commandId,
+            result: {
+              type: "message_sent",
+              content: { messageId: "msg-3" },
+            },
+          }),
+        };
+      };
+      const fallbackOutcome = await transport.sendMessage({
+        type: "send_message",
+        payload: { text: "Fallback text" },
+      });
+      expect(fallbackOutcome.kind).toBe("ok");
+      if (fallbackOutcome.kind === "ok") {
+        expect(fallbackOutcome.value).toEqual({
+          messageId: "msg-3",
+          text: "Fallback text",
+        });
+      }
+      const secondBody = JSON.parse(bodies[1] ?? "") as {
+        command: { content: Record<string, unknown> };
+      };
+      expect(secondBody.command.content).toEqual({ text: "Fallback text" });
+
+      host.commandHandler = (request) => {
+        bodies.push(request.body ?? "");
+        const parsed = JSON.parse(request.body ?? "") as {
+          commandId: string;
+        };
+        return {
+          status: 200,
+          bodyText: JSON.stringify({
+            commandId: parsed.commandId,
+            result: {
+              type: "message_sent",
+              content: {
+                messageId: "msg-4",
+                text: "Explicit text",
+                createdAt: TIMESTAMP,
+              },
+            },
+          }),
+        };
+      };
+      const flatOutcome = await transport.sendMessage({
+        type: "send_message",
+        payload: { text: "Ignored fallback" },
+      });
+      expect(flatOutcome.kind).toBe("ok");
+      if (flatOutcome.kind === "ok") {
+        expect(flatOutcome.value).toEqual({
+          messageId: "msg-4",
+          text: "Explicit text",
+          createdAt: TIMESTAMP,
+        });
+      }
+
+      expect(store.getState().conversationItems).toEqual([]);
+      expect(store.getState().conversationStatus).toBe("idle");
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("sendMessage rejects empty trimmed text before loading config", async () => {
+    const host = new FakeHost();
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      const outcome = await transport.sendMessage({
+        type: "send_message",
+        payload: { text: " \t\n " },
+      });
+      expect(outcome.kind).toBe("error");
+      if (outcome.kind === "error") {
+        expect(outcome.error.code).toBe("invalid_command");
+        expect(outcome.error.retryable).toBe(false);
+        expect(outcome.error.generic).toBe(false);
+        expect(outcome.error.message.length).toBeGreaterThan(0);
+      }
+      expect(host.configReads).toBe(0);
+      expect(host.requests).toHaveLength(0);
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("sendMessage maps invalid responses, HTTP errors, and network exceptions", async () => {
+    const host = new FakeHost();
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      host.commandHandler = () => ({
+        status: 200,
+        bodyText: JSON.stringify({
+          commandId: "00000000-0000-7000-8000-000000000000",
+          result: {
+            type: "message_sent",
+            content: { messageId: "msg-1", text: "Hello" },
+          },
+        }),
+      });
+      const mismatched = await transport.sendMessage({
+        type: "send_message",
+        payload: { text: "Hello" },
+      });
+      expect(mismatched.kind).toBe("error");
+      if (mismatched.kind === "error") {
+        expect(mismatched.error.code).toBe("invalid_response");
+      }
+
+      host.commandHandler = (request) => {
+        const parsed = JSON.parse(request.body ?? "") as {
+          commandId: string;
+        };
+        return {
+          status: 200,
+          bodyText: JSON.stringify({
+            commandId: parsed.commandId,
+            result: {
+              type: "something_else",
+              content: { messageId: "msg-1", text: "Hello" },
+            },
+          }),
+        };
+      };
+      const wrongType = await transport.sendMessage({
+        type: "send_message",
+        payload: { text: "Hello" },
+      });
+      expect(wrongType.kind).toBe("error");
+      if (wrongType.kind === "error") {
+        expect(wrongType.error.code).toBe("invalid_response");
+      }
+
+      host.commandHandler = (request) => {
+        const parsed = JSON.parse(request.body ?? "") as {
+          commandId: string;
+        };
+        return {
+          status: 200,
+          bodyText: JSON.stringify({
+            commandId: parsed.commandId,
+            result: { type: "message_sent", content: {} },
+          }),
+        };
+      };
+      const missingPayload = await transport.sendMessage({
+        type: "send_message",
+        payload: { text: "Hello" },
+      });
+      expect(missingPayload.kind).toBe("error");
+      if (missingPayload.kind === "error") {
+        expect(missingPayload.error.code).toBe("invalid_response");
+      }
+
+      host.commandHandler = () => ({
+        status: 200,
+        bodyText: `not-json ${SECRET}`,
+      });
+      const malformedJson = await transport.sendMessage({
+        type: "send_message",
+        payload: { text: "Hello" },
+      });
+      expect(malformedJson.kind).toBe("error");
+      if (malformedJson.kind === "error") {
+        expect(malformedJson.error.code).toBe("invalid_response");
+        expect(malformedJson.error.generic).toBe(true);
+        expect(malformedJson.error.retryable).toBe(true);
+        expect(malformedJson.error.message).not.toContain(SECRET);
+      }
+
+      host.commandHandler = () => ({
+        status: 403,
+        bodyText: JSON.stringify({
+          error: {
+            code: "forbidden",
+            message: `denied ${SECRET}`,
+            retryable: false,
+          },
+        }),
+      });
+      const forbidden = await transport.sendMessage({
+        type: "send_message",
+        payload: { text: "Hello" },
+      });
+      expect(forbidden.kind).toBe("error");
+      if (forbidden.kind === "error") {
+        expect(forbidden.error).toEqual({
+          code: "forbidden",
+          message: "denied [redacted]",
+          retryable: false,
+          generic: false,
+        });
+        expect(JSON.stringify(forbidden.error)).not.toContain(SECRET);
+      }
+
+      host.commandHandler = () => {
+        throw new Error(`network failed for ${SECRET}`);
+      };
+      const network = await transport.sendMessage({
+        type: "send_message",
+        payload: { text: "Hello" },
+      });
+      expect(network.kind).toBe("error");
+      if (network.kind === "error") {
+        expect(network.error).toEqual({
+          code: "network_error",
+          message: "network failed for [redacted]",
+          retryable: true,
+          generic: true,
+        });
+      }
+
+      expect(store.getState().conversationItems).toEqual([]);
       expect(store.getState().resyncCount).toBe(0);
     } finally {
       await transport.stop();

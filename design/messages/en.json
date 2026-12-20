@@ -291,6 +291,20 @@
     "activity.kind.droneCancelled": "Drone cancelled: {task}",
     "activity.kind.turnCutoffOpened": "Turn paused: {target}",
     "activity.kind.turnCutoffResolved": "Turn resumed: {target}",
-    "activity.kind.turnCutoffDismissed": "Paused turn dismissed: {target}"
+    "activity.kind.turnCutoffDismissed": "Paused turn dismissed: {target}",
+    "conversation.region": "Conversation",
+    "conversation.empty": "No conversation yet.",
+    "conversation.loading": "Loading conversation...",
+    "conversation.error": "Could not load the conversation.",
+    "conversation.retry": "Try again",
+    "conversation.speaker.citizen": "You",
+    "conversation.speaker.mind": "Mind",
+    "conversation.marker.turnFailed": "The last turn did not finish.",
+    "conversation.marker.contextCompacted": "Earlier conversation was summarized.",
+    "conversation.marker.modelChanged": "The model for the Mind changed.",
+    "conversation.marker.notice": "Notice",
+    "conversation.status.busy": "Mind is thinking...",
+    "conversation.status.compacting": "Mind is compacting the conversation...",
+    "conversation.status.exited": "This conversation has ended."
   }
 }

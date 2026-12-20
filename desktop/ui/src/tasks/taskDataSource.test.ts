@@ -7,6 +7,14 @@ import type {
 import type { CardRevision, Command, Snapshot } from "../contract/generated";
 import type { ActivityEventRecord } from "../activity/activityWire";
 import type {
+  ComposerStreamUpdate,
+  SendMessageCommand,
+} from "../composer/composerState";
+import type {
+  ConversationItem,
+  SendMessageResult,
+} from "../conversation/conversationWire";
+import type {
   CardReadOutcome,
   CommandOutcome,
   HubTransport,
@@ -211,6 +219,34 @@ class FakeTransport implements HubTransport {
     CardReadOutcome<readonly ActivityEventRecord[]>
   > {
     throw new Error("activity events stub is unused");
+  }
+
+  subscribeTurnUpdates(
+    _listener: (update: ComposerStreamUpdate) => void,
+  ): () => void {
+    return () => {};
+  }
+
+  async fetchConversationTranscript(
+    _sessionId: string,
+  ): Promise<CardReadOutcome<readonly ConversationItem[]>> {
+    return { kind: "ok", value: [] };
+  }
+
+  setConversationSession(_sessionId: string | null): void {}
+
+  async sendMessage(
+    _command: SendMessageCommand,
+  ): Promise<CardReadOutcome<SendMessageResult>> {
+    return {
+      kind: "error",
+      error: {
+        code: "unused",
+        message: "unused",
+        retryable: false,
+        generic: false,
+      },
+    };
   }
 
   async fetchTaskTimeline(

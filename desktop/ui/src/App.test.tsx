@@ -10,6 +10,7 @@ import {
   decodeCardSnapshot,
   decodeSnapshot,
   type ProjectSnapshot,
+  type SessionSnapshot,
   type Snapshot,
   type TaskSnapshot,
 } from "./contract/generated";
@@ -236,6 +237,36 @@ describe("App shell", () => {
     );
     expect(html).toContain("data-cards-stage");
     expect(html).toContain(decisionCardFixture.title);
+  });
+
+  test("boots on Cards with a seeded mind session and conversation items", () => {
+    const store = createViewStore();
+    store.getState().applySnapshot({
+      ...seededSnapshot(),
+      sessions: [
+        {
+          id: "0190d8f0-0000-7000-8000-000000000099",
+          kind: "mind",
+          status: "open",
+          updatedAt: "2026-12-20T12:00:00.000Z",
+        } as unknown as SessionSnapshot,
+      ],
+    });
+    store.getState().applyConversationHistory([
+      {
+        kind: "message",
+        id: "m1",
+        speaker: "mind",
+        text: "Private conversation",
+      },
+    ]);
+
+    const html = renderApp(store);
+
+    expect(html).toContain('data-shell-view="cards"');
+    expect(html).toContain("data-cards-stage");
+    expect(html).not.toContain("data-conversation-stage");
+    expect(html).not.toContain("Private conversation");
   });
 
   test("keeps Cards default with tasks, cards, and seeded activity events in the view store", () => {
