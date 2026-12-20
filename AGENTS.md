@@ -1,5 +1,14 @@
 # AGENTS.md
 
+This repository is a **frontend prototype only**. It is not wired to the real
+Tessik app at `~/projects/tessik`: no runtime, build, test, or startup path may
+depend on that checkout. Prototype against local fixtures, mocks, and the dev
+harness in this repo. The mirrored contract files and fixtures under
+`desktop/ui/src/contract/` and `contract/fixtures/` are local copies; keep them
+in sync by copying when needed, but never import, spawn, or read
+`~/projects/tessik` at runtime. (`desktop/ui/scripts/check-contract.ts` is an
+optional manual parity aid, not part of the prototype runtime or `init.sh`.)
+
 This repository is designed for long-running coding-agent work. The goal is not
 to maximize raw code output. The goal is to leave the repo in a state where the
 next session can continue without guessing.
