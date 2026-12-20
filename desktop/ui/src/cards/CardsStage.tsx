@@ -1,7 +1,23 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { CardRevision, CardSnapshot } from "../contract/generated";
-import { CardBodyFrame } from "../frames/CardBodyFrame";
+import {
+  BridgeOpenerKind,
+  type BridgeDeclaredSurface,
+  type BridgeHostActionEvent,
+  type BridgeHostExpandEvent,
+  type BridgeHostOpenerEvent,
+  type BridgeHostReadBodyText,
+  type BridgeHostResizeInfo,
+} from "../bridge";
+import type {
+  CardAnswer,
+  CardRevision,
+  CardSnapshot,
+} from "../contract/generated";
+import {
+  CardBodyFrame,
+  type CardBodyFrameHandle,
+} from "../frames/CardBodyFrame";
 import {
   formatMessage,
   getMessage,
@@ -9,6 +25,7 @@ import {
 } from "../generated/messages";
 import { formatDate, formatTime } from "../lib/format";
 import { resolveProjectName, type ProjectOption } from "../shell/shellData";
+import { buildCardFrameSurface } from "./cardFrameSurface";
 import {
   buildMarkReadCommand,
   buildReplyCommand,
@@ -23,6 +40,7 @@ import {
   resolveCardEffectIntent,
   shouldMarkCardRead,
   stepCardSelection,
+  type AcceptedCardActionPlan,
 } from "./cardModel";
 import type {
   ArtifactPayload,
@@ -44,6 +62,7 @@ export interface CardsStageProps {
   onOpenExternalLink?: (url: string) => void;
   onCardEffect?: (intent: CardEffectIntent) => void;
   onCardDetail?: (card: CardSnapshot) => void;
+  onInsertDraft?: (text: string) => void;
 }
 
 export interface CardTextRange {
@@ -97,6 +116,17 @@ export interface CardHostChromeProps {
   replySubmitting?: boolean;
   replyError?: string | null;
   externalLinks?: readonly string[];
+  declaredSurface?: BridgeDeclaredSurface;
+  answers?: Record<string, string>;
+  draft?: Record<string, string>;
+  frameExpandState?: string;
+  readBodyText?: BridgeHostReadBodyText;
+  onFrameAction?: (event: BridgeHostActionEvent) => void;
+  onFrameExpand?: (event: BridgeHostExpandEvent) => void;
+  onFrameOpener?: (event: BridgeHostOpenerEvent) => void;
+  onFrameResize?: (info: BridgeHostResizeInfo) => void;
+  onFrameReady?: () => void;
+  onBridgeHandle?: (handle: CardBodyFrameHandle | null) => void;
   onPrev?: () => void;
   onNext?: () => void;
   onToggleHistory?: () => void;
@@ -137,6 +167,18 @@ const DEFAULT_FIND: CardFindState = {
   ranges: [],
   currentIndex: 0,
 };
+
+const EMPTY_FRAME_DRAFT: Record<string, string> = {};
+const EMPTY_CARD_ACTIONS: CardSnapshot["actions"] = [];
+const frameTextEncoder = new TextEncoder();
+
+function answersFromRecord(
+  record: Readonly<Record<string, string>>,
+): CardAnswer[] {
+  return Object.keys(record)
+    .sort()
+    .map((name) => ({ name, value: record[name] ?? "" }));
+}
 
 const CHECK_STATUS_MESSAGES: Record<CardCheckStatus, MessageId> = {
   passed: "cards.checks.status.passed",
@@ -361,6 +403,17 @@ export function CardHostChrome({
   replySubmitting = false,
   replyError = null,
   externalLinks,
+  declaredSurface,
+  answers,
+  draft,
+  frameExpandState,
+  readBodyText,
+  onFrameAction,
+  onFrameExpand,
+  onFrameOpener,
+  onFrameResize,
+  onFrameReady,
+  onBridgeHandle,
   onPrev,
   onNext,
   onToggleHistory,
@@ -685,6 +738,17 @@ export function CardHostChrome({
                   body={bodyText}
                   title={getMessage("cards.body.frameTitle")}
                   surface="inline"
+                  declaredSurface={declaredSurface}
+                  answers={answers}
+                  draft={draft}
+                  findQuery={findState.open ? findState.query : null}
+                  readBodyText={readBodyText}
+                  onFrameReady={onFrameReady}
+                  onFrameResize={onFrameResize}
+                  onFrameAction={onFrameAction}
+                  onFrameExpand={onFrameExpand}
+                  onFrameOpener={onFrameOpener}
+                  onBridge={onBridgeHandle}
                 />
               </div>
             ) : (
@@ -983,6 +1047,15 @@ export function CardHostChrome({
                 body={revision.body}
                 title={getMessage("cards.expanded.frameTitle")}
                 surface="cover"
+                declaredSurface={declaredSurface}
+                answers={answers}
+                draft={draft}
+                expandState={frameExpandState ?? "expanded"}
+                findQuery={findState.open ? findState.query : null}
+                readBodyText={readBodyText}
+                onFrameExpand={onFrameExpand}
+                onFrameReady={onFrameReady}
+                onFrameResize={onFrameResize}
               />
             </div>
           </div>
@@ -1071,6 +1144,7 @@ export default function CardsStage({
   onOpenExternalLink,
   onCardEffect,
   onCardDetail,
+  onInsertDraft,
 }: CardsStageProps) {
   const openCards = useMemo(() => orderOpenCards(cards), [cards]);
   const historyCards = useMemo(() => orderHistoryCards(cards), [cards]);
@@ -1138,6 +1212,15 @@ export default function CardsStage({
   const [messages, setMessages] = useState<readonly CardMessage[]>([]);
   const renderedRevisionId =
     activeCard === null ? "" : resolveActionRevisionId(activeCard, revision);
+  const renderedRevisionIdRef = useRef(renderedRevisionId);
+  renderedRevisionIdRef.current = renderedRevisionId;
+  const frameHandleRef = useRef<CardBodyFrameHandle | null>(null);
+  const [frameAnswers, setFrameAnswers] = useState<Record<string, string>>(
+    {},
+  );
+  const frameAnswersRef = useRef<Record<string, string>>({});
+  frameAnswersRef.current = frameAnswers;
+  const [frameExpandState, setFrameExpandState] = useState("expanded");
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
@@ -1273,6 +1356,9 @@ export default function CardsStage({
     setReplySubmitting(false);
     setReplyError(null);
     setExpanded(false);
+    frameAnswersRef.current = {};
+    setFrameAnswers({});
+    setFrameExpandState("expanded");
   }, [activeId]);
 
   useEffect(() => {
@@ -1298,6 +1384,26 @@ export default function CardsStage({
   const externalLinks = useMemo(
     () => extractSafeLinks(revision?.body ?? ""),
     [revision?.body],
+  );
+  const declaredSurface = useMemo<BridgeDeclaredSurface>(
+    () =>
+      buildCardFrameSurface({
+        card: activeCard ?? { actions: EMPTY_CARD_ACTIONS },
+        body: revision?.body ?? "",
+        evidence,
+        allowActions:
+          activeCard !== null &&
+          String(activeCard.status) === "open" &&
+          !historyMode,
+        allowDraftInsertion: typeof onInsertDraft === "function",
+      }),
+    [activeCard, revision?.body, evidence, historyMode, onInsertDraft],
+  );
+  const handleBridgeHandle = useCallback(
+    (handle: CardBodyFrameHandle | null) => {
+      frameHandleRef.current = handle;
+    },
+    [],
   );
 
   useEffect(() => {
@@ -1391,6 +1497,32 @@ export default function CardsStage({
     setRetryNonce((value) => value + 1);
   }
 
+  async function answerCardAndApply(
+    card: CardSnapshot,
+    plan: AcceptedCardActionPlan,
+    source: CardDataSource,
+  ) {
+    try {
+      await source.answerCard(plan.command);
+      if (!mountedRef.current) {
+        return;
+      }
+      const effectIntent =
+        plan.effectIntent ??
+        (plan.effect !== null ? resolveCardEffectIntent(plan.effect) : null);
+      if (effectIntent !== null) {
+        onCardEffect?.(effectIntent);
+      }
+      if (activeCardRef.current?.id === card.id) {
+        advanceOpenAfterClose(card.id);
+      }
+    } catch {
+      if (mountedRef.current && activeCardRef.current?.id === card.id) {
+        setActionError(getMessage("cards.action.error"));
+      }
+    }
+  }
+
   function handleAction(actionId: string) {
     if (
       activeCard === null ||
@@ -1400,46 +1532,56 @@ export default function CardsStage({
       return;
     }
     const card = activeCard;
-    const plan = planCardAction({
-      card,
-      renderedRevisionId,
-      actionId,
-    });
-    if (plan.kind === "refused") {
-      setActionError(null);
-      setRefusalReason(plan.reason);
-      return;
-    }
-    setRefusalReason(null);
-    if (dataSource === null) {
-      setActionError(getMessage("cards.action.error"));
-      return;
-    }
-    const source = dataSource;
     actionPendingRef.current = true;
     setActionError(null);
     setActionPending(true);
     void (async () => {
       try {
-        await source.answerCard(plan.command);
+        let collected: readonly { name: string; value: string }[] = [];
+        const frameHandle = frameHandleRef.current;
+        if (frameHandle !== null) {
+          try {
+            collected = await frameHandle.collect();
+          } catch {
+            collected = [];
+          }
+        }
         if (!mountedRef.current) {
           return;
         }
-        const effectIntent =
-          plan.effectIntent ??
-          (plan.effect !== null
-            ? resolveCardEffectIntent(plan.effect)
-            : null);
-        if (effectIntent !== null) {
-          onCardEffect?.(effectIntent);
+        const latestCard = activeCardRef.current;
+        if (latestCard === null || latestCard.id !== card.id) {
+          return;
         }
-        if (activeCardRef.current?.id === card.id) {
-          advanceOpenAfterClose(card.id);
+        let answers: CardAnswer[];
+        if (frameHandle !== null) {
+          const nextAnswers: Record<string, string> = {};
+          for (const entry of collected) {
+            nextAnswers[entry.name] = entry.value;
+          }
+          frameAnswersRef.current = nextAnswers;
+          setFrameAnswers(nextAnswers);
+          answers = answersFromRecord(nextAnswers);
+        } else {
+          answers = answersFromRecord(frameAnswersRef.current);
         }
-      } catch {
-        if (mountedRef.current && activeCardRef.current?.id === card.id) {
+        const plan = planCardAction({
+          card: latestCard,
+          renderedRevisionId: renderedRevisionIdRef.current,
+          actionId,
+          answers: answers.length > 0 ? answers : undefined,
+        });
+        if (plan.kind === "refused") {
+          setActionError(null);
+          setRefusalReason(plan.reason);
+          return;
+        }
+        setRefusalReason(null);
+        if (dataSource === null) {
           setActionError(getMessage("cards.action.error"));
+          return;
         }
+        await answerCardAndApply(latestCard, plan, dataSource);
       } finally {
         if (mountedRef.current && activeCardRef.current?.id === card.id) {
           actionPendingRef.current = false;
@@ -1447,6 +1589,80 @@ export default function CardsStage({
         }
       }
     })();
+  }
+
+  function handleFrameAction(event: BridgeHostActionEvent) {
+    if (actionPendingRef.current) {
+      return;
+    }
+    const card = activeCardRef.current;
+    if (
+      card === null ||
+      historyMode ||
+      String(card.status) !== "open" ||
+      typeof event.actionId !== "string" ||
+      event.actionId.length === 0
+    ) {
+      return;
+    }
+    const actions = Array.isArray(card.actions) ? card.actions : [];
+    const action = actions.find(
+      (candidate) => candidate.id === event.actionId,
+    );
+    if (action === undefined || action.effect !== undefined) {
+      return;
+    }
+    const answers = answersFromRecord(frameAnswersRef.current);
+    const plan = planCardAction({
+      card,
+      renderedRevisionId: renderedRevisionIdRef.current,
+      actionId: event.actionId,
+      answers: answers.length > 0 ? answers : undefined,
+    });
+    if (plan.kind === "refused") {
+      return;
+    }
+    if (dataSource === null) {
+      setActionError(getMessage("cards.action.error"));
+      return;
+    }
+    const source = dataSource;
+    actionPendingRef.current = true;
+    setActionError(null);
+    setRefusalReason(null);
+    setActionPending(true);
+    void (async () => {
+      try {
+        await answerCardAndApply(card, plan, source);
+      } finally {
+        if (mountedRef.current && activeCardRef.current?.id === card.id) {
+          actionPendingRef.current = false;
+          setActionPending(false);
+        }
+      }
+    })();
+  }
+
+  function handleFrameExpand(event: BridgeHostExpandEvent) {
+    if (frameTextEncoder.encode(event.state).length > 4096) {
+      return;
+    }
+    setFrameExpandState(event.state);
+    setExpanded(true);
+  }
+
+  function handleFrameOpener(event: BridgeHostOpenerEvent) {
+    switch (event.kind) {
+      case BridgeOpenerKind.ArtifactViewer:
+        openArtifact(event.value);
+        return;
+      case BridgeOpenerKind.DraftInsertion:
+        onInsertDraft?.(event.value);
+        return;
+      case BridgeOpenerKind.ExternalLink:
+        onOpenExternalLink?.(event.value);
+        return;
+    }
   }
 
   function handleWithdraw() {
@@ -1815,6 +2031,14 @@ export default function CardsStage({
       replySubmitting={replySubmitting}
       replyError={replyError}
       externalLinks={externalLinks}
+      declaredSurface={declaredSurface}
+      answers={frameAnswers}
+      draft={EMPTY_FRAME_DRAFT}
+      frameExpandState={frameExpandState}
+      onFrameAction={handleFrameAction}
+      onFrameExpand={handleFrameExpand}
+      onFrameOpener={handleFrameOpener}
+      onBridgeHandle={handleBridgeHandle}
       onPrev={() => selectNext(-1)}
       onNext={() => selectNext(1)}
       onToggleHistory={handleToggleHistory}

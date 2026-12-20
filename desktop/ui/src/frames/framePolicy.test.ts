@@ -219,7 +219,6 @@ describe("assembleFrameDocument", () => {
     expect(doc.html).toContain(
       `<style data-tessik-host-style="true">${FRAME_HOST_STYLESHEET}</style>`,
     );
-    expect(doc.html).toContain('<style data-tessik-held-style="true">');
     expect(doc.html).toContain(
       `<script data-tessik-bridge="true">${FRAME_BRIDGE_SCRIPT}</script>`,
     );
@@ -244,7 +243,6 @@ describe("assembleFrameDocument", () => {
     expect(doc.html).toContain(
       `<meta http-equiv="Content-Security-Policy" content="${doc.csp}">`,
     );
-    expect(doc.html).toContain('<style data-tessik-held-style="true">');
     expect(doc.html).toMatch(/type=["']text\/x-tessik-held["']/);
     expect(doc.html).toMatch(/data-tessik-held=["']true["']/);
     expect(doc.html).toMatch(/data-tessik-original-type=/);
@@ -252,7 +250,7 @@ describe("assembleFrameDocument", () => {
     expect(doc.html).not.toContain('<script>console.log("hi")</script>');
   });
 
-  test("held:false leaves body scripts executable without held style", () => {
+  test("held:false leaves body scripts executable without held script markers", () => {
     const body = "<p>run</p><script>console.log(1)</script>";
     const doc = assembleFrameDocument({
       documentId: "card-3",

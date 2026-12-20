@@ -180,6 +180,8 @@ export default function App({
   );
   const [isMac] = useState(() => detectMacPlatform());
   const [draft, setDraft] = useState("");
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   const [turnState, setTurnState] = useState<ComposerTurnState>(() =>
     createComposerTurnState(),
   );
@@ -310,9 +312,21 @@ export default function App({
   }, [composerVisible, controller]);
 
   function handleDraftChange(value: string) {
+    draftRef.current = value;
     setDraft(value);
     controller.updateSignals({ draft: value, hasRecentKeystroke: true });
     scheduleKeystrokeExpiry();
+  }
+
+  function handleInsertDraft(text: string) {
+    if (text.length === 0) {
+      return;
+    }
+    const current = draftRef.current;
+    const next = current.length > 0 ? `${current} ${text}` : text;
+    draftRef.current = next;
+    setDraft(next);
+    controller.updateSignals({ draft: next });
   }
 
   function handleInputFocus() {
@@ -344,6 +358,7 @@ export default function App({
       hasRecentKeystroke: false,
       inputFocused: false,
     });
+    draftRef.current = "";
     setDraft("");
     inputRef.current?.blur();
     if (onSendMessage) {
@@ -470,6 +485,7 @@ export default function App({
             onCardDetail={(card) => store.getState().applyCardDetail(card)}
             onCardEffect={handleCardEffect}
             onOpenExternalLink={handleOpenExternalLink}
+            onInsertDraft={handleInsertDraft}
           />
         }
         settingsSection={shellState.settingsSection}

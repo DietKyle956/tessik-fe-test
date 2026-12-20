@@ -4,6 +4,7 @@ import {
   decodeCardRevision,
   decodeCardSnapshot,
   type AnswerCard,
+  type CardAnswer,
   type CardEffect,
   type CardRevision,
   type CardSnapshot,
@@ -408,19 +409,27 @@ export function resolveCardEffectIntent(
   }
 }
 
+export interface AcceptedCardActionPlan {
+  kind: "accepted";
+  command: AnswerCard;
+  effect: CardEffect | null;
+  effectIntent: CardEffectIntent | null;
+}
+
+export interface RefusedCardActionPlan {
+  kind: "refused";
+  reason: CardActionRefusalReason;
+}
+
+export type CardActionPlan = AcceptedCardActionPlan | RefusedCardActionPlan;
+
 export function planCardAction(input: {
   card: CardSnapshot;
   renderedRevisionId: string;
   actionId: string;
-}):
-  | {
-      kind: "accepted";
-      command: AnswerCard;
-      effect: CardEffect | null;
-      effectIntent: CardEffectIntent | null;
-    }
-  | { kind: "refused"; reason: CardActionRefusalReason } {
-  const { card, renderedRevisionId, actionId } = input;
+  answers?: readonly CardAnswer[];
+}): CardActionPlan {
+  const { card, renderedRevisionId, actionId, answers } = input;
 
   if (card.status !== CardStatus.Open) {
     return { kind: "refused", reason: "card_not_open" };
@@ -447,9 +456,16 @@ export function planCardAction(input: {
   }
 
   const effect = action.effect ?? null;
+  const command: AnswerCard = { cardId: card.id, actionId: action.id };
+  if (answers !== undefined && answers.length > 0) {
+    command.answers = answers.map((answer) => ({
+      name: answer.name,
+      value: answer.value,
+    }));
+  }
   return {
     kind: "accepted",
-    command: { cardId: card.id, actionId: action.id },
+    command,
     effect,
     effectIntent: effect === null ? null : resolveCardEffectIntent(effect),
   };

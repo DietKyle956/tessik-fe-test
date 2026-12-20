@@ -88,9 +88,6 @@ const DOCUMENT_ID_MAX_BYTES = 128;
 const DOCUMENT_ID_PATTERN = /^[A-Za-z0-9._:-]+$/;
 const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
 
-const HELD_STYLE =
-  "*,*::before,*::after{animation-play-state:paused!important;transition-duration:0s!important}";
-
 export const FRAME_HOST_STYLESHEET = `:root { color-scheme: dark; }
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
@@ -216,11 +213,6 @@ export function assembleFrameDocument(
     `<meta name="tessik-document-id" content="${documentId}">`,
     `<style data-tessik-host-style="true">${FRAME_HOST_STYLESHEET}</style>`,
   ];
-  if (held) {
-    headElements.push(
-      `<style data-tessik-held-style="true">${HELD_STYLE}</style>`,
-    );
-  }
   headElements.push(
     `<script data-tessik-bridge="true">${FRAME_BRIDGE_SCRIPT}</script>`,
   );

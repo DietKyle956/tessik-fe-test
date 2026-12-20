@@ -840,6 +840,47 @@ describe("planCardAction", () => {
     expect(result.effectIntent).toBeNull();
   });
 
+  test("omits answers from the command when none are supplied", () => {
+    const open = makeCard({ id: "card-1", actions: [approve] });
+    const result = planCardAction({
+      card: open,
+      renderedRevisionId: open.currentRevisionId,
+      actionId: "approve",
+      answers: [],
+    });
+    if (result.kind !== "accepted") {
+      throw new Error("expected accepted plan");
+    }
+    expect("answers" in result.command).toBe(false);
+    expect(result.command).toEqual({ cardId: "card-1", actionId: "approve" });
+  });
+
+  test("copies supplied answers into the command as plain pairs", () => {
+    const open = makeCard({ id: "card-1", actions: [approve] });
+    const answers = [
+      { name: "email", value: "citizen@example.com" },
+      { name: "notes", value: "Ship it" },
+    ];
+    const result = planCardAction({
+      card: open,
+      renderedRevisionId: open.currentRevisionId,
+      actionId: "approve",
+      answers,
+    });
+    if (result.kind !== "accepted") {
+      throw new Error("expected accepted plan");
+    }
+    expect(result.command).toEqual({
+      cardId: "card-1",
+      actionId: "approve",
+      answers: [
+        { name: "email", value: "citizen@example.com" },
+        { name: "notes", value: "Ship it" },
+      ],
+    });
+    expect(result.command.answers?.[0]).not.toBe(answers[0]);
+  });
+
   test("accepts effect-bearing actions and dispatches by effect kind, not id", () => {
     const open = makeCard({
       id: "card-1",

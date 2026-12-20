@@ -13,7 +13,8 @@
     "messages:gen": "bun scripts/gen-messages.ts",
     "messages:check": "bun scripts/gen-messages.ts --check",
     "contract:check": "bun scripts/check-contract.ts",
-    "bridge:check": "bun scripts/check-bridge.ts"
+    "bridge:check": "bun scripts/check-bridge.ts",
+    "bridge:gen": "bun scripts/build-bridge.ts"
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",

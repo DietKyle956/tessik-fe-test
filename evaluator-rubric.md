@@ -316,3 +316,24 @@ Use this rubric after implementation and before final acceptance.
 - Missing evidence: none.
 - Required fixes: none.
 - Next review trigger: fe-016 completion.
+
+## Review: fe-016 (2026-12-20)
+
+| Category | Question | Score (0-2) | Notes |
+| --- | --- | --- | --- |
+| Correctness | Does the implemented behavior match the requested feature? | 2 | Shared `src/bridge/` implements the closed typed envelope union with strict unknown-field/bounds validation, child runtime (ready/init/theme/resize/activate/ping-pong/collect/action/read/expand/find/key/openers, held motion and script restore), and parent host (contentWindow + documentId acceptance, targetOrigin `*`, source `frame` stamping, declared effect-free actions only, 4 KiB value/expand caps, 2s ping + 3-miss watchdog with hidden-frame exclusion, bounded reads/find marks/key offers/citizen-press openers). CardBodyFrame uses it for srcdoc and loopback vehicles with `allow-scripts` exact sandbox; CardsStage declares effect-free actions/name controls/expand parts/evidence artifacts/safe links/draft insertion, collects answers before answering, revalidates latest card/revision, refuses effect-bearing/undeclared frame actions, routes expand and openers, and App inserts unsent draft text. |
+| Verification | Did the required checks actually run, with evidence? | 2 | `bridge:check ok (6222f506...)`, tokens/messages up to date, strict tsc exit 0, 889 Bun tests (0 fail across 42 files, 271,757 expect calls), Vite build 74 modules, `./init.sh`; Chromium headless bridge smoke ok with 30/30 checks over real data-only srcdoc and scripted loopback CardBodyFrame vehicles (ready/init/resize/theme/ping-pong/collect/action/effect refusal/read/expand/find marks/key offer/openers/watchdog/unmount/no page errors); containment corpus regression ok true (6/6 cases, static unhashed blocked, 7/7 watchdog checks, failures []). |
+| Scope discipline | Did the session stay inside the chosen feature scope? | 2 | Changes limited to shared bridge runtime/bundle/pin scripts, frame bridge re-export/policy held-style cleanup, CardBodyFrame bridge host integration, card surface/model/CardsStage/App wiring, bridge tests and browser runner, and required docs/state artifacts; Tasks/Activity/Conversation/Settings remain later features. |
+| Reliability | Does the result survive restart or rerun without repair? | 2 | `bridge:gen` deterministically rebuilds bundle + pinned TS module; `bridge:check` fails on any bundle/hash drift; strict envelope parsing rejects malformed/oversized/stale/wrong-source messages; watchdog tears down non-responsive frames with Retry remount; duplicate FrameSession/BridgeHost watchdogs stay healthy via pong forwarding; `./init.sh`, drift checks, unit tests, build, bridge smoke, and containment pass from clean state. |
+| Maintainability | Is the code and documentation clear enough for the next session? | 2 | Clear separation of envelope schema, child runtime, parent host, motion, CardBodyFrame lifecycle, card surface derivation, and browser runner; local browser entry fixes and upstream hash divergence documented in progress/handoff/quality; bridge regeneration and verification commands listed. |
+| Handoff readiness | Can a fresh session continue work from repo artifacts only? | 2 | Next step fe-017 with passing criteria and invariants documented; known limits (upstream entry fix sync/hash divergence, scripted find marks only, form-name question derivation, citizen-press opener gate, Vite-hosted loopback control, empty sidecar snapshot, TES-55 contract mirror, unused demo copy) captured in progress/handoff/quality. |
+
+### Verdict
+
+- Accept
+
+### Required Follow-Up
+
+- Missing evidence: none.
+- Required fixes: none.
+- Next review trigger: fe-017 completion.
