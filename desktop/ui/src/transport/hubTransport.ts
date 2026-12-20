@@ -28,7 +28,26 @@ import type {
   CardHostCommand,
   CardMessage,
 } from "../cards/cardWire";
+import {
+  parseDroneRecord,
+  parseDroneTranscript,
+  parseTaskRecord,
+  parseTaskTimeline,
+} from "../tasks/taskModel";
 import type {
+  CancelDroneCommand,
+  CancelDroneResult,
+  DroneRecord,
+  DroneTranscriptEntry,
+  SettleTaskCommand,
+  SettleTaskResult,
+  SteerDroneCommand,
+  SteerDroneResult,
+  TaskCommand,
+  TaskTimelineEntry,
+} from "../tasks/taskWire";
+import type {
+  SnapshotEntities,
   ViewErrorInfo,
   ViewEvent,
   ViewStore,
@@ -54,6 +73,8 @@ export type CardReadOutcome<T> =
   | { kind: "ok"; value: T }
   | { kind: "error"; error: ViewErrorInfo };
 
+export type TaskReadOutcome<T> = CardReadOutcome<T>;
+
 export interface HubTransport {
   start(): void;
   stop(): Promise<void>;
@@ -73,6 +94,21 @@ export interface HubTransport {
     cardId: string,
     body: string,
   ): Promise<CardReadOutcome<{ messageId: string }>>;
+  fetchTaskTimeline(
+    taskId: string,
+  ): Promise<TaskReadOutcome<readonly TaskTimelineEntry[]>>;
+  fetchDroneTranscript(
+    droneId: string,
+  ): Promise<TaskReadOutcome<readonly DroneTranscriptEntry[]>>;
+  settleTask(
+    command: SettleTaskCommand,
+  ): Promise<TaskReadOutcome<SettleTaskResult>>;
+  steerDrone(
+    command: SteerDroneCommand,
+  ): Promise<TaskReadOutcome<SteerDroneResult>>;
+  cancelDrone(
+    command: CancelDroneCommand,
+  ): Promise<TaskReadOutcome<CancelDroneResult>>;
 }
 
 export interface HubTransportOptions {
@@ -388,7 +424,11 @@ export function createHubTransport(
   async function fetchSnapshot(
     configValue: HubConnectionConfig,
   ): Promise<
-    | { kind: "snapshot"; snapshot: Snapshot }
+    | {
+        kind: "snapshot";
+        snapshot: Snapshot;
+        entities: SnapshotEntities;
+      }
     | { kind: "error"; error: ViewErrorInfo }
   > {
     try {
@@ -407,8 +447,24 @@ export function createHubTransport(
         };
       }
       try {
-        const snapshot = decodeSnapshot(response.bodyText);
-        return { kind: "snapshot", snapshot };
+        const parsed: unknown = JSON.parse(response.bodyText);
+        const snapshot = decodeSnapshot(parsed);
+        const record: Record<string, unknown> = isObjectRecord(parsed)
+          ? parsed
+          : {};
+        const readArray = (key: string): readonly unknown[] => {
+          const value = record[key];
+          return Array.isArray(value) ? value : [];
+        };
+        return {
+          kind: "snapshot",
+          snapshot,
+          entities: {
+            projects: readArray("projects"),
+            tasks: readArray("tasks"),
+            drones: readArray("drones"),
+          },
+        };
       } catch (error) {
         return {
           kind: "error",
@@ -714,7 +770,9 @@ export function createHubTransport(
           await waitDelay(reconnectDelayMs, token);
           continue;
         }
-        store.getState().applySnapshot(snapshotResult.snapshot);
+        store
+          .getState()
+          .applySnapshot(snapshotResult.snapshot, snapshotResult.entities);
         needSnapshot = false;
       }
 
@@ -1153,6 +1211,203 @@ export function createHubTransport(
     );
   }
 
+  async function fetchTaskTimeline(
+    taskId: string,
+  ): Promise<TaskReadOutcome<readonly TaskTimelineEntry[]>> {
+    return await fetchCardResource(
+      `/api/tasks/${encodeURIComponent(taskId)}/timeline`,
+      parseTaskTimeline,
+      "task timeline",
+    );
+  }
+
+  async function fetchDroneTranscript(
+    droneId: string,
+  ): Promise<TaskReadOutcome<readonly DroneTranscriptEntry[]>> {
+    return await fetchCardResource(
+      `/api/drones/${encodeURIComponent(droneId)}/transcript`,
+      parseDroneTranscript,
+      "drone transcript",
+    );
+  }
+
+  async function postTaskCommand<Entity extends { id: string }, Result>(
+    command: TaskCommand,
+    expectedType: string,
+    entityKey: "task" | "drone",
+    expectedId: string,
+    label: string,
+    parseEntity: (input: unknown) => Entity | null,
+    wrap: (entity: Entity) => Result,
+  ): Promise<TaskReadOutcome<Result>> {
+    let configValue: HubConnectionConfig;
+    try {
+      configValue = await loadConfig();
+    } catch (error) {
+      return {
+        kind: "error",
+        error: mapException(error, config?.token ?? ""),
+      };
+    }
+
+    const commandId = generateCommandId();
+    const requestBody = `${JSON.stringify({ commandId, command })}\n`;
+
+    try {
+      const response = await host.fetch({
+        method: "POST",
+        url: buildHttpUrl(configValue, "/api/commands"),
+        headers: {
+          Authorization: `Bearer ${configValue.token}`,
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: requestBody,
+      });
+      if (response.status !== 200) {
+        return {
+          kind: "error",
+          error: mapHttpError(response.bodyText, configValue.token),
+        };
+      }
+
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(response.bodyText);
+      } catch (error) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            label,
+            errorMessage(error),
+            configValue.token,
+          ),
+        };
+      }
+      if (!isObjectRecord(parsed)) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            label,
+            "response is not an object",
+            configValue.token,
+          ),
+        };
+      }
+      if (parsed["commandId"] !== commandId) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            label,
+            "command response id mismatch",
+            configValue.token,
+          ),
+        };
+      }
+      const result = parsed["result"];
+      if (!isObjectRecord(result)) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            label,
+            "result is not an object",
+            configValue.token,
+          ),
+        };
+      }
+      if (result["type"] !== expectedType) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            label,
+            "result type mismatch",
+            configValue.token,
+          ),
+        };
+      }
+      const content = result["content"];
+      if (!isObjectRecord(content)) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            label,
+            "result content is not an object",
+            configValue.token,
+          ),
+        };
+      }
+      const entity = parseEntity(content[entityKey]);
+      if (entity === null) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            label,
+            "result payload is invalid",
+            configValue.token,
+          ),
+        };
+      }
+      if (entity.id !== expectedId) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            label,
+            `result ${entityKey} id mismatch`,
+            configValue.token,
+          ),
+        };
+      }
+      return { kind: "ok", value: wrap(entity) };
+    } catch (error) {
+      return {
+        kind: "error",
+        error: mapException(error, configValue.token),
+      };
+    }
+  }
+
+  async function settleTask(
+    command: SettleTaskCommand,
+  ): Promise<TaskReadOutcome<SettleTaskResult>> {
+    return await postTaskCommand(
+      command,
+      "task_settled",
+      "task",
+      command.content.taskId,
+      "settle_task",
+      parseTaskRecord,
+      (task): SettleTaskResult => ({ task }),
+    );
+  }
+
+  async function steerDrone(
+    command: SteerDroneCommand,
+  ): Promise<TaskReadOutcome<SteerDroneResult>> {
+    return await postTaskCommand(
+      command,
+      "drone_steered",
+      "drone",
+      command.content.droneId,
+      "steer_drone",
+      parseDroneRecord,
+      (drone): SteerDroneResult => ({ drone }),
+    );
+  }
+
+  async function cancelDrone(
+    command: CancelDroneCommand,
+  ): Promise<TaskReadOutcome<CancelDroneResult>> {
+    return await postTaskCommand(
+      command,
+      "drone_cancelled",
+      "drone",
+      command.content.droneId,
+      "cancel_drone",
+      parseDroneRecord,
+      (drone): CancelDroneResult => ({ drone }),
+    );
+  }
+
   async function sendCommand(
     command: Command,
     commandOptions?: { commandId?: string },
@@ -1287,5 +1542,10 @@ export function createHubTransport(
     fetchArtifact,
     markCardRead,
     replyToCard,
+    fetchTaskTimeline,
+    fetchDroneTranscript,
+    settleTask,
+    steerDrone,
+    cancelDrone,
   };
 }

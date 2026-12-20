@@ -24,6 +24,12 @@ import type {
   ShellCardItem,
   ShellTaskItem,
 } from "../shell/shellData";
+import {
+  parseDroneRecord,
+  parseProjectRecord,
+  parseTaskRecord,
+} from "../tasks/taskModel";
+import type { DroneRecord, TaskRecord } from "../tasks/taskWire";
 
 export type ViewConnectionStatus =
   | "idle"
@@ -55,6 +61,12 @@ export type EventApplyResult =
   | { outcome: "gap"; expectedSeq: number; receivedSeq: number }
   | { outcome: "semantic_mismatch"; reason: string };
 
+export interface SnapshotEntities {
+  projects?: readonly unknown[];
+  tasks?: readonly unknown[];
+  drones?: readonly unknown[];
+}
+
 export interface ViewStoreState {
   status: ViewConnectionStatus;
   hubName: string | null;
@@ -74,10 +86,12 @@ export interface ViewStoreState {
   resyncCount: number;
   reconnectCount: number;
   setStatus(status: ViewConnectionStatus): void;
-  applySnapshot(snapshot: Snapshot): void;
+  applySnapshot(snapshot: Snapshot, entities?: SnapshotEntities): void;
   applyEvent(event: ViewEvent): EventApplyResult;
   applyCardDetail(card: CardSnapshot): void;
   markCardRead(cardId: string, readAt: string): void;
+  upsertTaskRecord(record: TaskRecord): void;
+  upsertDroneRecord(record: DroneRecord): void;
   setError(error: ViewErrorInfo | null): void;
   noteResync(reason: string): void;
   noteReconnect(): void;
@@ -358,7 +372,10 @@ export function createViewStore(): ViewStore {
       set({ status });
     },
 
-    applySnapshot(snapshot) {
+    applySnapshot(snapshot, entities) {
+      const projects = entities?.projects ?? snapshot.projects;
+      const tasks = entities?.tasks ?? snapshot.tasks;
+      const drones = entities?.drones ?? snapshot.drones;
       set({
         hubName: snapshot.hubName,
         protocolVersion: snapshot.protocolVersion,
@@ -366,9 +383,9 @@ export function createViewStore(): ViewStore {
         seq: snapshot.seq,
         snapshot,
         cards: [...snapshot.cards],
-        projects: [...snapshot.projects],
-        tasks: [...snapshot.tasks],
-        drones: [...snapshot.drones],
+        projects: [...projects] as unknown as ProjectSnapshot[],
+        tasks: [...tasks] as unknown as TaskSnapshot[],
+        drones: [...drones] as unknown as DroneSnapshot[],
         sessions: [...snapshot.sessions],
         devices: [...snapshot.devices],
         standingDirections: [...snapshot.standingDirections],
@@ -518,6 +535,36 @@ export function createViewStore(): ViewStore {
       set({ cards, snapshot });
     },
 
+    upsertTaskRecord(record) {
+      const state = get();
+      const snapshotRecord = record as unknown as TaskSnapshot;
+      const index = state.tasks.findIndex(
+        (entry) => parseTaskRecord(entry)?.id === record.id,
+      );
+      const tasks =
+        index === -1
+          ? [...state.tasks, snapshotRecord]
+          : state.tasks.map((entry, entryIndex) =>
+              entryIndex === index ? snapshotRecord : entry,
+            );
+      set({ tasks });
+    },
+
+    upsertDroneRecord(record) {
+      const state = get();
+      const snapshotRecord = record as unknown as DroneSnapshot;
+      const index = state.drones.findIndex(
+        (entry) => parseDroneRecord(entry)?.id === record.id,
+      );
+      const drones =
+        index === -1
+          ? [...state.drones, snapshotRecord]
+          : state.drones.map((entry, entryIndex) =>
+              entryIndex === index ? snapshotRecord : entry,
+            );
+      set({ drones });
+    },
+
     setError(error) {
       set({ error });
     },
@@ -559,15 +606,59 @@ export function mapCardSnapshotToShellItem(card: CardSnapshot): ShellCardItem {
 }
 
 export function mapProjectSnapshotsToOptions(
-  _projects: readonly ProjectSnapshot[],
+  projects: readonly ProjectSnapshot[],
 ): readonly ProjectOption[] {
-  return [];
+  const options: ProjectOption[] = [];
+  for (const project of projects) {
+    const record = parseProjectRecord(project);
+    if (record !== null) {
+      options.push({ id: record.id, name: record.name });
+    }
+  }
+  return options;
 }
 
 export function mapTaskSnapshotsToShellItems(
-  _tasks: readonly TaskSnapshot[],
+  tasks: readonly TaskSnapshot[],
 ): readonly ShellTaskItem[] {
-  return [];
+  const items: ShellTaskItem[] = [];
+  for (const task of tasks) {
+    const record = parseTaskRecord(task);
+    if (record !== null) {
+      items.push({
+        id: record.id,
+        title: record.title,
+        projectId: record.projectId,
+      });
+    }
+  }
+  return items;
+}
+
+export function mapTaskSnapshotsToTaskRecords(
+  tasks: readonly TaskSnapshot[],
+): readonly TaskRecord[] {
+  const records: TaskRecord[] = [];
+  for (const task of tasks) {
+    const record = parseTaskRecord(task);
+    if (record !== null) {
+      records.push(record);
+    }
+  }
+  return records;
+}
+
+export function mapDroneSnapshotsToDroneRecords(
+  drones: readonly DroneSnapshot[],
+): readonly DroneRecord[] {
+  const records: DroneRecord[] = [];
+  for (const drone of drones) {
+    const record = parseDroneRecord(drone);
+    if (record !== null) {
+      records.push(record);
+    }
+  }
+  return records;
 }
 
 export function selectShellCards(
@@ -577,15 +668,27 @@ export function selectShellCards(
 }
 
 export function selectShellProjects(
-  _state: ViewStoreState,
+  state: ViewStoreState,
 ): readonly ProjectOption[] {
-  return [];
+  return mapProjectSnapshotsToOptions(state.projects);
 }
 
 export function selectShellTasks(
-  _state: ViewStoreState,
+  state: ViewStoreState,
 ): readonly ShellTaskItem[] {
-  return [];
+  return mapTaskSnapshotsToShellItems(state.tasks);
+}
+
+export function selectTaskRecords(
+  state: ViewStoreState,
+): readonly TaskRecord[] {
+  return mapTaskSnapshotsToTaskRecords(state.tasks);
+}
+
+export function selectDroneRecords(
+  state: ViewStoreState,
+): readonly DroneRecord[] {
+  return mapDroneSnapshotsToDroneRecords(state.drones);
 }
 
 export function selectShellActivity(

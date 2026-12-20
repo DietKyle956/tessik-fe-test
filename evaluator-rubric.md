@@ -337,3 +337,24 @@ Use this rubric after implementation and before final acceptance.
 - Missing evidence: none.
 - Required fixes: none.
 - Next review trigger: fe-017 completion.
+
+## Review: fe-017 (2026-12-20)
+
+| Category | Question | Score (0-2) | Notes |
+| --- | --- | --- | --- |
+| Correctness | Does the implemented behavior match the requested feature? | 2 | Tasks stage renders the calm list filtered by Ready/Active/Blocked/Closed within Project focus with natural-key ordering, opens master-detail tabs Overview/Timeline/Cards/Drones, shows key/title/status/outcome/description/readiness or blocked reasons/parent/children/links/repo, fetches the selected Task timeline, lists Task-scoped Cards open-first with History, shows Drone attempts with status/role/report/evidence and read-only transcript on demand, omits Files and drag status changes, and exposes only Settle Task done/dropped (dropped confirmation with consequences), Steer Drone, and Cancel Drone when active with typed server refusal errors. |
+| Verification | Did the required checks actually run, with evidence? | 2 | `bridge:check`/`tokens:check`/`messages:check` up to date, strict tsc exit 0, 963 Bun tests pass / 0 fail across 45 files (275,579 expect calls; +74 task tests), Vite build 78 modules (45.95 kB CSS, 962.71 kB main), `./init.sh` passes. Seeded mock-Hub dev browser smoke 37/37 checks: filters/project focus ordering, 4-tab detail data including parent/children/links/repo/blocked reasons/Curved read-only, timeline fetch, Cards open-first + History, drones evidence/role/report, on-demand read-only transcript, active_drone and open_children typed refusals, drop confirmation dialog cancel/confirm, settle done command + Closed move, steer/cancel commands, no Files/draggable/editable Curved fields, authenticated requests, zero page/console errors, token layout. |
+| Scope discipline | Did the solution stay inside the chosen feature scope? | 2 | Changes limited to `tasks/` wire/model/data source/stage, view store/transport task reads and commands, App/ShellStage tasks wiring, task catalog copy, task styles, and required docs/state artifacts; Activity/Conversation/Settings remain fe-018..fe-020. |
+| Reliability | Does the result survive restart or rerun without repair? | 2 | Pure deterministic parsers/model/action plans with typed refusals; view store upserts command results; raw snapshot entity parsing preserves placeholders fallback; `./init.sh`, drift checks, strict typecheck, tests, build, and seeded browser smoke pass from clean state. |
+| Maintainability | Is the code and documentation clear enough for the next session? | 2 | App-level `taskWire.ts` separates placeholder-contract gaps, pure `taskModel.ts` holds derivation/ordering/plans, `taskDataSource.ts` wraps transport/store updates, presentational `TaskDetailChrome` is SSR-testable, container owns fetch/action state, token-only CSS, catalog-driven copy; docs record app-level contract gap and sidecar limits. |
+| Handoff readiness | Can a fresh session continue work from repo artifacts only? | 2 | Next step fe-018 documented with known limits (app-level task/drone wire shapes and endpoints until upstream contract, raw snapshot entity parsing, empty sidecar snapshot, unused demo copy, contract mirror drift) in progress/handoff/quality. |
+
+### Verdict
+
+- Accept
+
+### Required Follow-Up
+
+- Missing evidence: none.
+- Required fixes: none.
+- Next review trigger: fe-018 completion.

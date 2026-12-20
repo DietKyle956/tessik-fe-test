@@ -281,6 +281,42 @@ describe("ShellStage", () => {
     expect(emptyActivityHtml).not.toContain("data-activity-list");
   });
 
+  test("renders supplied tasks content in place of the fallback list and empty state", () => {
+    const tasks: readonly ShellTaskItem[] = [
+      { id: "t1", title: "Fallback task", projectId: "p1" },
+    ];
+
+    const populatedHtml = renderToStaticMarkup(
+      <ShellStage
+        {...baseProps}
+        view="tasks"
+        projectFocus="p1"
+        tasks={tasks}
+        tasksContent={<div data-test-tasks="">tasks stage</div>}
+      />,
+    );
+    expect(populatedHtml).toContain("data-test-tasks");
+    expect(populatedHtml).not.toContain("Fallback task");
+    expect(populatedHtml).not.toContain("data-tasks-list");
+    expect(populatedHtml).not.toContain(
+      getMessage("shell.stage.tasks.empty"),
+    );
+
+    const emptyHtml = renderToStaticMarkup(
+      <ShellStage
+        {...baseProps}
+        view="tasks"
+        projectFocus="p2"
+        tasks={tasks}
+        tasksContent={<div data-test-tasks="">tasks stage</div>}
+      />,
+    );
+    expect(emptyHtml).toContain("data-test-tasks");
+    expect(emptyHtml).not.toContain(
+      getMessage("shell.stage.tasks.empty"),
+    );
+  });
+
   test("renders the conversation empty message", () => {
     const html = renderToStaticMarkup(
       <ShellStage {...baseProps} view="conversation" />,

@@ -22,17 +22,26 @@ import {
 import {
   createViewStore,
   mapCardSnapshotToShellItem,
+  mapDroneSnapshotsToDroneRecords,
   mapProjectSnapshotsToOptions,
   mapTaskSnapshotsToShellItems,
+  mapTaskSnapshotsToTaskRecords,
+  selectDroneRecords,
   selectShellActivity,
   selectShellCards,
   selectShellProjects,
   selectShellTasks,
+  selectTaskRecords,
   useViewStore,
   type ViewErrorInfo,
   type ViewEvent,
   type ViewStoreState,
 } from "./viewStore";
+import type {
+  DroneRecord,
+  ProjectRecord,
+  TaskRecord,
+} from "../tasks/taskWire";
 
 async function readFixture(name: string): Promise<unknown> {
   const text = await Bun.file(
@@ -48,6 +57,44 @@ const cardAnsweredFixture = decodeCardAnsweredEvent(await readFixture("card_answ
 const cardRevisedFixture = decodeCardRevisedEvent(await readFixture("card_revised_event.json"));
 const cardWithdrawnFixture = decodeCardWithdrawnEvent(await readFixture("card_withdrawn_event.json"));
 const hubNameSetFixture = decodeHubNameSetEvent(await readFixture("hub_name_set_event.json"));
+
+const projectRecordFixture: ProjectRecord = {
+  id: "0190d8f0-0000-7000-8000-000000000050",
+  key: "CORE",
+  name: "Core",
+};
+
+const taskRecordFixture: TaskRecord = {
+  id: "0190d8f0-0000-7000-8000-000000000060",
+  projectId: projectRecordFixture.id,
+  key: "CORE-1",
+  title: "First task",
+  description: "Task description",
+  status: "open",
+  outcome: null,
+  summary: null,
+  parentId: null,
+  repoId: null,
+  repoName: null,
+  links: [],
+  held: false,
+  curvedLinked: false,
+  curvedStatus: null,
+  createdAt: "2026-12-16T16:50:20.617Z",
+  updatedAt: "2026-12-16T16:50:20.617Z",
+  settledAt: null,
+};
+
+const droneRecordFixture: DroneRecord = {
+  id: "0190d8f0-0000-7000-8000-000000000070",
+  taskId: taskRecordFixture.id,
+  status: "running",
+  modelRole: "builder",
+  report: null,
+  evidence: null,
+  createdAt: "2026-12-16T16:50:20.617Z",
+  updatedAt: "2026-12-16T16:50:20.617Z",
+};
 
 function cardCreatedEvent(event: CardCreatedEvent): ViewEvent {
   return { eventType: "card_created", event };
@@ -841,5 +888,135 @@ describe("viewStore mappers and selectors", () => {
     expect(renderToStaticMarkup(createElement(Probe))).toBe(
       `<div>${snapshotFixture.hubName}:1</div>`,
     );
+  });
+
+  test("mappers parse raw lookup records and skip invalid entries", () => {
+    expect(
+      mapProjectSnapshotsToOptions([projectRecordFixture, {}]),
+    ).toEqual([
+      { id: projectRecordFixture.id, name: projectRecordFixture.name },
+    ]);
+    expect(
+      mapTaskSnapshotsToShellItems([taskRecordFixture, {}]),
+    ).toEqual([
+      {
+        id: taskRecordFixture.id,
+        title: taskRecordFixture.title,
+        projectId: taskRecordFixture.projectId,
+      },
+    ]);
+    expect(
+      mapTaskSnapshotsToTaskRecords([taskRecordFixture, {}]),
+    ).toEqual([taskRecordFixture]);
+    expect(
+      mapDroneSnapshotsToDroneRecords([droneRecordFixture, {}]),
+    ).toEqual([droneRecordFixture]);
+  });
+});
+
+describe("viewStore task and drone records", () => {
+  test("applySnapshot uses supplied raw entity arrays instead of placeholders and copies them", () => {
+    const store = createViewStore();
+    const snapshot: Snapshot = {
+      ...snapshotFixture,
+      projects: [{}],
+      tasks: [{}],
+      drones: [{}],
+    };
+    const entities = {
+      projects: [projectRecordFixture],
+      tasks: [taskRecordFixture],
+      drones: [droneRecordFixture],
+    };
+
+    store.getState().applySnapshot(snapshot, entities);
+    const state = store.getState();
+
+    expect(state.snapshot).toBe(snapshot);
+    expect(state.projects).toEqual(entities.projects);
+    expect(state.projects).not.toBe(entities.projects);
+    expect(state.tasks).toEqual(entities.tasks);
+    expect(state.tasks).not.toBe(entities.tasks);
+    expect(state.drones).toEqual(entities.drones);
+    expect(state.drones).not.toBe(entities.drones);
+
+    expect(selectShellProjects(state)).toEqual([
+      { id: projectRecordFixture.id, name: projectRecordFixture.name },
+    ]);
+    expect(selectShellTasks(state)).toEqual([
+      {
+        id: taskRecordFixture.id,
+        title: taskRecordFixture.title,
+        projectId: taskRecordFixture.projectId,
+      },
+    ]);
+    expect(selectTaskRecords(state)).toEqual([taskRecordFixture]);
+    expect(selectDroneRecords(state)).toEqual([droneRecordFixture]);
+  });
+
+  test("upsertTaskRecord replaces an existing task and appends new tasks without touching snapshot", () => {
+    const store = createViewStore();
+    store.getState().applySnapshot(snapshotFixture, {
+      tasks: [taskRecordFixture],
+    });
+    const before = store.getState();
+    const updated: TaskRecord = {
+      ...taskRecordFixture,
+      title: "Updated task",
+      status: "active",
+    };
+
+    store.getState().upsertTaskRecord(updated);
+    const afterUpdate = store.getState();
+
+    expect(afterUpdate.tasks).not.toBe(before.tasks);
+    expect(afterUpdate.tasks).toHaveLength(1);
+    expect(afterUpdate.snapshot).toBe(before.snapshot);
+    expect(selectTaskRecords(afterUpdate)).toEqual([updated]);
+
+    const appended: TaskRecord = {
+      ...taskRecordFixture,
+      id: "0190d8f0-0000-7000-8000-000000000061",
+      key: "CORE-2",
+      title: "Second task",
+    };
+    store.getState().upsertTaskRecord(appended);
+
+    expect(store.getState().tasks).toHaveLength(2);
+    expect(selectTaskRecords(store.getState())).toEqual([updated, appended]);
+    expect(store.getState().snapshot).toBe(before.snapshot);
+  });
+
+  test("upsertDroneRecord replaces an existing drone and appends new drones without touching snapshot", () => {
+    const store = createViewStore();
+    store.getState().applySnapshot(snapshotFixture, {
+      drones: [droneRecordFixture],
+    });
+    const before = store.getState();
+    const updated: DroneRecord = {
+      ...droneRecordFixture,
+      status: "done",
+      report: "Finished",
+    };
+
+    store.getState().upsertDroneRecord(updated);
+    const afterUpdate = store.getState();
+
+    expect(afterUpdate.drones).not.toBe(before.drones);
+    expect(afterUpdate.drones).toHaveLength(1);
+    expect(afterUpdate.snapshot).toBe(before.snapshot);
+    expect(selectDroneRecords(afterUpdate)).toEqual([updated]);
+
+    const appended: DroneRecord = {
+      ...droneRecordFixture,
+      id: "0190d8f0-0000-7000-8000-000000000071",
+      status: "pending",
+      modelRole: "reviewer",
+    };
+    store.getState().upsertDroneRecord(appended);
+
+    expect(store.getState().drones).toHaveLength(2);
+    expect(selectDroneRecords(store.getState())).toEqual([updated, appended]);
+    expect(store.getState().snapshot).toBe(before.snapshot);
   });
 });

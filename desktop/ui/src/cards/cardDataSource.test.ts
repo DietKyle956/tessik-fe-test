@@ -21,6 +21,16 @@ import type {
   CardDetail,
   CardMessage,
 } from "./cardWire";
+import type {
+  CancelDroneCommand,
+  CancelDroneResult,
+  DroneTranscriptEntry,
+  SettleTaskCommand,
+  SettleTaskResult,
+  SteerDroneCommand,
+  SteerDroneResult,
+  TaskTimelineEntry,
+} from "../tasks/taskWire";
 import { createTransportCardDataSource } from "./cardDataSource";
 
 async function readFixture(name: string): Promise<unknown> {
@@ -173,6 +183,36 @@ class FakeTransport implements HubTransport {
   ): Promise<CardReadOutcome<{ messageId: string }>> {
     this.replyCalls.push({ cardId, body });
     return this.replyOutcome;
+  }
+
+  async fetchTaskTimeline(
+    _taskId: string,
+  ): Promise<CardReadOutcome<readonly TaskTimelineEntry[]>> {
+    return { kind: "error", error: TRANSPORT_ERROR };
+  }
+
+  async fetchDroneTranscript(
+    _droneId: string,
+  ): Promise<CardReadOutcome<readonly DroneTranscriptEntry[]>> {
+    return { kind: "error", error: TRANSPORT_ERROR };
+  }
+
+  async settleTask(
+    _command: SettleTaskCommand,
+  ): Promise<CardReadOutcome<SettleTaskResult>> {
+    return { kind: "error", error: TRANSPORT_ERROR };
+  }
+
+  async steerDrone(
+    _command: SteerDroneCommand,
+  ): Promise<CardReadOutcome<SteerDroneResult>> {
+    return { kind: "error", error: TRANSPORT_ERROR };
+  }
+
+  async cancelDrone(
+    _command: CancelDroneCommand,
+  ): Promise<CardReadOutcome<CancelDroneResult>> {
+    return { kind: "error", error: TRANSPORT_ERROR };
   }
 }
 

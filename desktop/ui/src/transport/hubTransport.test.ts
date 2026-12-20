@@ -10,7 +10,22 @@ import {
   type Snapshot,
 } from "../contract/generated";
 import type { CardMessage } from "../cards/cardWire";
-import { createViewStore } from "../view/viewStore";
+import type {
+  CancelDroneCommand,
+  DroneRecord,
+  DroneTranscriptEntry,
+  ProjectRecord,
+  SettleTaskCommand,
+  SteerDroneCommand,
+  TaskRecord,
+  TaskTimelineEntry,
+} from "../tasks/taskWire";
+import {
+  createViewStore,
+  selectDroneRecords,
+  selectShellProjects,
+  selectTaskRecords,
+} from "../view/viewStore";
 import type { ViewErrorInfo, ViewStore } from "../view/viewStore";
 import type {
   HubHost,
@@ -1421,6 +1436,566 @@ describe("hub transport card reads", () => {
         expect(conflict.error.message).toBe("token [redacted] conflict");
         expect(JSON.stringify(conflict.error)).not.toContain(SECRET);
       }
+    } finally {
+      await transport.stop();
+    }
+  });
+});
+
+const TASK_ID = "0190d8f0-0000-7000-8000-000000000161";
+const DRONE_ID = "0190d8f0-0000-7000-8000-000000000171";
+const PROJECT_ID = "0190d8f0-0000-7000-8000-000000000151";
+
+const rawProject: ProjectRecord = {
+  id: PROJECT_ID,
+  key: "CORE",
+  name: "Core",
+};
+
+const rawTask: TaskRecord = {
+  id: TASK_ID,
+  projectId: PROJECT_ID,
+  key: "CORE-1",
+  title: "Task title",
+  description: "Task description",
+  status: "active",
+  outcome: null,
+  summary: null,
+  parentId: null,
+  repoId: null,
+  repoName: null,
+  links: [],
+  held: false,
+  curvedLinked: false,
+  curvedStatus: null,
+  createdAt: TIMESTAMP,
+  updatedAt: TIMESTAMP,
+  settledAt: null,
+};
+
+const rawDrone: DroneRecord = {
+  id: DRONE_ID,
+  taskId: TASK_ID,
+  status: "running",
+  modelRole: "builder",
+  report: null,
+  evidence: null,
+  createdAt: TIMESTAMP,
+  updatedAt: TIMESTAMP,
+};
+
+const timelineEntryA: TaskTimelineEntry = {
+  id: "event-1",
+  seq: 1,
+  taskId: TASK_ID,
+  type: "task_created",
+  actorKind: "host",
+  createdAt: TIMESTAMP,
+  summary: "Created",
+  droneId: null,
+  outcome: null,
+  fromStatus: null,
+  toStatus: "open",
+};
+
+const timelineEntryB: TaskTimelineEntry = {
+  id: "event-2",
+  seq: 2,
+  taskId: TASK_ID,
+  type: "task_activated",
+  actorKind: "host",
+  createdAt: TIMESTAMP,
+  summary: "Activated",
+  droneId: null,
+  outcome: null,
+  fromStatus: "open",
+  toStatus: "active",
+};
+
+const transcriptEntry: DroneTranscriptEntry = {
+  id: "line-1",
+  role: "builder",
+  text: "Started work",
+  createdAt: TIMESTAMP,
+};
+
+describe("hub transport snapshot raw entities", () => {
+  test("passes raw project, task, and drone arrays from snapshot JSON into the view store", async () => {
+    const host = new FakeHost();
+    host.snapshotHandler = () => ({
+      status: 200,
+      bodyText: JSON.stringify({
+        ...makeSnapshot(),
+        projects: [rawProject],
+        tasks: [rawTask],
+        drones: [rawDrone],
+      }),
+    });
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      transport.start();
+      await waitFor(
+        () =>
+          selectTaskRecords(store.getState()).length === 1 &&
+          selectDroneRecords(store.getState()).length === 1,
+      );
+
+      const state = store.getState();
+      expect(state.snapshot?.projects).toHaveLength(1);
+      expect(selectShellProjects(state)).toEqual([
+        { id: PROJECT_ID, name: "Core" },
+      ]);
+      expect(selectTaskRecords(state)).toEqual([rawTask]);
+      expect(selectDroneRecords(state)).toEqual([rawDrone]);
+    } finally {
+      await transport.stop();
+    }
+  });
+});
+
+describe("hub transport task reads", () => {
+  test("fetchTaskTimeline GETs with auth and returns sorted parsed entries", async () => {
+    const host = new FakeHost();
+    host.cardHandler = (request) => {
+      if (request.url === `${BASE_URL}/api/tasks/${TASK_ID}/timeline`) {
+        return {
+          status: 200,
+          bodyText: JSON.stringify({
+            events: [
+              {
+                id: timelineEntryB.id,
+                seq: timelineEntryB.seq,
+                task_id: timelineEntryB.taskId,
+                type: timelineEntryB.type,
+                actor_kind: timelineEntryB.actorKind,
+                created_at: timelineEntryB.createdAt,
+                summary: timelineEntryB.summary,
+                drone_id: timelineEntryB.droneId,
+                outcome: timelineEntryB.outcome,
+                from_status: timelineEntryB.fromStatus,
+                to_status: timelineEntryB.toStatus,
+              },
+              {
+                id: timelineEntryA.id,
+                seq: timelineEntryA.seq,
+                task_id: timelineEntryA.taskId,
+                type: timelineEntryA.type,
+                actor_kind: timelineEntryA.actorKind,
+                created_at: timelineEntryA.createdAt,
+                summary: timelineEntryA.summary,
+                drone_id: timelineEntryA.droneId,
+                outcome: timelineEntryA.outcome,
+                from_status: timelineEntryA.fromStatus,
+                to_status: timelineEntryA.toStatus,
+              },
+            ],
+          }),
+        };
+      }
+      return { status: 404, bodyText: "{}" };
+    };
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      const outcome = await transport.fetchTaskTimeline(TASK_ID);
+      expect(outcome).toEqual({
+        kind: "ok",
+        value: [timelineEntryA, timelineEntryB],
+      });
+
+      const request = host.requests[0];
+      expect(request?.method).toBe("GET");
+      expect(request?.url).toBe(`${BASE_URL}/api/tasks/${TASK_ID}/timeline`);
+      expect(request?.headers).toEqual({
+        Authorization: `Bearer ${SECRET}`,
+        Accept: "application/json",
+      });
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("fetchTaskTimeline encodes the task id and maps HTTP, JSON, and payload errors", async () => {
+    const host = new FakeHost();
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      host.cardHandler = () => ({
+        status: 403,
+        bodyText: JSON.stringify({
+          error: {
+            code: "forbidden",
+            message: `denied ${SECRET}`,
+            retryable: false,
+          },
+        }),
+      });
+      const denied = await transport.fetchTaskTimeline("task/one");
+      expect(denied.kind).toBe("error");
+      if (denied.kind === "error") {
+        expect(denied.error).toEqual({
+          code: "forbidden",
+          message: "denied [redacted]",
+          retryable: false,
+          generic: false,
+        });
+      }
+      expect(host.requests[0]?.url).toBe(
+        `${BASE_URL}/api/tasks/task%2Fone/timeline`,
+      );
+
+      host.cardHandler = () => ({
+        status: 200,
+        bodyText: `not-json ${SECRET}`,
+      });
+      const malformed = await transport.fetchTaskTimeline(TASK_ID);
+      expect(malformed.kind).toBe("error");
+      if (malformed.kind === "error") {
+        expect(malformed.error.code).toBe("invalid_response");
+        expect(malformed.error.retryable).toBe(true);
+        expect(malformed.error.generic).toBe(true);
+        expect(malformed.error.message).not.toContain(SECRET);
+      }
+
+      host.cardHandler = () => ({
+        status: 200,
+        bodyText: JSON.stringify({ unexpected: true }),
+      });
+      const invalid = await transport.fetchTaskTimeline(TASK_ID);
+      expect(invalid.kind).toBe("error");
+      if (invalid.kind === "error") {
+        expect(invalid.error.code).toBe("invalid_response");
+        expect(invalid.error.message).not.toContain(SECRET);
+      }
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("fetchDroneTranscript GETs with auth and parses entries", async () => {
+    const host = new FakeHost();
+    host.cardHandler = (request) => {
+      if (request.url === `${BASE_URL}/api/drones/${DRONE_ID}/transcript`) {
+        return {
+          status: 200,
+          bodyText: JSON.stringify({ entries: [transcriptEntry] }),
+        };
+      }
+      return { status: 404, bodyText: "{}" };
+    };
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      const outcome = await transport.fetchDroneTranscript(DRONE_ID);
+      expect(outcome).toEqual({
+        kind: "ok",
+        value: [transcriptEntry],
+      });
+
+      const request = host.requests[0];
+      expect(request?.method).toBe("GET");
+      expect(request?.url).toBe(
+        `${BASE_URL}/api/drones/${DRONE_ID}/transcript`,
+      );
+      expect(request?.headers).toEqual({
+        Authorization: `Bearer ${SECRET}`,
+        Accept: "application/json",
+      });
+
+      host.cardHandler = () => ({
+        status: 200,
+        bodyText: JSON.stringify({ entries: [{ role: "builder" }] }),
+      });
+      const invalid = await transport.fetchDroneTranscript(DRONE_ID);
+      expect(invalid.kind).toBe("error");
+      if (invalid.kind === "error") {
+        expect(invalid.error.code).toBe("invalid_response");
+      }
+    } finally {
+      await transport.stop();
+    }
+  });
+});
+
+describe("hub transport task commands", () => {
+  test("settleTask posts the settle_task command and parses task_settled", async () => {
+    const host = new FakeHost();
+    const captured: string[] = [];
+    const settledTask: TaskRecord = {
+      ...rawTask,
+      status: "done",
+      outcome: "done",
+      summary: "Finished",
+      settledAt: TIMESTAMP,
+    };
+    host.commandHandler = (request) => {
+      const raw = request.body ?? "";
+      captured.push(raw);
+      const parsed = JSON.parse(raw) as { commandId: string };
+      return {
+        status: 200,
+        bodyText: JSON.stringify({
+          commandId: parsed.commandId,
+          result: {
+            type: "task_settled",
+            content: { task: settledTask },
+          },
+        }),
+      };
+    };
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+    const command: SettleTaskCommand = {
+      type: "settle_task",
+      content: { taskId: TASK_ID, outcome: "done", summary: "Finished" },
+    };
+
+    try {
+      const outcome = await transport.settleTask(command);
+      expect(outcome).toEqual({ kind: "ok", value: { task: settledTask } });
+
+      expect(captured).toHaveLength(1);
+      expect(captured[0]?.endsWith("\n")).toBe(true);
+      const parsedBody = JSON.parse(captured[0] ?? "") as {
+        commandId: string;
+        command: unknown;
+      };
+      expect(parsedBody.command).toEqual(command);
+      expect(parsedBody.commandId).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      );
+      const request = host.requests[0];
+      expect(request?.method).toBe("POST");
+      expect(request?.url).toBe(`${BASE_URL}/api/commands`);
+      expect(request?.headers).toEqual({
+        Authorization: `Bearer ${SECRET}`,
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      });
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("steerDrone and cancelDrone post their commands and parse drone results", async () => {
+    const host = new FakeHost();
+    const captured: string[] = [];
+    const steeredDrone: DroneRecord = {
+      ...rawDrone,
+      status: "running",
+    };
+    const cancelledDrone: DroneRecord = {
+      ...rawDrone,
+      status: "cancelled",
+      updatedAt: TIMESTAMP,
+    };
+    host.commandHandler = (request) => {
+      const raw = request.body ?? "";
+      captured.push(raw);
+      const parsed = JSON.parse(raw) as {
+        commandId: string;
+        command: { type: string };
+      };
+      if (parsed.command.type === "steer_drone") {
+        return {
+          status: 200,
+          bodyText: JSON.stringify({
+            commandId: parsed.commandId,
+            result: {
+              type: "drone_steered",
+              content: { drone: steeredDrone },
+            },
+          }),
+        };
+      }
+      return {
+        status: 200,
+        bodyText: JSON.stringify({
+          commandId: parsed.commandId,
+          result: {
+            type: "drone_cancelled",
+            content: { drone: cancelledDrone },
+          },
+        }),
+      };
+    };
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+    const steerCommand: SteerDroneCommand = {
+      type: "steer_drone",
+      content: { droneId: DRONE_ID, message: "Continue with tests" },
+    };
+    const cancelCommand: CancelDroneCommand = {
+      type: "cancel_drone",
+      content: { droneId: DRONE_ID },
+    };
+
+    try {
+      const steered = await transport.steerDrone(steerCommand);
+      expect(steered).toEqual({
+        kind: "ok",
+        value: { drone: steeredDrone },
+      });
+
+      const cancelled = await transport.cancelDrone(cancelCommand);
+      expect(cancelled).toEqual({
+        kind: "ok",
+        value: { drone: cancelledDrone },
+      });
+
+      expect(captured).toHaveLength(2);
+      const steerBody = JSON.parse(captured[0] ?? "") as {
+        command: unknown;
+      };
+      const cancelBody = JSON.parse(captured[1] ?? "") as {
+        command: unknown;
+      };
+      expect(steerBody.command).toEqual(steerCommand);
+      expect(cancelBody.command).toEqual(cancelCommand);
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("task commands reject malformed, wrong-id, mismatched, and error responses with redaction", async () => {
+    const host = new FakeHost();
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+    const settleCommand: SettleTaskCommand = {
+      type: "settle_task",
+      content: { taskId: TASK_ID, outcome: "done" },
+    };
+
+    try {
+      host.commandHandler = () => ({
+        status: 200,
+        bodyText: `not-json ${SECRET}`,
+      });
+      const malformed = await transport.settleTask(settleCommand);
+      expect(malformed.kind).toBe("error");
+      if (malformed.kind === "error") {
+        expect(malformed.error.code).toBe("invalid_response");
+        expect(malformed.error.message).not.toContain(SECRET);
+      }
+
+      host.commandHandler = () => ({
+        status: 200,
+        bodyText: JSON.stringify({
+          commandId: "00000000-0000-7000-8000-000000000000",
+          result: {
+            type: "task_settled",
+            content: { task: rawTask },
+          },
+        }),
+      });
+      const wrongCommandId = await transport.settleTask(settleCommand);
+      expect(wrongCommandId.kind).toBe("error");
+      if (wrongCommandId.kind === "error") {
+        expect(wrongCommandId.error.code).toBe("invalid_response");
+      }
+
+      host.commandHandler = (request) => {
+        const parsed = JSON.parse(request.body ?? "") as {
+          commandId: string;
+        };
+        return {
+          status: 200,
+          bodyText: JSON.stringify({
+            commandId: parsed.commandId,
+            result: {
+              type: "drone_steered",
+              content: { task: rawTask },
+            },
+          }),
+        };
+      };
+      const wrongType = await transport.settleTask(settleCommand);
+      expect(wrongType.kind).toBe("error");
+      if (wrongType.kind === "error") {
+        expect(wrongType.error.code).toBe("invalid_response");
+      }
+
+      host.commandHandler = (request) => {
+        const parsed = JSON.parse(request.body ?? "") as {
+          commandId: string;
+        };
+        return {
+          status: 200,
+          bodyText: JSON.stringify({
+            commandId: parsed.commandId,
+            result: {
+              type: "task_settled",
+              content: {
+                task: {
+                  ...rawTask,
+                  id: "0190d8f0-0000-7000-8000-000000000999",
+                },
+              },
+            },
+          }),
+        };
+      };
+      const wrongId = await transport.settleTask(settleCommand);
+      expect(wrongId.kind).toBe("error");
+      if (wrongId.kind === "error") {
+        expect(wrongId.error.code).toBe("invalid_response");
+      }
+
+      host.commandHandler = (request) => {
+        const parsed = JSON.parse(request.body ?? "") as {
+          commandId: string;
+        };
+        return {
+          status: 200,
+          bodyText: JSON.stringify({
+            commandId: parsed.commandId,
+            result: {
+              type: "task_settled",
+              content: { task: { id: TASK_ID } },
+            },
+          }),
+        };
+      };
+      const invalidPayload = await transport.settleTask(settleCommand);
+      expect(invalidPayload.kind).toBe("error");
+      if (invalidPayload.kind === "error") {
+        expect(invalidPayload.error.code).toBe("invalid_response");
+      }
+
+      host.commandHandler = () => ({
+        status: 409,
+        bodyText: JSON.stringify({
+          error: {
+            code: "refused",
+            message: `open_children: ${SECRET}`,
+            retryable: false,
+          },
+        }),
+      });
+      const refused = await transport.settleTask(settleCommand);
+      expect(refused.kind).toBe("error");
+      if (refused.kind === "error") {
+        expect(refused.error.code).toBe("refused");
+        expect(refused.error.message).toBe("open_children: [redacted]");
+        expect(refused.error.retryable).toBe(false);
+        expect(JSON.stringify(refused.error)).not.toContain(SECRET);
+      }
+
+      const steerCommand: SteerDroneCommand = {
+        type: "steer_drone",
+        content: { droneId: DRONE_ID, message: "Go" },
+      };
+      const cancelCommand: CancelDroneCommand = {
+        type: "cancel_drone",
+        content: { droneId: DRONE_ID },
+      };
+      expect((await transport.steerDrone(steerCommand)).kind).toBe("error");
+      expect((await transport.cancelDrone(cancelCommand)).kind).toBe("error");
     } finally {
       await transport.stop();
     }

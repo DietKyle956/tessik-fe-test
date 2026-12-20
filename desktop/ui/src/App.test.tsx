@@ -5,7 +5,9 @@ import App, { wireShellMenu } from "./App";
 import {
   decodeCardSnapshot,
   decodeSnapshot,
+  type ProjectSnapshot,
   type Snapshot,
+  type TaskSnapshot,
 } from "./contract/generated";
 import { getMessage } from "./generated/messages";
 import type { ShellMenuAction } from "./shell/menuBridge";
@@ -166,6 +168,48 @@ describe("App shell", () => {
     expect(html).toContain(action.label);
     expect(html).not.toContain("data-cards-list");
     expect(html).toContain(`data-shell-view="cards"`);
+  });
+
+  test("maps raw snapshot projects and tasks into the shell project focus options", () => {
+    const rawProject = {
+      id: "0190d8f0-0000-7000-8000-000000000003",
+      key: "CORE",
+      name: "Core",
+    };
+    const rawTask = {
+      id: "0190d8f0-0000-7000-8000-000000000010",
+      projectId: rawProject.id,
+      key: "CORE-1",
+      title: "Task title",
+      description: "",
+      status: "open",
+      outcome: null,
+      summary: null,
+      parentId: null,
+      repoId: null,
+      repoName: null,
+      links: [],
+      held: false,
+      curvedLinked: false,
+      curvedStatus: null,
+      createdAt: "2026-12-16T16:50:20.617Z",
+      updatedAt: "2026-12-16T16:50:20.617Z",
+      settledAt: null,
+    };
+    const store = createViewStore();
+    store.getState().applySnapshot({
+      ...seededSnapshot(),
+      projects: [rawProject] as unknown as ProjectSnapshot[],
+      tasks: [rawTask] as unknown as TaskSnapshot[],
+    });
+
+    const html = renderApp(store);
+
+    expect(html).toContain(
+      `<option value="${rawProject.id}">${rawProject.name}</option>`,
+    );
+    expect(html).toContain("data-cards-stage");
+    expect(html).toContain(decisionCardFixture.title);
   });
 });
 

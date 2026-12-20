@@ -404,7 +404,7 @@
       "area": "tasks",
       "title": "Build the Tasks list and Task detail view",
       "user_visible_behavior": "Tasks is a calm list filtered by Ready, Active, Blocked, and Closed within the active Project focus. Selecting a Task opens a master-detail view with tabs Overview, Timeline, Cards, and Drones. Overview shows key, title, status, outcome, description, readiness or blocked reasons, parent and children, links, and repo. Timeline shows that Task's events. Cards shows Task-scoped Cards with open first and History. Drones shows each attempt's status, role, report, and evidence with the read-only transcript on demand. There is no Files tab. Task detail exposes only contract-backed Settle Task (done or dropped with optional summary or reason), Steer Drone, and Cancel Drone when a Drone is active; there is no drag-to-change-status and no arbitrary edit of Curved-owned fields.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Seed Tasks in Ready, Active, Blocked, and Closed states and verify the filters and Project-focus ordering.",
         "Select a Task and verify Overview, Timeline, Cards, and Drones tabs render their specified data including parent/children, links, repo, readiness or blocked reasons, and Task events.",
@@ -412,8 +412,12 @@
         "Trigger Settle Task done and dropped, Steer Drone, and Cancel Drone and confirm each calls the contract-backed command; confirm Settle dropped requires a confirmation dialog with consequences and gated refusals surface as typed errors.",
         "Verify no Files tab, no drag-to-change-status, and no editable Curved-owned fields appear."
       ],
-      "evidence": [],
-      "notes": "ADR 0009 Tasks, Activity, and Conversation; ADR 0008 Task lifecycle and actions; ADR 0012 Projects and Curved-owned fields. Dispatch stays a Mind tool; no surface-only transitions."
+      "evidence": [
+        "[2026-12-20T16:45:06Z] Gates: bridge:check ok (6222f506...); tokens:check/messages:check up to date; strict tsc --noEmit exit 0; 963 Bun tests pass / 0 fail across 45 files (275,579 expect calls; +74 task model/data source/SSR/App/view/transport tests); Vite build 78 modules (45.95 kB CSS, 962.71 kB main); ./init.sh verify-state passes.",
+        "[2026-12-20T16:45:06Z] Seeded mock-Hub Vite dev browser smoke ok true 37/37 checks: Ready/Active/Blocked/Closed filters with Project focus natural-key ordering; Overview key/title/status/description/readiness+blocked reasons/parent/children/links/repo/Curved read-only; exactly four tabs no Files/draggable; Timeline fetch; Task-scoped Cards open-first + History; Drones status/role/report/evidence; transcript fetched on demand read-only; Settle done/dropped confirmation with consequences; active_drone + open_children typed refusal alerts; Steer Drone and Cancel Drone command bodies; authenticated requests; zero page/console errors.",
+        "[2026-12-20T16:45:06Z] TasksStage/TaskDetailChrome SSR and taskModel/taskDataSource/hubTransport/viewStore/App tests cover filters, project-focus ordering, readiness derivation, parent/children/link views, scoped Cards, drone ordering, action plans/refusal mapping, snapshot entity override/upserts, timeline/transcript/command transport, and no editable Curved-owned fields."
+      ],
+      "notes": "ADR 0009 Tasks, Activity, and Conversation; ADR 0008 Task lifecycle and actions; ADR 0012 Projects and Curved-owned fields. Dispatch stays a Mind tool; no surface-only transitions.\n[2026-12-20T16:34:58Z] Starting fe-017: Tasks list, master-detail view, and contract-backed Task/Drone actions.\n[2026-12-20T16:45:06Z] Tasks list and master-detail view, Task-scoped Cards, Drone evidence/transcripts, and Settle/Steer/Cancel actions implemented and verified."
     },
     {
       "id": "fe-018",

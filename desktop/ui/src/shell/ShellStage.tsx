@@ -20,6 +20,7 @@ export interface ShellStageProps {
   particleState: ParticleState;
   composer?: ReactNode;
   cardsContent?: ReactNode;
+  tasksContent?: ReactNode;
   settingsSection?: SettingsSection;
 }
 
@@ -39,6 +40,7 @@ export default function ShellStage({
   particleState,
   composer,
   cardsContent,
+  tasksContent,
   settingsSection,
 }: ShellStageProps) {
   const headingLabel = getMessage(VIEW_HEADINGS[view]);
@@ -54,6 +56,10 @@ export default function ShellStage({
       break;
     }
     case "tasks": {
+      if (tasksContent !== undefined) {
+        body = tasksContent;
+        break;
+      }
       const visibleTasks = filterTasksByProject(tasks, projectFocus);
       body =
         visibleTasks.length === 0 ? (

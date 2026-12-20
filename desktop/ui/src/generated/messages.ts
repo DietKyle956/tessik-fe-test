@@ -147,6 +147,130 @@ export const MESSAGE_IDS = [
   "shell.stage.cards.empty",
   "shell.stage.conversation.empty",
   "shell.stage.tasks.empty",
+  "tasks.actions.cancelDrone",
+  "tasks.actions.doneSummary",
+  "tasks.actions.droneHeading",
+  "tasks.actions.dropCancel",
+  "tasks.actions.dropConfirm",
+  "tasks.actions.dropConfirmConsequences",
+  "tasks.actions.dropConfirmTitle",
+  "tasks.actions.dropReason",
+  "tasks.actions.region",
+  "tasks.actions.settleDone",
+  "tasks.actions.settleDropped",
+  "tasks.actions.settleHeading",
+  "tasks.actions.steerHeading",
+  "tasks.actions.steerLabel",
+  "tasks.actions.steerPlaceholder",
+  "tasks.actions.steerSubmit",
+  "tasks.blocked",
+  "tasks.cards.empty",
+  "tasks.cards.region",
+  "tasks.detail.back",
+  "tasks.detail.region",
+  "tasks.drones.attempt",
+  "tasks.drones.empty",
+  "tasks.drones.region",
+  "tasks.drones.report",
+  "tasks.drones.reportEmpty",
+  "tasks.drones.role",
+  "tasks.drones.status.cancelled",
+  "tasks.drones.status.done",
+  "tasks.drones.status.failed",
+  "tasks.drones.status.idle",
+  "tasks.drones.status.interrupted",
+  "tasks.drones.status.pending",
+  "tasks.drones.status.running",
+  "tasks.drones.transcript.empty",
+  "tasks.drones.transcript.error",
+  "tasks.drones.transcript.hide",
+  "tasks.drones.transcript.loading",
+  "tasks.drones.transcript.region",
+  "tasks.drones.transcript.retry",
+  "tasks.drones.transcript.show",
+  "tasks.error.activeDrone",
+  "tasks.error.curvedOwned",
+  "tasks.error.droneNotActive",
+  "tasks.error.droneTerminal",
+  "tasks.error.emptyMessage",
+  "tasks.error.generic",
+  "tasks.error.invalidInput",
+  "tasks.error.openChildren",
+  "tasks.error.refused",
+  "tasks.error.taskNotOpen",
+  "tasks.filter.active",
+  "tasks.filter.blocked",
+  "tasks.filter.closed",
+  "tasks.filter.label",
+  "tasks.filter.ready",
+  "tasks.link.blockedBy",
+  "tasks.link.blocks",
+  "tasks.link.discovered",
+  "tasks.link.discoveredFrom",
+  "tasks.link.related",
+  "tasks.link.replacedBy",
+  "tasks.link.replaces",
+  "tasks.link.unknown",
+  "tasks.list.empty",
+  "tasks.list.region",
+  "tasks.list.selectHint",
+  "tasks.overview.activeDrone",
+  "tasks.overview.children",
+  "tasks.overview.curvedReadOnly",
+  "tasks.overview.curvedRefusing",
+  "tasks.overview.curvedStatus",
+  "tasks.overview.description",
+  "tasks.overview.descriptionEmpty",
+  "tasks.overview.hold",
+  "tasks.overview.key",
+  "tasks.overview.links",
+  "tasks.overview.noRepo",
+  "tasks.overview.none",
+  "tasks.overview.outcome",
+  "tasks.overview.parent",
+  "tasks.overview.readiness",
+  "tasks.overview.reason",
+  "tasks.overview.region",
+  "tasks.overview.repo",
+  "tasks.overview.settled",
+  "tasks.overview.status",
+  "tasks.overview.summary",
+  "tasks.overview.waitingOn",
+  "tasks.ready",
+  "tasks.status.active",
+  "tasks.status.done",
+  "tasks.status.dropped",
+  "tasks.status.open",
+  "tasks.tab.cards",
+  "tasks.tab.drones",
+  "tasks.tab.overview",
+  "tasks.tab.timeline",
+  "tasks.tabs.label",
+  "tasks.timeline.empty",
+  "tasks.timeline.error",
+  "tasks.timeline.kind.drone_cancelled",
+  "tasks.timeline.kind.drone_dispatched",
+  "tasks.timeline.kind.drone_failed",
+  "tasks.timeline.kind.drone_finished",
+  "tasks.timeline.kind.drone_interrupted",
+  "tasks.timeline.kind.drone_reported",
+  "tasks.timeline.kind.drone_steered",
+  "tasks.timeline.kind.other",
+  "tasks.timeline.kind.task_created",
+  "tasks.timeline.kind.task_linked",
+  "tasks.timeline.kind.task_settled",
+  "tasks.timeline.kind.task_status_changed",
+  "tasks.timeline.kind.task_unlinked",
+  "tasks.timeline.kind.task_updated",
+  "tasks.timeline.loading",
+  "tasks.timeline.region",
+  "tasks.timeline.retry",
+  "tasks.timeline.statusChange",
+  "tasks.transcript.role.assistant",
+  "tasks.transcript.role.other",
+  "tasks.transcript.role.system",
+  "tasks.transcript.role.tool",
+  "tasks.transcript.role.user",
   "view.error.generic",
 ] as const;
 export type MessageId = (typeof MESSAGE_IDS)[number];
@@ -293,6 +417,130 @@ export type MessageParams = {
   "shell.stage.cards.empty": Record<never, never>;
   "shell.stage.conversation.empty": Record<never, never>;
   "shell.stage.tasks.empty": Record<never, never>;
+  "tasks.actions.cancelDrone": Record<never, never>;
+  "tasks.actions.doneSummary": Record<never, never>;
+  "tasks.actions.droneHeading": Record<never, never>;
+  "tasks.actions.dropCancel": Record<never, never>;
+  "tasks.actions.dropConfirm": Record<never, never>;
+  "tasks.actions.dropConfirmConsequences": Record<never, never>;
+  "tasks.actions.dropConfirmTitle": Record<never, never>;
+  "tasks.actions.dropReason": Record<never, never>;
+  "tasks.actions.region": Record<never, never>;
+  "tasks.actions.settleDone": Record<never, never>;
+  "tasks.actions.settleDropped": Record<never, never>;
+  "tasks.actions.settleHeading": Record<never, never>;
+  "tasks.actions.steerHeading": Record<never, never>;
+  "tasks.actions.steerLabel": Record<never, never>;
+  "tasks.actions.steerPlaceholder": Record<never, never>;
+  "tasks.actions.steerSubmit": Record<never, never>;
+  "tasks.blocked": Record<never, never>;
+  "tasks.cards.empty": Record<never, never>;
+  "tasks.cards.region": Record<never, never>;
+  "tasks.detail.back": Record<never, never>;
+  "tasks.detail.region": Record<never, never>;
+  "tasks.drones.attempt": { "number": string | number };
+  "tasks.drones.empty": Record<never, never>;
+  "tasks.drones.region": Record<never, never>;
+  "tasks.drones.report": Record<never, never>;
+  "tasks.drones.reportEmpty": Record<never, never>;
+  "tasks.drones.role": Record<never, never>;
+  "tasks.drones.status.cancelled": Record<never, never>;
+  "tasks.drones.status.done": Record<never, never>;
+  "tasks.drones.status.failed": Record<never, never>;
+  "tasks.drones.status.idle": Record<never, never>;
+  "tasks.drones.status.interrupted": Record<never, never>;
+  "tasks.drones.status.pending": Record<never, never>;
+  "tasks.drones.status.running": Record<never, never>;
+  "tasks.drones.transcript.empty": Record<never, never>;
+  "tasks.drones.transcript.error": Record<never, never>;
+  "tasks.drones.transcript.hide": Record<never, never>;
+  "tasks.drones.transcript.loading": Record<never, never>;
+  "tasks.drones.transcript.region": Record<never, never>;
+  "tasks.drones.transcript.retry": Record<never, never>;
+  "tasks.drones.transcript.show": Record<never, never>;
+  "tasks.error.activeDrone": Record<never, never>;
+  "tasks.error.curvedOwned": Record<never, never>;
+  "tasks.error.droneNotActive": Record<never, never>;
+  "tasks.error.droneTerminal": Record<never, never>;
+  "tasks.error.emptyMessage": Record<never, never>;
+  "tasks.error.generic": Record<never, never>;
+  "tasks.error.invalidInput": Record<never, never>;
+  "tasks.error.openChildren": Record<never, never>;
+  "tasks.error.refused": Record<never, never>;
+  "tasks.error.taskNotOpen": Record<never, never>;
+  "tasks.filter.active": Record<never, never>;
+  "tasks.filter.blocked": Record<never, never>;
+  "tasks.filter.closed": Record<never, never>;
+  "tasks.filter.label": Record<never, never>;
+  "tasks.filter.ready": Record<never, never>;
+  "tasks.link.blockedBy": Record<never, never>;
+  "tasks.link.blocks": Record<never, never>;
+  "tasks.link.discovered": Record<never, never>;
+  "tasks.link.discoveredFrom": Record<never, never>;
+  "tasks.link.related": Record<never, never>;
+  "tasks.link.replacedBy": Record<never, never>;
+  "tasks.link.replaces": Record<never, never>;
+  "tasks.link.unknown": Record<never, never>;
+  "tasks.list.empty": Record<never, never>;
+  "tasks.list.region": Record<never, never>;
+  "tasks.list.selectHint": Record<never, never>;
+  "tasks.overview.activeDrone": Record<never, never>;
+  "tasks.overview.children": Record<never, never>;
+  "tasks.overview.curvedReadOnly": Record<never, never>;
+  "tasks.overview.curvedRefusing": Record<never, never>;
+  "tasks.overview.curvedStatus": Record<never, never>;
+  "tasks.overview.description": Record<never, never>;
+  "tasks.overview.descriptionEmpty": Record<never, never>;
+  "tasks.overview.hold": Record<never, never>;
+  "tasks.overview.key": Record<never, never>;
+  "tasks.overview.links": Record<never, never>;
+  "tasks.overview.noRepo": Record<never, never>;
+  "tasks.overview.none": Record<never, never>;
+  "tasks.overview.outcome": Record<never, never>;
+  "tasks.overview.parent": Record<never, never>;
+  "tasks.overview.readiness": Record<never, never>;
+  "tasks.overview.reason": Record<never, never>;
+  "tasks.overview.region": Record<never, never>;
+  "tasks.overview.repo": Record<never, never>;
+  "tasks.overview.settled": Record<never, never>;
+  "tasks.overview.status": Record<never, never>;
+  "tasks.overview.summary": Record<never, never>;
+  "tasks.overview.waitingOn": { "task": string | number };
+  "tasks.ready": Record<never, never>;
+  "tasks.status.active": Record<never, never>;
+  "tasks.status.done": Record<never, never>;
+  "tasks.status.dropped": Record<never, never>;
+  "tasks.status.open": Record<never, never>;
+  "tasks.tab.cards": Record<never, never>;
+  "tasks.tab.drones": Record<never, never>;
+  "tasks.tab.overview": Record<never, never>;
+  "tasks.tab.timeline": Record<never, never>;
+  "tasks.tabs.label": Record<never, never>;
+  "tasks.timeline.empty": Record<never, never>;
+  "tasks.timeline.error": Record<never, never>;
+  "tasks.timeline.kind.drone_cancelled": Record<never, never>;
+  "tasks.timeline.kind.drone_dispatched": Record<never, never>;
+  "tasks.timeline.kind.drone_failed": Record<never, never>;
+  "tasks.timeline.kind.drone_finished": Record<never, never>;
+  "tasks.timeline.kind.drone_interrupted": Record<never, never>;
+  "tasks.timeline.kind.drone_reported": Record<never, never>;
+  "tasks.timeline.kind.drone_steered": Record<never, never>;
+  "tasks.timeline.kind.other": Record<never, never>;
+  "tasks.timeline.kind.task_created": Record<never, never>;
+  "tasks.timeline.kind.task_linked": Record<never, never>;
+  "tasks.timeline.kind.task_settled": Record<never, never>;
+  "tasks.timeline.kind.task_status_changed": Record<never, never>;
+  "tasks.timeline.kind.task_unlinked": Record<never, never>;
+  "tasks.timeline.kind.task_updated": Record<never, never>;
+  "tasks.timeline.loading": Record<never, never>;
+  "tasks.timeline.region": Record<never, never>;
+  "tasks.timeline.retry": Record<never, never>;
+  "tasks.timeline.statusChange": { "from": string | number; "to": string | number };
+  "tasks.transcript.role.assistant": Record<never, never>;
+  "tasks.transcript.role.other": Record<never, never>;
+  "tasks.transcript.role.system": Record<never, never>;
+  "tasks.transcript.role.tool": Record<never, never>;
+  "tasks.transcript.role.user": Record<never, never>;
   "view.error.generic": Record<never, never>;
 };
 
@@ -439,6 +687,130 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "shell.stage.cards.empty": "Nothing needs your attention right now.",
     "shell.stage.conversation.empty": "No conversation yet.",
     "shell.stage.tasks.empty": "No tasks to show.",
+    "tasks.actions.cancelDrone": "Cancel Drone",
+    "tasks.actions.doneSummary": "Summary (optional)",
+    "tasks.actions.droneHeading": "Active Drone",
+    "tasks.actions.dropCancel": "Cancel",
+    "tasks.actions.dropConfirm": "Drop Task",
+    "tasks.actions.dropConfirmConsequences": "Dropping closes this Task as intentionally abandoned. It cannot be reopened; start a new Task instead.",
+    "tasks.actions.dropConfirmTitle": "Drop this Task?",
+    "tasks.actions.dropReason": "Reason (optional)",
+    "tasks.actions.region": "Task actions",
+    "tasks.actions.settleDone": "Settle as done",
+    "tasks.actions.settleDropped": "Settle as dropped",
+    "tasks.actions.settleHeading": "Settle Task",
+    "tasks.actions.steerHeading": "Steer Drone",
+    "tasks.actions.steerLabel": "Message to Drone",
+    "tasks.actions.steerPlaceholder": "Tell the Drone what to do next",
+    "tasks.actions.steerSubmit": "Steer Drone",
+    "tasks.blocked": "Blocked",
+    "tasks.cards.empty": "No Cards for this Task.",
+    "tasks.cards.region": "Task Cards",
+    "tasks.detail.back": "Back to tasks",
+    "tasks.detail.region": "Task detail",
+    "tasks.drones.attempt": "Attempt {number}",
+    "tasks.drones.empty": "No Drone attempts yet.",
+    "tasks.drones.region": "Drone attempts",
+    "tasks.drones.report": "Report",
+    "tasks.drones.reportEmpty": "No report yet.",
+    "tasks.drones.role": "Role",
+    "tasks.drones.status.cancelled": "Cancelled",
+    "tasks.drones.status.done": "Done",
+    "tasks.drones.status.failed": "Failed",
+    "tasks.drones.status.idle": "Idle",
+    "tasks.drones.status.interrupted": "Interrupted",
+    "tasks.drones.status.pending": "Pending",
+    "tasks.drones.status.running": "Running",
+    "tasks.drones.transcript.empty": "No transcript yet.",
+    "tasks.drones.transcript.error": "Could not load the transcript.",
+    "tasks.drones.transcript.hide": "Hide transcript",
+    "tasks.drones.transcript.loading": "Loading transcript...",
+    "tasks.drones.transcript.region": "Read-only transcript",
+    "tasks.drones.transcript.retry": "Try again",
+    "tasks.drones.transcript.show": "Show transcript",
+    "tasks.error.activeDrone": "Settle the Task after its active Drone finishes.",
+    "tasks.error.curvedOwned": "Curved owns the fields on this Task, so it cannot be changed here.",
+    "tasks.error.droneNotActive": "There is no active Drone to act on.",
+    "tasks.error.droneTerminal": "This Drone has already finished.",
+    "tasks.error.emptyMessage": "Enter a message for the Drone.",
+    "tasks.error.generic": "Could not complete that action. Try again.",
+    "tasks.error.invalidInput": "That action could not be sent. Check the entry and try again.",
+    "tasks.error.openChildren": "Finish or drop the child Tasks before settling this Task.",
+    "tasks.error.refused": "The Hub did not allow that action.",
+    "tasks.error.taskNotOpen": "Only open Tasks can be settled.",
+    "tasks.filter.active": "Active",
+    "tasks.filter.blocked": "Blocked",
+    "tasks.filter.closed": "Closed",
+    "tasks.filter.label": "Task filters",
+    "tasks.filter.ready": "Ready",
+    "tasks.link.blockedBy": "Blocked by",
+    "tasks.link.blocks": "Blocks",
+    "tasks.link.discovered": "Discovered",
+    "tasks.link.discoveredFrom": "Discovered from",
+    "tasks.link.related": "Related to",
+    "tasks.link.replacedBy": "Replaced by",
+    "tasks.link.replaces": "Replaces",
+    "tasks.link.unknown": "Unknown Task",
+    "tasks.list.empty": "No tasks match this filter.",
+    "tasks.list.region": "Task list",
+    "tasks.list.selectHint": "Select a Task to see its details.",
+    "tasks.overview.activeDrone": "A Drone is active.",
+    "tasks.overview.children": "Children",
+    "tasks.overview.curvedReadOnly": "Curved owns the fields on this Task. They are read-only here.",
+    "tasks.overview.curvedRefusing": "Curved issue is not ready",
+    "tasks.overview.curvedStatus": "Curved status",
+    "tasks.overview.description": "Description",
+    "tasks.overview.descriptionEmpty": "No description.",
+    "tasks.overview.hold": "On hold",
+    "tasks.overview.key": "Key",
+    "tasks.overview.links": "Links",
+    "tasks.overview.noRepo": "No repository",
+    "tasks.overview.none": "None",
+    "tasks.overview.outcome": "Outcome",
+    "tasks.overview.parent": "Parent",
+    "tasks.overview.readiness": "Readiness",
+    "tasks.overview.reason": "Reason",
+    "tasks.overview.region": "Task overview",
+    "tasks.overview.repo": "Repository",
+    "tasks.overview.settled": "Settled",
+    "tasks.overview.status": "Status",
+    "tasks.overview.summary": "Summary",
+    "tasks.overview.waitingOn": "Waiting on {task}",
+    "tasks.ready": "Ready",
+    "tasks.status.active": "Active",
+    "tasks.status.done": "Done",
+    "tasks.status.dropped": "Dropped",
+    "tasks.status.open": "Open",
+    "tasks.tab.cards": "Cards",
+    "tasks.tab.drones": "Drones",
+    "tasks.tab.overview": "Overview",
+    "tasks.tab.timeline": "Timeline",
+    "tasks.tabs.label": "Task sections",
+    "tasks.timeline.empty": "No timeline entries yet.",
+    "tasks.timeline.error": "Could not load the timeline.",
+    "tasks.timeline.kind.drone_cancelled": "Drone cancelled",
+    "tasks.timeline.kind.drone_dispatched": "Drone started",
+    "tasks.timeline.kind.drone_failed": "Drone failed",
+    "tasks.timeline.kind.drone_finished": "Drone finished",
+    "tasks.timeline.kind.drone_interrupted": "Drone interrupted",
+    "tasks.timeline.kind.drone_reported": "Drone reported",
+    "tasks.timeline.kind.drone_steered": "Drone steered",
+    "tasks.timeline.kind.other": "Task activity",
+    "tasks.timeline.kind.task_created": "Task created",
+    "tasks.timeline.kind.task_linked": "Link added",
+    "tasks.timeline.kind.task_settled": "Task settled",
+    "tasks.timeline.kind.task_status_changed": "Status changed",
+    "tasks.timeline.kind.task_unlinked": "Link removed",
+    "tasks.timeline.kind.task_updated": "Task updated",
+    "tasks.timeline.loading": "Loading timeline...",
+    "tasks.timeline.region": "Task timeline",
+    "tasks.timeline.retry": "Try again",
+    "tasks.timeline.statusChange": "{from} to {to}",
+    "tasks.transcript.role.assistant": "Assistant",
+    "tasks.transcript.role.other": "Message",
+    "tasks.transcript.role.system": "System",
+    "tasks.transcript.role.tool": "Tool",
+    "tasks.transcript.role.user": "User",
     "view.error.generic": "Something went wrong while talking to the Hub. Tessik will try again.",
   },
 };

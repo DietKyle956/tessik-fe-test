@@ -51,6 +51,8 @@ import {
   type ShellAction,
   type ShellState,
 } from "./shell/shellState";
+import { createTransportTaskDataSource } from "./tasks/taskDataSource";
+import TasksStage from "./tasks/TasksStage";
 import type { HubHost } from "./transport/hubHost";
 import {
   createHubTransport,
@@ -58,8 +60,10 @@ import {
 } from "./transport/hubTransport";
 import {
   createViewStore,
+  mapDroneSnapshotsToDroneRecords,
   mapProjectSnapshotsToOptions,
   mapTaskSnapshotsToShellItems,
+  mapTaskSnapshotsToTaskRecords,
   useViewStore,
   type ViewStore,
 } from "./view/viewStore";
@@ -134,14 +138,23 @@ export default function App({
   const viewError = useViewStore(store, (state) => state.error);
   const cards = useViewStore(store, (state) => state.cards);
   const projects = useViewStore(store, (state) => state.projects);
-  const tasks = useViewStore(store, (state) => state.tasks);
+  const tasksRaw = useViewStore(store, (state) => state.tasks);
+  const dronesRaw = useViewStore(store, (state) => state.drones);
   const projectOptions = useMemo(
     () => mapProjectSnapshotsToOptions(projects),
     [projects],
   );
   const shellTasks = useMemo(
-    () => mapTaskSnapshotsToShellItems(tasks),
-    [tasks],
+    () => mapTaskSnapshotsToShellItems(tasksRaw),
+    [tasksRaw],
+  );
+  const taskRecords = useMemo(
+    () => mapTaskSnapshotsToTaskRecords(tasksRaw),
+    [tasksRaw],
+  );
+  const droneRecords = useMemo(
+    () => mapDroneSnapshotsToDroneRecords(dronesRaw),
+    [dronesRaw],
   );
   const [controller] = useState(() => createParticleStateController());
   const [transport, setTransport] = useState<HubTransport | null>(null);
@@ -166,6 +179,13 @@ export default function App({
       transport === null
         ? null
         : createTransportCardDataSource(transport, store),
+    [transport, store],
+  );
+  const taskDataSource = useMemo(
+    () =>
+      transport === null
+        ? null
+        : createTransportTaskDataSource(transport, store),
     [transport, store],
   );
   const snapshot = useSyncExternalStore(
@@ -486,6 +506,16 @@ export default function App({
             onCardEffect={handleCardEffect}
             onOpenExternalLink={handleOpenExternalLink}
             onInsertDraft={handleInsertDraft}
+          />
+        }
+        tasksContent={
+          <TasksStage
+            tasks={taskRecords}
+            drones={droneRecords}
+            cards={cards}
+            projects={projectOptions}
+            projectFocus={shellState.projectFocus}
+            dataSource={taskDataSource}
           />
         }
         settingsSection={shellState.settingsSection}
