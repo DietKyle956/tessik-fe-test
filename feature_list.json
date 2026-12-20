@@ -290,7 +290,7 @@
       "area": "transport",
       "title": "Build the Hub transport adapter and Zustand View state",
       "user_visible_behavior": "The UI talks to the Hub through a thin Tauri HTTP/WebSocket transport adapter: it reads {baseUrl, token} from hub.json via a narrow Rust command, sends Authorization: Bearer on HTTP and the WS handshake, holds the token only in webview memory, loads the snapshot, opens /ws with hello {protocolVersion, recordId, afterSeq}, applies ordered events, reconnects with the cursor, and resyncs on recordId mismatch, invalid cursor, gap, or unknown event. Only window geometry and disposable UI preferences (last destination, project focus) persist locally.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Run against a real or mock Hub and confirm startup loads a live snapshot and live WS events update the UI.",
         "Confirm the bearer header is sent on HTTP and WS handshake and never appears in localStorage, logs, or query strings.",
@@ -298,8 +298,14 @@
         "Send resync_required or change recordId and confirm the View refetches the snapshot and reconnects with the new cursor.",
         "Confirm unknown event/error handling resyncs or shows a generic error without crashing."
       ],
-      "evidence": [],
-      "notes": "ADR 0009 Hub API and desktop transport; ADR 0003 snapshot, hello/welcome/event/resync, idempotent UUIDv7 commandId commands. Token comes from <TESSIK_HOME>/hub.json (0600) through a narrow main-window command; no persistent Record cache in Desktop V1."
+      "evidence": [
+        "[2026-12-20T00:31:17Z] tokens:check and messages:check up to date; strict tsc --noEmit exit 0; 505 Bun tests pass / 0 fail across 25 files (265,941 expect calls; new viewStore/transport config/host/protocol tests); Vite build 54 modules (749.64 kB main + lazy Tauri plugin chunks); ./init.sh passes verify-state.",
+        "[2026-12-20T00:31:17Z] Real Hub verification against ../tessik/target/debug/tessik-hub: startup snapshot hubName Tessik recordId seq 0; Authorization Bearer sent on HTTP snapshot/command and WS handshake; URLs contain no token/query; UUIDv7 commandId set_hub_name live-updated WS event to Studio seq 1; forced WS close reconnect sent hello afterSeq 1 and replayed missed event to Reconnected seq 2 (reconnectCount 1, resyncCount 0, duplicate-free); hub logs and store contained no token.",
+        "[2026-12-20T00:31:17Z] Mock Hub verification: resync_required + recordId change refetched snapshot (5 total) and reconnected hello afterSeq 5 new recordId; gap_detected, unknown_event_type, malformed frame each triggered snapshot resync (4 resyncs); unknown error code produced generic nonfatal error and stayed live; reconnect cursor replayed missed event once and ignored duplicate; no token leak.",
+        "[2026-12-20T00:31:17Z] Dev browser smoke (1365x768, mock HTTP+WS Hub via dev host): live startup Tessik with fetch and WS host-handshake bearer ok; live card_created rendered 'Live card title'; live hub_name_set updated hub name to Studio; unknown error showed generic role=alert copy while live; resync_required + recordId change refetched snapshot (2 fetches), hello afterSeq 10 new recordId, error banner cleared; forced close reconnect hello afterSeq 10 same record with no extra snapshot, missed event applied to Reconnected, duplicate ignored; localStorage only tessik.shell.preferences.v1; token absent from storage/logs/URLs; 0 page errors; no overflow; canvas present; screenshot captured.",
+        "[2026-12-20T00:31:17Z] Production preview smoke: shell boots with status error and generic alert when no Tauri runtime, rail has 4 destinations, dev global absent, 0 page errors. contract:check currently reports drift due uncommitted card-lifecycle/bridge changes in sibling ../tessik working tree; local mirror left unchanged and not part of ./init.sh."
+      ],
+      "notes": "ADR 0009 Hub API and desktop transport; ADR 0003 snapshot, hello/welcome/event/resync, idempotent UUIDv7 commandId commands. Token comes from <TESSIK_HOME>/hub.json (0600) through a narrow main-window command; no persistent Record cache in Desktop V1.\n[2026-12-20T00:21:51Z] Starting Hub transport adapter and Zustand View state, including bearer auth, snapshot load, WS hello/event cursor, reconnect, and resync.\n[2026-12-20T00:31:17Z] Hub transport adapter and Zustand View state complete; Tauri Rust command/plugin registration/sidecar remain fe-013; contract:check drift is external sibling uncommitted changes."
     },
     {
       "id": "fe-013",

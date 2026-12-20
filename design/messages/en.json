@@ -59,6 +59,7 @@
     "shell.card.projectChip": "Project: {project}",
     "shell.composer.region": "Message composer",
     "shell.composer.scope": "Project: {project}",
-    "shell.composer.scopeAll": "All Projects"
+    "shell.composer.scopeAll": "All Projects",
+    "view.error.generic": "Something went wrong while talking to the Hub. Tessik will try again."
   }
 }

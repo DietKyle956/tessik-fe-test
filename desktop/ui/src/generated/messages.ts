@@ -65,6 +65,7 @@ export const MESSAGE_IDS = [
   "shell.stage.cards.empty",
   "shell.stage.conversation.empty",
   "shell.stage.tasks.empty",
+  "view.error.generic",
 ] as const;
 export type MessageId = (typeof MESSAGE_IDS)[number];
 
@@ -128,6 +129,7 @@ export type MessageParams = {
   "shell.stage.cards.empty": Record<never, never>;
   "shell.stage.conversation.empty": Record<never, never>;
   "shell.stage.tasks.empty": Record<never, never>;
+  "view.error.generic": Record<never, never>;
 };
 
 export const messages: Record<Locale, Record<MessageId, string>> = {
@@ -191,6 +193,7 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "shell.stage.cards.empty": "Nothing needs your attention right now.",
     "shell.stage.conversation.empty": "No conversation yet.",
     "shell.stage.tasks.empty": "No tasks to show.",
+    "view.error.generic": "Something went wrong while talking to the Hub. Tessik will try again.",
   },
 };
 

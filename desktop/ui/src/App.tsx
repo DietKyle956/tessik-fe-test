@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import Composer from "./composer/Composer";
 import { dispatchSendMessageCommand } from "./composer/commandDispatch";
@@ -22,10 +30,7 @@ import ShellStage from "./shell/ShellStage";
 import type { PaletteCommandId } from "./shell/paletteCommands";
 import {
   resolveComposerScope,
-  type ProjectOption,
   type ShellActivityItem,
-  type ShellCardItem,
-  type ShellTaskItem,
 } from "./shell/shellData";
 import {
   createShellState,
@@ -38,10 +43,17 @@ import {
   writeShellPreferences,
   type ShellState,
 } from "./shell/shellState";
+import type { HubHost } from "./transport/hubHost";
+import { createHubTransport } from "./transport/hubTransport";
+import {
+  createViewStore,
+  mapCardSnapshotToShellItem,
+  mapProjectSnapshotsToOptions,
+  mapTaskSnapshotsToShellItems,
+  useViewStore,
+  type ViewStore,
+} from "./view/viewStore";
 
-const EMPTY_PROJECTS: readonly ProjectOption[] = [];
-const EMPTY_CARDS: readonly ShellCardItem[] = [];
-const EMPTY_TASKS: readonly ShellTaskItem[] = [];
 const EMPTY_ACTIVITY: readonly ShellActivityItem[] = [];
 
 function safeStorage(): Storage | null {
@@ -68,10 +80,47 @@ export interface AppProps {
   subscribeStream?: (
     listener: (update: ComposerStreamUpdate) => void,
   ) => () => void;
+  hubHost?: HubHost;
+  viewStore?: ViewStore;
 }
 
-export default function App({ onSendMessage, subscribeStream }: AppProps = {}) {
+export default function App({
+  onSendMessage,
+  subscribeStream,
+  hubHost,
+  viewStore,
+}: AppProps = {}) {
+  const [store] = useState(() => viewStore ?? createViewStore());
+  const hubName = useViewStore(store, (state) => state.hubName);
+  const connectionStatus = useViewStore(store, (state) => state.status);
+  const viewError = useViewStore(store, (state) => state.error);
+  const cards = useViewStore(store, (state) => state.cards);
+  const projects = useViewStore(store, (state) => state.projects);
+  const tasks = useViewStore(store, (state) => state.tasks);
+  const shellCards = useMemo(
+    () => cards.map(mapCardSnapshotToShellItem),
+    [cards],
+  );
+  const projectOptions = useMemo(
+    () => mapProjectSnapshotsToOptions(projects),
+    [projects],
+  );
+  const shellTasks = useMemo(
+    () => mapTaskSnapshotsToShellItems(tasks),
+    [tasks],
+  );
   const [controller] = useState(() => createParticleStateController());
+
+  useEffect(() => {
+    if (!hubHost) {
+      return;
+    }
+    const transport = createHubTransport({ host: hubHost, store });
+    transport.start();
+    return () => {
+      void transport.stop();
+    };
+  }, [hubHost, store]);
   const snapshot = useSyncExternalStore(
     controller.subscribe,
     controller.getSnapshot,
@@ -262,7 +311,7 @@ export default function App({ onSendMessage, subscribeStream }: AppProps = {}) {
   }
 
   const composerScope = resolveComposerScope(
-    EMPTY_PROJECTS,
+    projectOptions,
     shellState.projectFocus,
   );
   const scopeLabel =
@@ -302,9 +351,12 @@ export default function App({ onSendMessage, subscribeStream }: AppProps = {}) {
   return (
     <div className="app">
       <ShellHeader
-        projects={EMPTY_PROJECTS}
+        projects={projectOptions}
         projectFocus={shellState.projectFocus}
         conversationActive={shellState.view === "conversation"}
+        hubName={hubName}
+        connectionStatus={connectionStatus}
+        error={viewError}
         onProjectFocusChange={(focus) =>
           dispatchShell({ type: "setProjectFocus", projectId: focus })
         }
@@ -321,9 +373,9 @@ export default function App({ onSendMessage, subscribeStream }: AppProps = {}) {
       <ShellStage
         view={shellState.view}
         projectFocus={shellState.projectFocus}
-        projects={EMPTY_PROJECTS}
-        cards={EMPTY_CARDS}
-        tasks={EMPTY_TASKS}
+        projects={projectOptions}
+        cards={shellCards}
+        tasks={shellTasks}
         activity={EMPTY_ACTIVITY}
         particleState={snapshot.state}
         composer={composerNode}

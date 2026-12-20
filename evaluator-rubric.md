@@ -232,3 +232,24 @@ Use this rubric after implementation and before final acceptance.
 - Missing evidence: none.
 - Required fixes: none.
 - Next review trigger: fe-012 completion.
+
+## Review: fe-012 (2026-12-19)
+
+| Category | Question | Score (0-2) | Notes |
+| --- | --- | --- | --- |
+| Correctness | Does the implemented behavior match the requested feature? | 2 | Zustand View store applies snapshots and ordered events with duplicate suppression, gap/semantic-mismatch outcomes, and hub name/card updates. Thin Tauri host adapter reads `{baseUrl, token}` via `invoke("read_hub_config")` and sends `Authorization: Bearer` on HTTP and WS handshake without persisting/logging/URL tokens. Transport loads snapshot, sends hello `{protocolVersion, recordId, afterSeq}`, applies ordered events, reconnects with last applied cursor without duplicates, resyncs on recordId mismatch/invalid cursor/gap/unknown or malformed frames, shows generic errors on unknown codes, and posts idempotent UUIDv7 contract commands. App wires lifecycle into shell with hub name/status/error UI. |
+| Verification | Did the required checks actually run, with evidence? | 2 | tokens:check, messages:check, strict tsc, 505 Bun tests (0 fail across 25 files, 265,941 expect calls), Vite build (54 modules, 749.64 kB + lazy plugin chunks), `./init.sh`; real `tessik-hub` integration (bearer HTTP/WS headers, snapshot, live event, forced-close cursor replay, UUIDv7 command, log/store token audit); mock Hub resync/gap/unknown/malformed/generic-error/reconnect checks; dev browser smoke (live snapshot/card/hub name, error banner, resync record change, reconnect cursor, duplicate ignore, localStorage/log/URL token audit, 0 page errors, screenshot); production preview smoke (graceful generic error, no dev global, 0 errors). `contract:check` fails only due to uncommitted sibling tessik contract changes (documented). |
+| Scope discipline | Did the session stay inside the chosen feature scope? | 2 | Changes limited to View store, transport config/host/state machine, App/main lifecycle wiring, ShellHeader hub/status/error display, token-only styles, catalog copy/tests, dependency additions, and required docs/state artifacts; Tauri Rust shell remains fe-013; mirrored contract left untouched despite dirty upstream. |
+| Reliability | Does the result survive restart or rerun without repair? | 2 | Pure reducers/state machine with deterministic tests; idempotent cursor/duplicate/resync rules; transport stop cancels timers/socket; production bundle omits dev host hook; token never in localStorage/logs/URLs/state; `./init.sh` and drift checks pass from clean state. External `contract:check` drift is isolated to sibling working tree and documented. |
+| Maintainability | Is the code and documentation clear enough for the next session? | 2 | `viewStore.ts`, `hubConfig.ts`, `hubHost.ts`, `hubTransport.ts` isolate clear boundaries; Tauri host lazily loads plugins behind injectable bindings; App integration minimal; progress/handoff/quality docs explain Tauri fe-013 next steps, contract limitations, and external drift. |
+| Handoff readiness | Can a fresh session continue work from repo artifacts only? | 2 | Next step fe-013, Rust `read_hub_config`/plugin registration/sidecar requirements, upstream send_message/stream/snapshot gaps, dirty sibling contract drift, and dev-host browser WS header limitation documented in progress/handoff. |
+
+### Verdict
+
+- Accept
+
+### Required Follow-Up
+
+- Missing evidence: none.
+- Required fixes: none.
+- Next review trigger: fe-013 completion.

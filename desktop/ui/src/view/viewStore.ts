@@ -1,0 +1,369 @@
+import { createStore, type StoreApi } from "zustand/vanilla";
+import { useStore } from "zustand";
+import {
+  ActorKind,
+  CardAuthor,
+  CardStatus,
+  type CardAnsweredEvent,
+  type CardCreatedEvent,
+  type CardSnapshot,
+  type DeviceSnapshot,
+  type DroneSnapshot,
+  type HubNameSetEvent,
+  type ProjectSnapshot,
+  type SessionSnapshot,
+  type Snapshot,
+  type StandingDirectionSnapshot,
+  type TaskSnapshot,
+} from "../contract/generated";
+import type {
+  ProjectOption,
+  ShellActivityItem,
+  ShellCardItem,
+  ShellTaskItem,
+} from "../shell/shellData";
+
+export type ViewConnectionStatus =
+  | "idle"
+  | "loading_snapshot"
+  | "connecting"
+  | "live"
+  | "reconnecting"
+  | "resyncing"
+  | "error";
+
+export interface ViewErrorInfo {
+  code: string;
+  message: string;
+  retryable: boolean;
+  requestId?: string;
+  generic: boolean;
+}
+
+export type ViewEvent =
+  | { eventType: "card_created"; event: CardCreatedEvent }
+  | { eventType: "card_answered"; event: CardAnsweredEvent }
+  | { eventType: "hub_name_set"; event: HubNameSetEvent };
+
+export type EventApplyResult =
+  | { outcome: "applied"; seq: number }
+  | { outcome: "duplicate"; seq: number }
+  | { outcome: "gap"; expectedSeq: number; receivedSeq: number }
+  | { outcome: "semantic_mismatch"; reason: string };
+
+export interface ViewStoreState {
+  status: ViewConnectionStatus;
+  hubName: string | null;
+  protocolVersion: string | null;
+  recordId: string | null;
+  seq: number;
+  snapshot: Snapshot | null;
+  cards: readonly CardSnapshot[];
+  projects: readonly ProjectSnapshot[];
+  tasks: readonly TaskSnapshot[];
+  drones: readonly DroneSnapshot[];
+  sessions: readonly SessionSnapshot[];
+  devices: readonly DeviceSnapshot[];
+  standingDirections: readonly StandingDirectionSnapshot[];
+  error: ViewErrorInfo | null;
+  lastResyncReason: string | null;
+  resyncCount: number;
+  reconnectCount: number;
+  setStatus(status: ViewConnectionStatus): void;
+  applySnapshot(snapshot: Snapshot): void;
+  applyEvent(event: ViewEvent): EventApplyResult;
+  setError(error: ViewErrorInfo | null): void;
+  noteResync(reason: string): void;
+  noteReconnect(): void;
+  reset(): void;
+}
+
+export type ViewStore = StoreApi<ViewStoreState>;
+
+interface ViewStoreData {
+  status: ViewConnectionStatus;
+  hubName: string | null;
+  protocolVersion: string | null;
+  recordId: string | null;
+  seq: number;
+  snapshot: Snapshot | null;
+  cards: readonly CardSnapshot[];
+  projects: readonly ProjectSnapshot[];
+  tasks: readonly TaskSnapshot[];
+  drones: readonly DroneSnapshot[];
+  sessions: readonly SessionSnapshot[];
+  devices: readonly DeviceSnapshot[];
+  standingDirections: readonly StandingDirectionSnapshot[];
+  error: ViewErrorInfo | null;
+  lastResyncReason: string | null;
+  resyncCount: number;
+  reconnectCount: number;
+}
+
+function createInitialData(): ViewStoreData {
+  return {
+    status: "idle",
+    hubName: null,
+    protocolVersion: null,
+    recordId: null,
+    seq: 0,
+    snapshot: null,
+    cards: [],
+    projects: [],
+    tasks: [],
+    drones: [],
+    sessions: [],
+    devices: [],
+    standingDirections: [],
+    error: null,
+    lastResyncReason: null,
+    resyncCount: 0,
+    reconnectCount: 0,
+  };
+}
+
+function mapActorKindToCardAuthor(kind: ActorKind): CardAuthor {
+  switch (kind) {
+    case ActorKind.Host:
+      return CardAuthor.Host;
+    case ActorKind.Mind:
+      return CardAuthor.Mind;
+    case ActorKind.Drone:
+      return CardAuthor.Drone;
+  }
+}
+
+function applyCardCreated(
+  state: ViewStoreState,
+  event: CardCreatedEvent,
+): { data: Partial<ViewStoreData> } | { mismatch: string } {
+  const cardId = event.payload.cardId;
+  if (state.cards.some((card) => card.id === cardId)) {
+    return { mismatch: `card_created_duplicate:${cardId}` };
+  }
+
+  const refs = event.refs;
+  const card = {
+    id: cardId,
+    projectId: refs.projectId ?? null,
+    taskId: refs.taskId ?? null,
+    droneId: refs.droneId ?? null,
+    sessionId: refs.sessionId ?? null,
+    author: mapActorKindToCardAuthor(event.actor.kind),
+    title: event.payload.title,
+    status: event.payload.status,
+    currentRevisionId: event.payload.revisionId,
+    actions: [],
+    readAt: null,
+    answeredAt: null,
+    withdrawnAt: null,
+    createdAt: event.createdAt,
+    updatedAt: event.createdAt,
+  } as unknown as CardSnapshot;
+
+  const cards = [...state.cards, card];
+  const snapshot =
+    state.snapshot === null
+      ? null
+      : { ...state.snapshot, cards: [...state.snapshot.cards, card], seq: event.seq };
+
+  return {
+    data: {
+      cards,
+      seq: event.seq,
+      snapshot,
+    },
+  };
+}
+
+function applyCardAnswered(
+  state: ViewStoreState,
+  event: CardAnsweredEvent,
+): { data: Partial<ViewStoreData> } | { mismatch: string } {
+  const cardId = event.payload.cardId;
+  const index = state.cards.findIndex((card) => card.id === cardId);
+  if (index === -1) {
+    return { mismatch: `card_answered_missing_card:${cardId}` };
+  }
+
+  const existing = state.cards[index];
+  const updated = {
+    ...existing,
+    status: event.payload.status,
+    updatedAt: event.createdAt,
+    ...(event.payload.status === CardStatus.Answered
+      ? { answeredAt: event.createdAt }
+      : {}),
+    ...(event.payload.status === CardStatus.Withdrawn
+      ? { withdrawnAt: event.createdAt }
+      : {}),
+  } as CardSnapshot;
+
+  const cards = state.cards.map((card, cardIndex) =>
+    cardIndex === index ? updated : card,
+  );
+  const snapshot =
+    state.snapshot === null
+      ? null
+      : {
+          ...state.snapshot,
+          cards: state.snapshot.cards.map((card) =>
+            card.id === cardId ? updated : card,
+          ),
+          seq: event.seq,
+        };
+
+  return {
+    data: {
+      cards,
+      seq: event.seq,
+      snapshot,
+    },
+  };
+}
+
+export function createViewStore(): ViewStore {
+  return createStore<ViewStoreState>((set, get) => ({
+    ...createInitialData(),
+
+    setStatus(status) {
+      if (get().status === status) {
+        return;
+      }
+      set({ status });
+    },
+
+    applySnapshot(snapshot) {
+      set({
+        hubName: snapshot.hubName,
+        protocolVersion: snapshot.protocolVersion,
+        recordId: snapshot.recordId,
+        seq: snapshot.seq,
+        snapshot,
+        cards: [...snapshot.cards],
+        projects: [...snapshot.projects],
+        tasks: [...snapshot.tasks],
+        drones: [...snapshot.drones],
+        sessions: [...snapshot.sessions],
+        devices: [...snapshot.devices],
+        standingDirections: [...snapshot.standingDirections],
+        error: null,
+      });
+    },
+
+    applyEvent(event) {
+      const state = get();
+      const seq = event.event.seq;
+      if (seq <= state.seq) {
+        return { outcome: "duplicate", seq };
+      }
+      if (seq !== state.seq + 1) {
+        return {
+          outcome: "gap",
+          expectedSeq: state.seq + 1,
+          receivedSeq: seq,
+        };
+      }
+
+      if (event.eventType === "hub_name_set") {
+        const hubName = event.event.payload.hubName;
+        const snapshot =
+          state.snapshot === null
+            ? null
+            : { ...state.snapshot, hubName, seq };
+        set({ hubName, seq, snapshot });
+        return { outcome: "applied", seq };
+      }
+
+      if (event.eventType === "card_created") {
+        const result = applyCardCreated(state, event.event);
+        if ("mismatch" in result) {
+          return { outcome: "semantic_mismatch", reason: result.mismatch };
+        }
+        set(result.data);
+        return { outcome: "applied", seq };
+      }
+
+      if (event.eventType === "card_answered") {
+        const result = applyCardAnswered(state, event.event);
+        if ("mismatch" in result) {
+          return { outcome: "semantic_mismatch", reason: result.mismatch };
+        }
+        set(result.data);
+        return { outcome: "applied", seq };
+      }
+
+      return { outcome: "semantic_mismatch", reason: "unknown_event" };
+    },
+
+    setError(error) {
+      set({ error });
+    },
+
+    noteResync(reason) {
+      set({
+        lastResyncReason: reason,
+        resyncCount: get().resyncCount + 1,
+      });
+    },
+
+    noteReconnect() {
+      set({ reconnectCount: get().reconnectCount + 1 });
+    },
+
+    reset() {
+      set(createInitialData());
+    },
+  }));
+}
+
+export function useViewStore<T>(
+  store: ViewStore,
+  selector: (state: ViewStoreState) => T,
+): T {
+  return useStore(store, selector);
+}
+
+export function mapCardSnapshotToShellItem(card: CardSnapshot): ShellCardItem {
+  return {
+    id: card.id,
+    title: card.title,
+    projectId: card.projectId ?? null,
+  };
+}
+
+export function mapProjectSnapshotsToOptions(
+  _projects: readonly ProjectSnapshot[],
+): readonly ProjectOption[] {
+  return [];
+}
+
+export function mapTaskSnapshotsToShellItems(
+  _tasks: readonly TaskSnapshot[],
+): readonly ShellTaskItem[] {
+  return [];
+}
+
+export function selectShellCards(
+  state: ViewStoreState,
+): readonly ShellCardItem[] {
+  return state.cards.map(mapCardSnapshotToShellItem);
+}
+
+export function selectShellProjects(
+  _state: ViewStoreState,
+): readonly ProjectOption[] {
+  return [];
+}
+
+export function selectShellTasks(
+  _state: ViewStoreState,
+): readonly ShellTaskItem[] {
+  return [];
+}
+
+export function selectShellActivity(
+  _state: ViewStoreState,
+): readonly ShellActivityItem[] {
+  return [];
+}

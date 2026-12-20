@@ -103,4 +103,13 @@ describe("App shell", () => {
     expect(html).not.toContain("data-cards-list");
     expect(html).toContain(`data-shell-view="cards"`);
   });
+
+  test("renders quiet cards with no view error banner when no hub host is provided", () => {
+    const html = renderApp();
+
+    expect(html).toContain(
+      `data-stage-empty="">${getMessage("shell.stage.cards.empty")}</p>`,
+    );
+    expect(html).not.toContain("data-shell-error");
+  });
 });

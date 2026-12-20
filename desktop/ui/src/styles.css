@@ -116,12 +116,52 @@ body {
   border-bottom: var(--border-width) solid var(--border-subtle);
 }
 
+.shell-header-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
 .shell-brand {
+  flex: 0 0 auto;
   color: var(--text-primary);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-title);
   line-height: var(--line-height-title);
   font-weight: 600;
+}
+
+.shell-hub-name {
+  min-width: 0;
+  max-width: calc(var(--space-8) * 6);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: var(--space-1) var(--space-2);
+  background: var(--surface-panel);
+  color: var(--text-secondary);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-chip);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-metadata);
+  line-height: var(--line-height-metadata);
+}
+
+.shell-view-error {
+  min-width: 0;
+  margin-right: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: var(--space-1) var(--space-2);
+  background: var(--surface-panel);
+  color: var(--state-error);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-metadata);
+  line-height: var(--line-height-metadata);
 }
 
 .shell-project-focus {

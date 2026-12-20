@@ -91,6 +91,51 @@ describe("ShellHeader", () => {
     expect(html).toContain('<option value="" selected="">');
     expect(html).toMatch(/data-open-conversation=""[^>]*aria-pressed="false"/);
   });
+
+  test("renders hub name, connection status, and generic error copy", () => {
+    const html = renderToStaticMarkup(
+      <ShellHeader
+        projects={PROJECTS}
+        projectFocus={null}
+        conversationActive={false}
+        onProjectFocusChange={() => {}}
+        onOpenConversation={() => {}}
+        hubName="Studio Hub"
+        connectionStatus="reconnecting"
+        error={{
+          code: "transport_failed",
+          message: "raw secret transport detail",
+          retryable: true,
+          generic: true,
+        }}
+      />,
+    );
+
+    expect(html).toMatch(/data-connection-status="reconnecting"/);
+    expect(html).toMatch(/data-hub-name=""[^>]*>Studio Hub<\/span>/);
+    expect(html).toMatch(/role="alert"/);
+    expect(html).toContain(`data-view-error="">${getMessage("view.error.generic")}`);
+    expect(html).not.toContain("raw secret transport detail");
+  });
+
+  test("defaults connection status to idle and omits missing hub name and error", () => {
+    const html = renderToStaticMarkup(
+      <ShellHeader
+        projects={PROJECTS}
+        projectFocus={null}
+        conversationActive={false}
+        onProjectFocusChange={() => {}}
+        onOpenConversation={() => {}}
+        hubName={null}
+        error={null}
+      />,
+    );
+
+    expect(html).toMatch(/data-connection-status="idle"/);
+    expect(html).not.toContain("data-hub-name");
+    expect(html).not.toContain("data-view-error");
+    expect(html).not.toContain('role="alert"');
+  });
 });
 
 describe("ShellStage", () => {
