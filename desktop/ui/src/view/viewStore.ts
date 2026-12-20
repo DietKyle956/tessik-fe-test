@@ -37,6 +37,12 @@ import {
   type ActivityEventRecord,
   type ActivityVisibleEventType,
 } from "../activity/activityWire";
+import { applyConversationUpdate as applyConversationModelUpdate } from "../conversation/conversationModel";
+import type {
+  ConversationItem,
+  ConversationLiveUpdate,
+  ConversationStatus,
+} from "../conversation/conversationWire";
 
 export type ViewConnectionStatus =
   | "idle"
@@ -72,6 +78,7 @@ export interface SnapshotEntities {
   projects?: readonly unknown[];
   tasks?: readonly unknown[];
   drones?: readonly unknown[];
+  sessions?: readonly unknown[];
 }
 
 export interface ViewStoreState {
@@ -89,6 +96,8 @@ export interface ViewStoreState {
   devices: readonly DeviceSnapshot[];
   standingDirections: readonly StandingDirectionSnapshot[];
   activityEvents: readonly ActivityEventRecord[];
+  conversationItems: readonly ConversationItem[];
+  conversationStatus: ConversationStatus;
   error: ViewErrorInfo | null;
   lastResyncReason: string | null;
   resyncCount: number;
@@ -98,6 +107,8 @@ export interface ViewStoreState {
   applyEvent(event: ViewEvent): EventApplyResult;
   applyActivityEvents(records: readonly ActivityEventRecord[]): void;
   applyActivityEvent(record: ActivityEventRecord): EventApplyResult;
+  applyConversationHistory(items: readonly ConversationItem[]): void;
+  applyConversationUpdate(update: ConversationLiveUpdate): void;
   applyCardDetail(card: CardSnapshot): void;
   markCardRead(cardId: string, readAt: string): void;
   upsertTaskRecord(record: TaskRecord): void;
@@ -125,6 +136,8 @@ interface ViewStoreData {
   devices: readonly DeviceSnapshot[];
   standingDirections: readonly StandingDirectionSnapshot[];
   activityEvents: readonly ActivityEventRecord[];
+  conversationItems: readonly ConversationItem[];
+  conversationStatus: ConversationStatus;
   error: ViewErrorInfo | null;
   lastResyncReason: string | null;
   resyncCount: number;
@@ -147,6 +160,8 @@ function createInitialData(): ViewStoreData {
     devices: [],
     standingDirections: [],
     activityEvents: [],
+    conversationItems: [],
+    conversationStatus: "idle",
     error: null,
     lastResyncReason: null,
     resyncCount: 0,
@@ -441,6 +456,7 @@ export function createViewStore(): ViewStore {
       const projects = entities?.projects ?? snapshot.projects;
       const tasks = entities?.tasks ?? snapshot.tasks;
       const drones = entities?.drones ?? snapshot.drones;
+      const sessions = entities?.sessions ?? snapshot.sessions;
       set({
         hubName: snapshot.hubName,
         protocolVersion: snapshot.protocolVersion,
@@ -451,10 +467,12 @@ export function createViewStore(): ViewStore {
         projects: [...projects] as unknown as ProjectSnapshot[],
         tasks: [...tasks] as unknown as TaskSnapshot[],
         drones: [...drones] as unknown as DroneSnapshot[],
-        sessions: [...snapshot.sessions],
+        sessions: [...sessions] as unknown as SessionSnapshot[],
         devices: [...snapshot.devices],
         standingDirections: [...snapshot.standingDirections],
         activityEvents: [],
+        conversationItems: [],
+        conversationStatus: "idle",
         error: null,
       });
     },
@@ -588,6 +606,31 @@ export function createViewStore(): ViewStore {
           : { ...state.snapshot, seq };
       set({ activityEvents, seq, snapshot });
       return { outcome: "applied", seq };
+    },
+
+    applyConversationHistory(items) {
+      set({ conversationItems: [...items] });
+    },
+
+    applyConversationUpdate(update) {
+      const state = get();
+      const next = applyConversationModelUpdate(
+        {
+          status: state.conversationStatus,
+          items: state.conversationItems,
+        },
+        update,
+      );
+      if (
+        next.status === state.conversationStatus &&
+        next.items === state.conversationItems
+      ) {
+        return;
+      }
+      set({
+        conversationStatus: next.status,
+        conversationItems: next.items,
+      });
     },
 
     applyCardDetail(card) {
@@ -829,6 +872,18 @@ export function selectActivityEvents(
   state: ViewStoreState,
 ): readonly ActivityEventRecord[] {
   return state.activityEvents;
+}
+
+export function selectConversationItems(
+  state: ViewStoreState,
+): readonly ConversationItem[] {
+  return state.conversationItems;
+}
+
+export function selectConversationStatus(
+  state: ViewStoreState,
+): ConversationStatus {
+  return state.conversationStatus;
 }
 
 export function selectShellActivity(

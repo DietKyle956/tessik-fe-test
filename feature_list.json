@@ -445,15 +445,20 @@
       "area": "conversation",
       "title": "Build the read-only Conversation view",
       "user_visible_behavior": "Conversation is a read-only view of the Mind's normalized history plus live stream showing Citizen and Mind message text and quiet turn or status markers only. Raw tool calls, tool results, event envelopes, and token machinery stay hidden. It is reachable from the header control and command palette, never from the four primary rail destinations; Esc returns.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Send Citizen messages and receive Mind turns; verify text and quiet status markers appear in order and live updates append.",
         "Confirm raw tool calls/results, OMP event envelopes, and token or usage machinery never render.",
         "Navigate to Conversation from the header and command palette; press Esc to return.",
         "Confirm Conversation is absent from the left rail and the global composer remains the only input."
       ],
-      "evidence": [],
-      "notes": "ADR 0009 Conversation; ADR 0004 normalized transcript variants; ADR 0007 session history. Tool calls/results stay hidden on this surface."
+      "evidence": [
+        "[2026-12-20T19:36:30Z] implementation: conversation wire/model/parsers/reducer, ConversationStage, data source, view store raw sessions+conversation state, Hub transport transcript/session stream/send_message/turn updates, App+ShellStage wiring, catalog copy, token-only CSS, tests; 1090 Bun tests pass across 51 files (277410 expect calls), strict tsc exit 0, Vite build 85 modules (52.64 kB CSS, 994.77 kB main)",
+        "[2026-12-20T19:36:30Z] gates: messages:check/tokens:check up to date, bridge:check ok (6222f5067de66bfbf75117968d11268efe50c261b20075cac8795fad2f654b95), ./init.sh passes verify-state",
+        "[2026-12-20T19:36:30Z] dev mock-Hub Playwright smoke 74/74 checks: Bearer transcript GET, subscribe_stream session topic, ordered citizen/mind history+quiet markers, raw tool/result/thinking/usage/error/token/provider/envelope secrets hidden, header/palette open and Esc return, no rail entry, Conversation stage has zero editable controls/global composer only textarea, send_message command + optimistic append/dedupe, live streaming assistant_delta/final replace/status busy-idle/steering update/foreign stream ignored, zero console/page errors",
+        "[2026-12-20T19:36:30Z] production preview smoke 11/11 checks: quiet Conversation empty state, header/palette navigation, Esc return, four-destination rail without Conversation, only global composer textarea, zero stage controls and console/page errors"
+      ],
+      "notes": "ADR 0009 Conversation; ADR 0004 normalized transcript variants; ADR 0007 session history. Tool calls/results stay hidden on this surface.\n[2026-12-20T19:28:31Z] Started fe-019 read-only Conversation view"
     },
     {
       "id": "fe-020",

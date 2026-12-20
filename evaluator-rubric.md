@@ -379,3 +379,24 @@ Use this rubric after implementation and before final acceptance.
 - Missing evidence: none.
 - Required fixes: none.
 - Next review trigger: fe-019 completion.
+
+## Review: fe-019 (2026-12-20)
+
+| Category | Question | Score (0-2) | Notes |
+| --- | --- | --- | --- |
+| Correctness | Does the implemented behavior match the requested feature? | 2 | Conversation opens from header/palette as an SSR-safe read-only stage with no inline inputs/forms/contenteditable, showing normalized Citizen/Mind message text plus quiet markers (turn_failed, context_compacted, model_changed, notice) and live busy/compacting/exited status; raw tool calls/results, thinking blocks, usage/stopReason/error/token/provider/model IDs, and unknown event types are hidden while steering updates still reach the global composer. Raw snapshot sessions are preserved app-level to discover the open mind session, transcript loads with bearer auth/retry, WS stream subscribe validates sequence/suppresses duplicates/refetches and resubscribes on gap or malformed frames, composer sends app-level send_message with optimistic citizen append and turn reset on failure, and Cards boot does not leak Conversation state. |
+| Verification | Did the required checks actually run, with evidence? | 2 | Messages/tokens drift checks up to date, `bridge:check ok (6222f506...)`, strict tsc exit 0, 1090 Bun tests pass / 0 fail across 51 files (277,410 expect calls), Vite build 85 modules (52.64 kB CSS, 994.73 kB main), `./init.sh` verify-state passes. Seeded mock-Hub Playwright/Chromium dev smoke `ok: true` 74/74 checks covering rail/boot, raw snapshot mind session discovery, bearer transcript GET, session-topic subscribe_stream, header/palette/Esc navigation, 8 ordered history items with catalog copy, absence of raw thinking/tool/usage/provider/model/unknown secrets, zero editable controls in stage with global composer only, non-overlapping boxes, send_message POST body/Bearer/clear/optimistic item, user_message dedupe, busy marker, hidden thinking_delta/tool_call_started, assistant_delta streaming then final in-place replace, steering live update, foreign streamId ignore, idle clear, live item order, and zero console/page errors. Production preview smoke: Cards boot, 4 rail destinations, quiet empty Conversation "No conversation yet.", only composer textarea, no dev driver, Esc/palette behavior, zero console/page errors. |
+| Scope discipline | Did the session stay inside the chosen feature scope? | 2 | Changes limited to `conversation/` wire/model/data source/stage/tests, view store raw sessions + conversation state, transport transcript/stream/send support, App/ShellStage wiring, conversation catalog copy/styles, FakeTransport stubs, and required docs/state artifacts; Settings remains fe-020. |
+| Reliability | Does the result survive restart or rerun without repair? | 2 | Pure deterministic parsers/reducers with camel/snake aliases, malformed-known-variant errors, immutable item updates and marker collision protection; stream duplicates suppressed, gaps/malformed frames refetch transcript and resubscribe with fresh streamId, failed refetch falls back to snapshot resync; request-id guard on transcript loads; `./init.sh`, drift checks, strict typecheck, tests, build, dev smoke, and production preview pass from clean state. |
+| Maintainability | Is the code and documentation clear enough for the next session? | 2 | App-level `conversationWire.ts` isolates contract gaps, pure `conversationModel.ts` holds id discovery/transcript/stream normalization and immutable updates, `conversationDataSource.ts` wraps transport/store, presentational `ConversationStage` is SSR-testable, token-only CSS, catalog-driven copy; docs record app-level shapes, sidecar limits, hidden machinery, and composer-only input. |
+| Handoff readiness | Can a fresh session continue work from repo artifacts only? | 2 | Next step fe-020 documented with why, passing criteria, and invariants (preserve Cards, frame containment/bridge pinning, Tasks, Activity, Conversation read-only/stream/secret hiding); known limits (app-level SessionEvent/send_message/transcript shapes and raw snapshot session preservation, sidecar empty sessions/no endpoints, contract mirror drift, no transcript paging UI, hidden raw machinery, global composer only input, unused demo copy, Vite import warnings) captured in progress/handoff/quality. |
+
+### Verdict
+
+- Accept
+
+### Required Follow-Up
+
+- Missing evidence: none.
+- Required fixes: none.
+- Next review trigger: fe-020 completion.

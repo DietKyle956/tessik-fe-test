@@ -380,6 +380,24 @@ describe("ShellStage", () => {
     expect(html).toContain(getMessage("shell.destination.conversation"));
   });
 
+  test("renders supplied conversation content instead of the empty message", () => {
+    const html = renderToStaticMarkup(
+      <ShellStage
+        {...baseProps}
+        view="conversation"
+        conversationContent={
+          <div data-test-conversation="">conversation stage</div>
+        }
+      />,
+    );
+
+    expect(html).toContain("data-test-conversation");
+    expect(html).not.toContain(getMessage("shell.stage.conversation.empty"));
+    expect(html).not.toContain("data-stage-empty");
+    expect(html).toContain("data-composer-region");
+    expect(html).toContain("data-test-composer");
+  });
+
   test("renders destination headings for every view", () => {
     const views: readonly ShellView[] = [
       "cards",

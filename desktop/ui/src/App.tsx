@@ -16,6 +16,9 @@ import { createTransportCardDataSource } from "./cards/cardDataSource";
 import type { CardEffectIntent } from "./cards/cardWire";
 import Composer from "./composer/Composer";
 import { dispatchSendMessageCommand } from "./composer/commandDispatch";
+import { parseConversationSessionId } from "./conversation/conversationModel";
+import { createTransportConversationDataSource } from "./conversation/conversationDataSource";
+import ConversationStage from "./conversation/ConversationStage";
 import {
   beginComposerTurn,
   buildSendMessageCommand,
@@ -144,6 +147,19 @@ export default function App({
   const projects = useViewStore(store, (state) => state.projects);
   const tasksRaw = useViewStore(store, (state) => state.tasks);
   const dronesRaw = useViewStore(store, (state) => state.drones);
+  const sessions = useViewStore(store, (state) => state.sessions);
+  const conversationItems = useViewStore(
+    store,
+    (state) => state.conversationItems,
+  );
+  const conversationStatus = useViewStore(
+    store,
+    (state) => state.conversationStatus,
+  );
+  const mindSessionId = useMemo(
+    () => parseConversationSessionId(sessions),
+    [sessions],
+  );
   const projectOptions = useMemo(
     () => mapProjectSnapshotsToOptions(projects),
     [projects],
@@ -199,6 +215,13 @@ export default function App({
         : createTransportActivityDataSource(transport, store),
     [transport, store],
   );
+  const conversationDataSource = useMemo(
+    () =>
+      transport === null
+        ? null
+        : createTransportConversationDataSource(transport, store),
+    [transport, store],
+  );
   const [activityLoading, setActivityLoading] = useState(false);
   const [activityError, setActivityError] = useState(false);
   const activityRequestRef = useRef(0);
@@ -236,6 +259,56 @@ export default function App({
     },
     [],
   );
+  const [conversationLoading, setConversationLoading] = useState(false);
+  const [conversationError, setConversationError] = useState(false);
+  const conversationRequestRef = useRef(0);
+  const loadConversation = useCallback(async () => {
+    if (conversationDataSource === null || mindSessionId === null) {
+      return;
+    }
+    const requestId = conversationRequestRef.current + 1;
+    conversationRequestRef.current = requestId;
+    setConversationLoading(true);
+    setConversationError(false);
+    try {
+      await conversationDataSource.fetchTranscript(mindSessionId);
+      if (conversationRequestRef.current !== requestId) {
+        return;
+      }
+      setConversationLoading(false);
+    } catch {
+      if (conversationRequestRef.current !== requestId) {
+        return;
+      }
+      setConversationLoading(false);
+      setConversationError(true);
+    }
+  }, [conversationDataSource, mindSessionId]);
+  useEffect(() => {
+    if (
+      conversationDataSource === null ||
+      connectionStatus !== "live" ||
+      mindSessionId === null
+    ) {
+      conversationRequestRef.current += 1;
+      setConversationLoading(false);
+      setConversationError(false);
+      return;
+    }
+    void loadConversation();
+  }, [conversationDataSource, connectionStatus, mindSessionId, loadConversation]);
+  useEffect(
+    () => () => {
+      conversationRequestRef.current += 1;
+    },
+    [],
+  );
+  useEffect(() => {
+    if (transport === null) {
+      return;
+    }
+    transport.setConversationSession(mindSessionId);
+  }, [transport, mindSessionId]);
   const [openTarget, setOpenTarget] = useState<ActivityTarget | null>(null);
   const snapshot = useSyncExternalStore(
     controller.subscribe,
@@ -284,6 +357,13 @@ export default function App({
     }
     return subscribeStream(applyStreamUpdate);
   }, [subscribeStream, applyStreamUpdate]);
+
+  useEffect(() => {
+    if (!transport) {
+      return;
+    }
+    return transport.subscribeTurnUpdates(applyStreamUpdate);
+  }, [transport, applyStreamUpdate]);
 
   useEffect(() => {
     return wireShellMenu(menuSubscriber, dispatchShell);
@@ -435,6 +515,12 @@ export default function App({
     inputRef.current?.blur();
     if (onSendMessage) {
       onSendMessage(command);
+    } else if (conversationDataSource) {
+      void conversationDataSource
+        .sendMessage(command)
+        .catch(() =>
+          applyStreamUpdate({ type: "session_status", state: "idle" }),
+        );
     } else {
       dispatchSendMessageCommand(command);
     }
@@ -595,6 +681,15 @@ export default function App({
             initialSelectedTaskId={
               openTarget?.kind === "task" ? openTarget.taskId : null
             }
+          />
+        }
+        conversationContent={
+          <ConversationStage
+            items={conversationItems}
+            status={conversationStatus}
+            loading={conversationLoading}
+            error={conversationError}
+            onRetry={loadConversation}
           />
         }
         settingsSection={shellState.settingsSection}

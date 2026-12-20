@@ -121,6 +121,20 @@ export const MESSAGE_IDS = [
   "composer.steering.queuedFollowUp",
   "composer.steering.queuedSteering",
   "composer.steering.region",
+  "conversation.empty",
+  "conversation.error",
+  "conversation.loading",
+  "conversation.marker.contextCompacted",
+  "conversation.marker.modelChanged",
+  "conversation.marker.notice",
+  "conversation.marker.turnFailed",
+  "conversation.region",
+  "conversation.retry",
+  "conversation.speaker.citizen",
+  "conversation.speaker.mind",
+  "conversation.status.busy",
+  "conversation.status.compacting",
+  "conversation.status.exited",
   "demo.controls.bloomStrength",
   "demo.controls.motionTrail",
   "demo.controls.particleColor",
@@ -416,6 +430,20 @@ export type MessageParams = {
   "composer.steering.queuedFollowUp": { "count": string | number };
   "composer.steering.queuedSteering": { "count": string | number };
   "composer.steering.region": Record<never, never>;
+  "conversation.empty": Record<never, never>;
+  "conversation.error": Record<never, never>;
+  "conversation.loading": Record<never, never>;
+  "conversation.marker.contextCompacted": Record<never, never>;
+  "conversation.marker.modelChanged": Record<never, never>;
+  "conversation.marker.notice": Record<never, never>;
+  "conversation.marker.turnFailed": Record<never, never>;
+  "conversation.region": Record<never, never>;
+  "conversation.retry": Record<never, never>;
+  "conversation.speaker.citizen": Record<never, never>;
+  "conversation.speaker.mind": Record<never, never>;
+  "conversation.status.busy": Record<never, never>;
+  "conversation.status.compacting": Record<never, never>;
+  "conversation.status.exited": Record<never, never>;
   "demo.controls.bloomStrength": { "value": string | number };
   "demo.controls.motionTrail": { "value": string | number };
   "demo.controls.particleColor": Record<never, never>;
@@ -711,6 +739,20 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "composer.steering.queuedFollowUp": "Queued for next turn: {count}",
     "composer.steering.queuedSteering": "Queued to steer: {count}",
     "composer.steering.region": "Message delivery state",
+    "conversation.empty": "No conversation yet.",
+    "conversation.error": "Could not load the conversation.",
+    "conversation.loading": "Loading conversation...",
+    "conversation.marker.contextCompacted": "Earlier conversation was summarized.",
+    "conversation.marker.modelChanged": "The model for the Mind changed.",
+    "conversation.marker.notice": "Notice",
+    "conversation.marker.turnFailed": "The last turn did not finish.",
+    "conversation.region": "Conversation",
+    "conversation.retry": "Try again",
+    "conversation.speaker.citizen": "You",
+    "conversation.speaker.mind": "Mind",
+    "conversation.status.busy": "Mind is thinking...",
+    "conversation.status.compacting": "Mind is compacting the conversation...",
+    "conversation.status.exited": "This conversation has ended.",
     "demo.controls.bloomStrength": "Bloom Strength: {value}",
     "demo.controls.motionTrail": "Motion Trail: {value}",
     "demo.controls.particleColor": "Particle Color:",

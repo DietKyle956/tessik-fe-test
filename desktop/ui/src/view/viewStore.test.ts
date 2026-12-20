@@ -27,6 +27,8 @@ import {
   mapTaskSnapshotsToShellItems,
   mapTaskSnapshotsToTaskRecords,
   selectActivityEvents,
+  selectConversationItems,
+  selectConversationStatus,
   selectDroneRecords,
   selectShellActivity,
   selectShellCards,
@@ -47,6 +49,7 @@ import {
   createEmptyActivityPayload,
   type ActivityEventRecord,
 } from "../activity/activityWire";
+import type { ConversationItem } from "../conversation/conversationWire";
 
 function makeActivityRecord(
   overrides: Partial<ActivityEventRecord> = {},
@@ -1172,6 +1175,29 @@ describe("viewStore task and drone records", () => {
     expect(selectDroneRecords(state)).toEqual([droneRecordFixture]);
   });
 
+  test("applySnapshot preserves raw sessions supplied through entities", () => {
+    const store = createViewStore();
+    const snapshot: Snapshot = {
+      ...snapshotFixture,
+      sessions: [{}],
+    };
+    const rawSessions = [
+      { id: "session-1", kind: "mind", status: "open" },
+    ];
+
+    store.getState().applySnapshot(snapshot, { sessions: rawSessions });
+    const state = store.getState();
+
+    expect(state.snapshot).toBe(snapshot);
+    expect(state.sessions).toEqual(rawSessions);
+    expect(state.sessions).not.toBe(rawSessions);
+    expect(state.sessions[0]).toEqual({
+      id: "session-1",
+      kind: "mind",
+      status: "open",
+    });
+  });
+
   test("upsertTaskRecord replaces an existing task and appends new tasks without touching snapshot", () => {
     const store = createViewStore();
     store.getState().applySnapshot(snapshotFixture, {
@@ -1236,5 +1262,116 @@ describe("viewStore task and drone records", () => {
     expect(store.getState().drones).toHaveLength(2);
     expect(selectDroneRecords(store.getState())).toEqual([updated, appended]);
     expect(store.getState().snapshot).toBe(before.snapshot);
+  });
+});
+
+describe("viewStore conversation", () => {
+  test("starts with an empty conversation and idle status", () => {
+    const store = createViewStore();
+    const state = store.getState();
+
+    expect(state.conversationItems).toEqual([]);
+    expect(state.conversationStatus).toBe("idle");
+    expect(selectConversationItems(state)).toEqual([]);
+    expect(selectConversationStatus(state)).toBe("idle");
+  });
+
+  test("applyConversationHistory replaces items with a shallow copy", () => {
+    const store = createViewStore();
+    const first: ConversationItem[] = [
+      { kind: "message", id: "msg-1", speaker: "citizen", text: "Hello" },
+      { kind: "marker", id: "marker-1", marker: "notice", text: "Note" },
+    ];
+    const second: ConversationItem[] = [
+      { kind: "message", id: "msg-2", speaker: "mind", text: "Hi" },
+    ];
+
+    store.getState().applyConversationHistory(first);
+    const afterFirst = store.getState();
+    expect(afterFirst.conversationItems).toEqual(first);
+    expect(afterFirst.conversationItems).not.toBe(first);
+    expect(selectConversationItems(afterFirst)).toBe(
+      afterFirst.conversationItems,
+    );
+
+    store.getState().applyConversationHistory(second);
+    const afterSecond = store.getState();
+    expect(afterSecond.conversationItems).toEqual(second);
+    expect(afterSecond.conversationItems).not.toBe(second);
+    expect(afterSecond.conversationStatus).toBe("idle");
+  });
+
+  test("applyConversationUpdate applies item, delta, and status updates", () => {
+    const store = createViewStore();
+
+    store.getState().applyConversationUpdate({
+      kind: "item",
+      item: { kind: "message", id: "msg-1", speaker: "mind", text: "Hel" },
+    });
+    expect(store.getState().conversationItems).toEqual([
+      { kind: "message", id: "msg-1", speaker: "mind", text: "Hel" },
+    ]);
+
+    store.getState().applyConversationUpdate({
+      kind: "delta",
+      messageId: "msg-1",
+      delta: "lo",
+    });
+    expect(store.getState().conversationItems).toEqual([
+      {
+        kind: "message",
+        id: "msg-1",
+        speaker: "mind",
+        text: "Hello",
+        streaming: true,
+      },
+    ]);
+    expect(store.getState().conversationStatus).toBe("idle");
+
+    store.getState().applyConversationUpdate({
+      kind: "status",
+      status: "busy",
+    });
+    expect(store.getState().conversationStatus).toBe("busy");
+    expect(selectConversationStatus(store.getState())).toBe("busy");
+
+    store.getState().applyConversationUpdate({
+      kind: "status",
+      status: "busy",
+    });
+    const unchanged = store.getState();
+    store.getState().applyConversationUpdate({
+      kind: "status",
+      status: "busy",
+    });
+    expect(store.getState()).toBe(unchanged);
+  });
+
+  test("applySnapshot and reset clear conversation items and status", () => {
+    const store = createViewStore();
+    store.getState().applyConversationHistory([
+      { kind: "message", id: "msg-1", speaker: "citizen", text: "Hello" },
+    ]);
+    store.getState().applyConversationUpdate({
+      kind: "status",
+      status: "compacting",
+    });
+    expect(store.getState().conversationItems).toHaveLength(1);
+    expect(store.getState().conversationStatus).toBe("compacting");
+
+    store.getState().applySnapshot(snapshotFixture);
+    expect(store.getState().conversationItems).toEqual([]);
+    expect(store.getState().conversationStatus).toBe("idle");
+
+    store.getState().applyConversationHistory([
+      { kind: "message", id: "msg-2", speaker: "mind", text: "Again" },
+    ]);
+    store.getState().applyConversationUpdate({
+      kind: "status",
+      status: "busy",
+    });
+    store.getState().reset();
+    expect(store.getState().conversationItems).toEqual([]);
+    expect(store.getState().conversationStatus).toBe("idle");
   });
 });

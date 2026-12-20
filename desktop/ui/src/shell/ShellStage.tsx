@@ -22,6 +22,7 @@ export interface ShellStageProps {
   cardsContent?: ReactNode;
   tasksContent?: ReactNode;
   activityContent?: ReactNode;
+  conversationContent?: ReactNode;
   settingsSection?: SettingsSection;
 }
 
@@ -43,6 +44,7 @@ export default function ShellStage({
   cardsContent,
   tasksContent,
   activityContent,
+  conversationContent,
   settingsSection,
 }: ShellStageProps) {
   const headingLabel = getMessage(VIEW_HEADINGS[view]);
@@ -102,11 +104,12 @@ export default function ShellStage({
       break;
     }
     case "conversation":
-      body = (
-        <p className="shell-stage-empty" data-stage-empty="">
-          {getMessage("shell.stage.conversation.empty")}
-        </p>
-      );
+      body =
+        conversationContent ?? (
+          <p className="shell-stage-empty" data-stage-empty="">
+            {getMessage("shell.stage.conversation.empty")}
+          </p>
+        );
       break;
     case "settings":
       body = null;

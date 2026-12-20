@@ -1,5 +1,6 @@
 import {
   ClientFrameKind,
+  StreamTopicKind,
   decodeCommandResponse,
   decodeSnapshot,
   dispatchCommand,
@@ -8,6 +9,8 @@ import {
   dispatchServerFrame,
   encodeCommandRequest,
   encodeHelloFrame,
+  encodeSubscribeStreamFrame,
+  encodeUnsubscribeStreamFrame,
 } from "../contract/generated";
 import type {
   CardRevision,
@@ -61,6 +64,20 @@ import {
   type ActivityEventParseOutcome,
   type ActivityEventRecord,
 } from "../activity/activityWire";
+import type {
+  ComposerStreamUpdate,
+  SendMessageCommand,
+} from "../composer/composerState";
+import {
+  parseConversationStreamEvent,
+  parseConversationTranscript,
+} from "../conversation/conversationModel";
+import type {
+  ConversationItem,
+  ConversationStreamParseOutcome,
+  ConversationTranscriptParseOutcome,
+  SendMessageResult,
+} from "../conversation/conversationWire";
 import {
   buildHttpUrl,
   buildWebSocketUrl,
@@ -121,6 +138,16 @@ export interface HubTransport {
   fetchActivityEvents(): Promise<
     CardReadOutcome<readonly ActivityEventRecord[]>
   >;
+  subscribeTurnUpdates(
+    listener: (update: ComposerStreamUpdate) => void,
+  ): () => void;
+  fetchConversationTranscript(
+    sessionId: string,
+  ): Promise<CardReadOutcome<readonly ConversationItem[]>>;
+  setConversationSession(sessionId: string | null): void;
+  sendMessage(
+    command: SendMessageCommand,
+  ): Promise<CardReadOutcome<SendMessageResult>>;
 }
 
 export interface HubTransportOptions {
@@ -141,6 +168,12 @@ interface ActiveSession {
   settled: boolean;
   resolve: (outcome: SessionOutcome) => void;
   dispose: () => void;
+  welcomeReceived: boolean;
+  conversationStreamId: string | null;
+  conversationStreamSessionId: string | null;
+  conversationStreamSeq: number;
+  conversationResyncInFlight: boolean;
+  conversationResyncToken: number;
 }
 
 const FATAL_CLOSE_CODES: ReadonlySet<number> = new Set([4400, 4401, 4403]);
@@ -361,6 +394,8 @@ export function createHubTransport(
   let waitTimer: ReturnType<typeof setTimeout> | null = null;
   let waitCancel: (() => void) | null = null;
   let activeSession: ActiveSession | null = null;
+  let activeConversationSessionId: string | null = null;
+  const turnUpdateListeners = new Set<(update: ComposerStreamUpdate) => void>();
   let config: HubConnectionConfig | null = null;
   let configPromise: Promise<HubConnectionConfig> | null = null;
 
@@ -448,6 +483,200 @@ export function createHubTransport(
     }
   }
 
+  function sendClientFrame(session: ActiveSession, text: string): void {
+    if (session.settled) {
+      return;
+    }
+    try {
+      const result = session.connection.send(text);
+      if (result !== undefined) {
+        void Promise.resolve(result).catch(() => {
+          if (!session.settled) {
+            settleSession(session, { kind: "closed" }, false);
+          }
+        });
+      }
+    } catch {
+      if (!session.settled) {
+        settleSession(session, { kind: "closed" }, false);
+      }
+    }
+  }
+
+  function clearConversationStream(
+    session: ActiveSession,
+    sendUnsubscribe: boolean,
+  ): void {
+    const streamId = session.conversationStreamId;
+    session.conversationStreamId = null;
+    session.conversationStreamSessionId = null;
+    session.conversationStreamSeq = 0;
+    if (sendUnsubscribe && streamId !== null) {
+      sendClientFrame(
+        session,
+        encodeUnsubscribeStreamFrame({
+          kind: ClientFrameKind.UnsubscribeStream,
+          streamId,
+        }),
+      );
+    }
+  }
+
+  function subscribeConversationStream(
+    session: ActiveSession,
+    sessionId: string,
+  ): void {
+    const streamId = generateCommandId();
+    session.conversationStreamId = streamId;
+    session.conversationStreamSessionId = sessionId;
+    session.conversationStreamSeq = 0;
+    sendClientFrame(
+      session,
+      encodeSubscribeStreamFrame({
+        kind: ClientFrameKind.SubscribeStream,
+        streamId,
+        topic: { kind: StreamTopicKind.Session, sessionId },
+      }),
+    );
+  }
+
+  function scheduleConversationStreamResync(
+    session: ActiveSession,
+    sessionId: string,
+  ): void {
+    if (
+      session.settled ||
+      !session.welcomeReceived ||
+      session.conversationResyncInFlight
+    ) {
+      return;
+    }
+    const streamId = session.conversationStreamId;
+    if (streamId === null || session.conversationStreamSessionId !== sessionId) {
+      return;
+    }
+    session.conversationResyncInFlight = true;
+    const token = session.conversationResyncToken + 1;
+    session.conversationResyncToken = token;
+    void (async () => {
+      try {
+        const outcome = await fetchConversationTranscript(sessionId);
+        if (
+          session.settled ||
+          activeSession !== session ||
+          !session.welcomeReceived ||
+          activeConversationSessionId !== sessionId ||
+          session.conversationStreamId !== streamId
+        ) {
+          return;
+        }
+        if (outcome.kind !== "ok") {
+          requestResync(session, "conversation_stream_resync_failed");
+          return;
+        }
+        clearConversationStream(session, true);
+        subscribeConversationStream(session, sessionId);
+      } finally {
+        if (session.conversationResyncToken === token) {
+          session.conversationResyncInFlight = false;
+        }
+      }
+    })();
+  }
+
+  function handleConversationStreamFrame(
+    session: ActiveSession,
+    rawFrame: string,
+  ): boolean {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawFrame);
+    } catch {
+      return false;
+    }
+    if (!isObjectRecord(parsed) || parsed["kind"] !== "stream") {
+      return false;
+    }
+    const streamId = parsed["streamId"];
+    if (typeof streamId !== "string" || streamId.length === 0) {
+      return true;
+    }
+    const activeStreamId = session.conversationStreamId;
+    const sessionId = session.conversationStreamSessionId;
+    if (
+      !session.welcomeReceived ||
+      activeStreamId === null ||
+      sessionId === null ||
+      streamId !== activeStreamId
+    ) {
+      return true;
+    }
+    if (session.conversationResyncInFlight) {
+      return true;
+    }
+    const streamSeq = parsed["streamSeq"];
+    if (
+      typeof streamSeq !== "number" ||
+      !Number.isInteger(streamSeq) ||
+      streamSeq < 1
+    ) {
+      scheduleConversationStreamResync(session, sessionId);
+      return true;
+    }
+    if (streamSeq <= session.conversationStreamSeq) {
+      return true;
+    }
+    if (streamSeq !== session.conversationStreamSeq + 1) {
+      scheduleConversationStreamResync(session, sessionId);
+      return true;
+    }
+    let outcome: ConversationStreamParseOutcome;
+    try {
+      outcome = parseConversationStreamEvent(parsed["payload"]);
+    } catch {
+      scheduleConversationStreamResync(session, sessionId);
+      return true;
+    }
+    if (outcome.kind !== "ok") {
+      scheduleConversationStreamResync(session, sessionId);
+      return true;
+    }
+    session.conversationStreamSeq = streamSeq;
+    for (const update of outcome.updates) {
+      store.getState().applyConversationUpdate(update);
+    }
+    if (outcome.composerUpdates.length > 0) {
+      const listeners = [...turnUpdateListeners];
+      for (const composerUpdate of outcome.composerUpdates) {
+        for (const listener of listeners) {
+          listener(composerUpdate);
+        }
+      }
+    }
+    return true;
+  }
+
+  function setConversationSession(sessionId: string | null): void {
+    const normalized =
+      typeof sessionId === "string" && sessionId.trim().length > 0
+        ? sessionId.trim()
+        : null;
+    if (normalized === activeConversationSessionId) {
+      return;
+    }
+    activeConversationSessionId = normalized;
+    const session = activeSession;
+    if (session === null || session.settled || !session.welcomeReceived) {
+      return;
+    }
+    session.conversationResyncToken += 1;
+    session.conversationResyncInFlight = false;
+    clearConversationStream(session, true);
+    if (normalized !== null) {
+      subscribeConversationStream(session, normalized);
+    }
+  }
+
   async function fetchSnapshot(
     configValue: HubConnectionConfig,
   ): Promise<
@@ -490,6 +719,7 @@ export function createHubTransport(
             projects: readArray("projects"),
             tasks: readArray("tasks"),
             drones: readArray("drones"),
+            sessions: readArray("sessions"),
           },
         };
       } catch (error) {
@@ -544,6 +774,12 @@ export function createHubTransport(
         settled: false,
         resolve,
         dispose: () => {},
+        welcomeReceived: false,
+        conversationStreamId: null,
+        conversationStreamSessionId: null,
+        conversationStreamSeq: 0,
+        conversationResyncInFlight: false,
+        conversationResyncToken: 0,
       };
       activeSession = session;
 
@@ -620,6 +856,10 @@ export function createHubTransport(
           return;
         }
 
+        if (handleConversationStreamFrame(session, raw)) {
+          return;
+        }
+
         if (handleAppActivityEvent(session, raw)) {
           return;
         }
@@ -655,7 +895,14 @@ export function createHubTransport(
               requestResync(session, "cursor_out_of_range");
               return;
             }
+            session.welcomeReceived = true;
             store.getState().setStatus("live");
+            if (activeConversationSessionId !== null) {
+              subscribeConversationStream(
+                session,
+                activeConversationSessionId,
+              );
+            }
             return;
           }
           case "event": {
@@ -1676,6 +1923,321 @@ export function createHubTransport(
     }
   }
 
+  function subscribeTurnUpdates(
+    listener: (update: ComposerStreamUpdate) => void,
+  ): () => void {
+    turnUpdateListeners.add(listener);
+    return () => {
+      turnUpdateListeners.delete(listener);
+    };
+  }
+
+  async function fetchConversationTranscript(
+    sessionId: string,
+  ): Promise<CardReadOutcome<readonly ConversationItem[]>> {
+    let configValue: HubConnectionConfig;
+    try {
+      configValue = await loadConfig();
+    } catch (error) {
+      return {
+        kind: "error",
+        error: mapException(error, config?.token ?? ""),
+      };
+    }
+
+    try {
+      const response = await host.fetch({
+        method: "GET",
+        url: buildHttpUrl(
+          configValue,
+          `/api/sessions/${encodeURIComponent(sessionId)}/transcript`,
+        ),
+        headers: {
+          Authorization: `Bearer ${configValue.token}`,
+          Accept: "application/json",
+        },
+      });
+      if (response.status !== 200) {
+        return {
+          kind: "error",
+          error: mapHttpError(response.bodyText, configValue.token),
+        };
+      }
+
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(response.bodyText);
+      } catch (error) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            "conversation transcript",
+            errorMessage(error),
+            configValue.token,
+          ),
+        };
+      }
+
+      let outcome: ConversationTranscriptParseOutcome;
+      try {
+        outcome = parseConversationTranscript(parsed);
+      } catch (error) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            "conversation transcript",
+            errorMessage(error),
+            configValue.token,
+          ),
+        };
+      }
+      if (outcome.kind !== "ok") {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            "conversation transcript",
+            outcome.reason,
+            configValue.token,
+          ),
+        };
+      }
+      store.getState().applyConversationHistory(outcome.items);
+      return { kind: "ok", value: outcome.items };
+    } catch (error) {
+      return {
+        kind: "error",
+        error: mapException(error, configValue.token),
+      };
+    }
+  }
+
+  async function sendMessage(
+    command: SendMessageCommand,
+  ): Promise<CardReadOutcome<SendMessageResult>> {
+    const payload = command.payload;
+    if (payload.text.trim().length === 0) {
+      return {
+        kind: "error",
+        error: {
+          code: "invalid_command",
+          message: "message text is empty",
+          retryable: false,
+          generic: false,
+        },
+      };
+    }
+
+    const requestContent: Record<string, unknown> = { text: payload.text };
+    if (payload.projectId !== undefined) {
+      requestContent["projectId"] = payload.projectId;
+    }
+    if (payload.taskId !== undefined) {
+      requestContent["taskId"] = payload.taskId;
+    }
+    if (payload.cardId !== undefined) {
+      requestContent["cardId"] = payload.cardId;
+    }
+    const commandId = generateCommandId();
+    const requestBody = `${JSON.stringify({
+      commandId,
+      command: { type: "send_message", content: requestContent },
+    })}\n`;
+
+    let configValue: HubConnectionConfig;
+    try {
+      configValue = await loadConfig();
+    } catch (error) {
+      return {
+        kind: "error",
+        error: mapException(error, config?.token ?? ""),
+      };
+    }
+
+    try {
+      const response = await host.fetch({
+        method: "POST",
+        url: buildHttpUrl(configValue, "/api/commands"),
+        headers: {
+          Authorization: `Bearer ${configValue.token}`,
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: requestBody,
+      });
+      if (response.status !== 200) {
+        return {
+          kind: "error",
+          error: mapHttpError(response.bodyText, configValue.token),
+        };
+      }
+
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(response.bodyText);
+      } catch (error) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            "send_message",
+            errorMessage(error),
+            configValue.token,
+          ),
+        };
+      }
+      if (!isObjectRecord(parsed)) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            "send_message",
+            "response is not an object",
+            configValue.token,
+          ),
+        };
+      }
+      if (parsed["commandId"] !== commandId) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            "send_message",
+            "command response id mismatch",
+            configValue.token,
+          ),
+        };
+      }
+      const result = parsed["result"];
+      if (!isObjectRecord(result)) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            "send_message",
+            "result is not an object",
+            configValue.token,
+          ),
+        };
+      }
+      if (result["type"] !== "message_sent") {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            "send_message",
+            "result type mismatch",
+            configValue.token,
+          ),
+        };
+      }
+      const responseContent = result["content"];
+      if (!isObjectRecord(responseContent)) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            "send_message",
+            "result content is not an object",
+            configValue.token,
+          ),
+        };
+      }
+
+      const pickCreatedAt = (): string | undefined => {
+        const candidates: readonly unknown[] = [
+          responseContent["createdAt"],
+          responseContent["created_at"],
+          parsed["createdAt"],
+          parsed["created_at"],
+        ];
+        for (const candidate of candidates) {
+          if (typeof candidate === "string" && candidate.length > 0) {
+            return candidate;
+          }
+        }
+        return undefined;
+      };
+
+      let entryValue: unknown;
+      for (const key of ["entry", "userMessage", "user_message"]) {
+        const candidate = responseContent[key];
+        if (candidate !== undefined && candidate !== null) {
+          entryValue = candidate;
+          break;
+        }
+      }
+
+      let createdAt: string | undefined = pickCreatedAt();
+      if (isObjectRecord(entryValue)) {
+        for (const key of ["createdAt", "created_at"]) {
+          const candidate = entryValue[key];
+          if (typeof candidate === "string" && candidate.length > 0) {
+            createdAt = candidate;
+            break;
+          }
+        }
+      }
+
+      if (entryValue !== undefined) {
+        let entryOutcome: ConversationStreamParseOutcome | null = null;
+        try {
+          entryOutcome = parseConversationStreamEvent(entryValue);
+        } catch {
+          entryOutcome = null;
+        }
+        if (entryOutcome !== null && entryOutcome.kind === "ok") {
+          let messageItem: { id: string; text: string } | null = null;
+          for (const update of entryOutcome.updates) {
+            if (
+              update.kind === "item" &&
+              update.item.kind === "message" &&
+              update.item.speaker === "citizen"
+            ) {
+              messageItem = update.item;
+              break;
+            }
+          }
+          if (messageItem !== null) {
+            return {
+              kind: "ok",
+              value: {
+                messageId: messageItem.id,
+                text: messageItem.text,
+                ...(createdAt !== undefined ? { createdAt } : {}),
+              },
+            };
+          }
+        }
+      }
+
+      const messageId =
+        responseContent["messageId"] ?? responseContent["message_id"];
+      if (typeof messageId === "string" && messageId.trim().length > 0) {
+        const responseText = responseContent["text"];
+        const text =
+          typeof responseText === "string" && responseText.trim().length > 0
+            ? responseText
+            : payload.text;
+        return {
+          kind: "ok",
+          value: {
+            messageId,
+            text,
+            ...(createdAt !== undefined ? { createdAt } : {}),
+          },
+        };
+      }
+
+      return {
+        kind: "error",
+        error: invalidResponseError(
+          "send_message",
+          "result payload is invalid",
+          configValue.token,
+        ),
+      };
+    } catch (error) {
+      return {
+        kind: "error",
+        error: mapException(error, configValue.token),
+      };
+    }
+  }
+
   return {
     start,
     stop,
@@ -1692,5 +2254,9 @@ export function createHubTransport(
     steerDrone,
     cancelDrone,
     fetchActivityEvents,
+    subscribeTurnUpdates,
+    fetchConversationTranscript,
+    setConversationSession,
+    sendMessage,
   };
 }
