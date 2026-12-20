@@ -1,6 +1,6 @@
 {
   "project": "tessik-fe-test",
-  "last_updated": "2026-12-19",
+  "last_updated": "2026-12-20",
   "rules": {
     "single_active_feature": true,
     "passing_requires_evidence": true,
@@ -339,7 +339,7 @@
       "area": "cards",
       "title": "Implement the Cards stage with host chrome, pager, Replies, and evidence",
       "user_visible_behavior": "Cards shows one current open Card at a time centered on the stage with trusted host chrome: a chip derived from actions (non-empty = decision, empty/absent = note), title, author and scope, pager, footer actions with default/danger styling, Replies thread and inline reply field, evidence rows (whatChanged, verified, risk, notDone), check rows with statuses, before/after pictures with alt text, artifact and external-link openers, expand, and find. Open decision Cards come first oldest-first, then notes; the pager and [/] move between Cards; answering or withdrawing advances to the next open Card; answered and withdrawn Cards stay reachable through a quiet History toggle; read state is set only when the Card is displayed and the window is focused; effect-bearing actions dispatch by typed effect kind and never by action id, including open_provider_settings routing to the matching Settings section.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Seed open decision Cards, open notes, and answered/withdrawn Cards; verify ordering, pager, and auto-advance after answer or withdraw.",
         "Verify read state is set only while the Card is displayed and the window focused, and Card reads stay out of Activity.",
@@ -347,8 +347,12 @@
         "Verify Replies, evidence fields, checks, pictures with alt text, and artifact openers render from the Card revision/evidence and replies never resolve a Card.",
         "Open History and verify past Cards show the revision, evidence, and thread they closed with."
       ],
-      "evidence": [],
-      "notes": "ADR 0006 and ADR 0009 Cards stage. Host chrome is trusted React outside the body frame; effect-bearing actions live only in host chrome. Four ADR 0005 cut-off effects plus Task/delivery effects through the shared typed union. Artifact bytes are fetched by host chrome through authenticated GET /api/artifacts/:artifactId, never inside the frame."
+      "evidence": [
+        "[2026-12-20T12:36:00Z] tokens:check/messages:check up to date; strict tsc exit 0; 662 Bun tests pass / 0 fail across 29 files (268,717 expect calls); Vite build 59 modules (31.30 kB CSS, 794.87 kB main); ./init.sh verify-state passes; contract:check ok (80 files) at clean TES-55 mirror refresh.",
+        "[2026-12-20T12:36:00Z] Seeded mock-Hub dev browser smoke: open decisions oldest-first then note with pager 1 of 6; Decision/Note chips, author/scope; read only while displayed+focused (0 unfocused, 1 on focus, 0 blurred next card, 1 on focus); Activity quiet; evidence rows, 5 check statuses, before/after img alt text + New badge, authenticated artifact GETs/viewer with no token in URLs/localStorage; safe https link opener only; Replies appended via reply_to_card while Card stayed open with 0 answer_card; Mod+F find highlight and Expand/Esc; bracket pager.",
+        "[2026-12-20T12:36:00Z] Card action/effect smoke: stale-revision click refused with 0 answer_card then Version 2 body reloaded and alert cleared; answer_card dispatch routed open_provider_settings to Settings providers with navigate_settings intent; retry_turn/use_other_provider/start_new_session intents emitted; default/danger classes; reply choice no effect; withdraw_card auto-advanced to quiet empty; History Past answered Card Version 2 evidence/thread no actions and Past withdrawn Card Version 1; card rect 832x454 within 1280x800 with internal scroll; 0 page errors and 0 console errors/warnings."
+      ],
+      "notes": "ADR 0006 and ADR 0009 Cards stage. Host chrome is trusted React outside the body frame; effect-bearing actions live only in host chrome. Four ADR 0005 cut-off effects plus Task/delivery effects through the shared typed union. Artifact bytes are fetched by host chrome through authenticated GET /api/artifacts/:artifactId, never inside the frame.\n[2026-12-20T12:21:19Z] Starting Cards stage host chrome, pager, Replies, evidence, read state, history, and action dispatch per ADR 0006/0009."
     },
     {
       "id": "fe-015",

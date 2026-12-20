@@ -274,3 +274,24 @@ Use this rubric after implementation and before final acceptance.
 - Missing evidence: none.
 - Required fixes: none.
 - Next review trigger: fe-014 completion.
+
+## Review: fe-014 (2026-12-20)
+
+| Category | Question | Score (0-2) | Notes |
+| --- | --- | --- | --- |
+| Correctness | Does the implemented behavior match the requested feature? | 2 | Cards stage renders one open Card centered with trusted React host chrome: Decision/Note chip derived from actions, title, author/scope, pager and `[`/`]`, open decisions oldest-first then notes, auto-advance after answer/withdraw, quiet History toggle showing closed Cards with revision/evidence/thread and no actions, focused-display-only quiet read state, typed effect dispatch with open_provider_settings routing to Settings providers and stale-revision refusal, Withdraw, Replies thread plus inline reply without resolution, evidence rows/checks/before-after pictures with alt text, host-owned authenticated artifact viewer/prefetch, safe external links, escaped body preview, Expand, and Mod+F find highlights. Transport/view store support card detail/revision/messages/artifact reads, host read/reply commands, and revised/withdrawn events. |
+| Verification | Did the required checks actually run, with evidence? | 2 | messages:gen, tokens:check, messages:check, strict tsc, 662 Bun tests (0 fail across 29 files, 268,717 expect calls), Vite build 59 modules, `./init.sh`; `contract:check ok (80 files)` at clean TES-55 mirror refresh; seeded mock-Hub Vite dev browser smoke verified ordering/pager `1 of 6`, focus/blur read gating and Activity silence, evidence/checks/pictures alt/New, authenticated artifact GETs and viewer, safe link, Replies non-resolution, find/expand/Escape, bracket pager, stale-revision refusal then Version 2 reload with cleared alert, all four typed effect intents, Settings providers routing, default/danger actions, reply choice, withdraw to empty state, History past Cards, layout inside 1280x800 with internal scroll, token audit, and 0 page/console errors. |
+| Scope discipline | Did the session stay inside the chosen feature scope? | 2 | Changes limited to Cards wire/model/data source/stage components and styles/copy, transport/view store card read/event/command support, shell settingsSection/cardsContent wiring, App integration, refreshed clean-TES-55 contract mirror, and required docs/state artifacts; sandboxed body frames and bridge remain fe-015/fe-016. |
+| Reliability | Does the result survive restart or rerun without repair? | 2 | Pure deterministic model/reducers with strict parsers and stale guards; monotonic read state and revision-gated detail merge; mock-Hub state and browser reload reset cleanly; `./init.sh`, drift checks, and contract tests pass from clean state. `contract:check` drift is isolated to the dirty sibling working tree (TES-56/57). |
+| Maintainability | Is the code and documentation clear enough for the next session? | 2 | `cards/cardWire.ts`, pure `cardModel.ts`, `cardDataSource.ts`, `CardHostChrome` presentational component, and `CardsStage` container separate display/effects/network; token-only CSS constrained to internal card scroll; catalog-driven plain-language copy; progress/handoff/quality docs record app-level contract gaps and fe-015/016 boundary. |
+| Handoff readiness | Can a fresh session continue work from repo artifacts only? | 2 | Next step fe-015, contract mirror base (clean TES-55), body-frame/bridge scope boundaries, sidecar stub limitation, and dirty sibling contract drift documented in progress/handoff. |
+
+### Verdict
+
+- Accept
+
+### Required Follow-Up
+
+- Missing evidence: none.
+- Required fixes: none.
+- Next review trigger: fe-015 completion.

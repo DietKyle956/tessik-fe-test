@@ -1,3 +1,5 @@
+import { SETTINGS_SECTIONS, type SettingsSection } from "../cards/cardWire";
+
 export type ShellDestination = "cards" | "tasks" | "activity" | "settings";
 export type ShellView = ShellDestination | "conversation";
 
@@ -15,10 +17,15 @@ export interface ShellState {
   returnDestination: ShellDestination;
   projectFocus: string | null;
   paletteOpen: boolean;
+  settingsSection: SettingsSection;
 }
 
 export type ShellAction =
-  | { type: "navigate"; destination: ShellDestination }
+  | {
+      type: "navigate";
+      destination: ShellDestination;
+      settingsSection?: SettingsSection;
+    }
   | { type: "openConversation" }
   | { type: "closeConversation" }
   | { type: "setProjectFocus"; projectId: string | null }
@@ -62,8 +69,21 @@ function normalizeProjectFocus(projectId: string | null | undefined): string | n
   return trimmed.length > 0 ? trimmed : null;
 }
 
+function normalizeSettingsSection(
+  section: SettingsSection | undefined,
+): SettingsSection {
+  return section !== undefined &&
+    (SETTINGS_SECTIONS as readonly string[]).includes(section)
+    ? section
+    : "general";
+}
+
 export function createShellState(
-  initial: { view?: ShellDestination; projectFocus?: string | null } = {},
+  initial: {
+    view?: ShellDestination;
+    projectFocus?: string | null;
+    settingsSection?: SettingsSection;
+  } = {},
 ): ShellState {
   const view = initial.view ?? DEFAULT_SHELL_DESTINATION;
   return {
@@ -71,15 +91,21 @@ export function createShellState(
     returnDestination: view,
     projectFocus: normalizeProjectFocus(initial.projectFocus),
     paletteOpen: false,
+    settingsSection: normalizeSettingsSection(initial.settingsSection),
   };
 }
 
 export function reduceShellState(state: ShellState, action: ShellAction): ShellState {
   switch (action.type) {
     case "navigate": {
+      const settingsSection =
+        action.destination === "settings" && action.settingsSection !== undefined
+          ? action.settingsSection
+          : state.settingsSection;
       if (
         state.view === action.destination &&
         state.returnDestination === action.destination &&
+        state.settingsSection === settingsSection &&
         !state.paletteOpen
       ) {
         return state;
@@ -88,6 +114,7 @@ export function reduceShellState(state: ShellState, action: ShellAction): ShellS
         ...state,
         view: action.destination,
         returnDestination: action.destination,
+        settingsSection,
         paletteOpen: false,
       };
     }

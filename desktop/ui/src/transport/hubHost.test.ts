@@ -58,6 +58,7 @@ describe("createTauriHubHost", () => {
     const host = createTauriHubHost();
     expect(typeof host.readHubConfig).toBe("function");
     expect(typeof host.fetch).toBe("function");
+    expect(typeof host.fetchBytes).toBe("function");
     expect(typeof host.connectWebSocket).toBe("function");
   });
 
@@ -141,6 +142,77 @@ describe("createTauriHubHost", () => {
       headers: { Accept: "application/json" },
     });
     expect(captured.hadBody).toBe(false);
+  });
+
+  test("fetchBytes forwards method, copied headers, body, bytes, and content type", async () => {
+    const calls: Array<{
+      input: string;
+      init: { method: string; headers: Record<string, string>; body?: string };
+    }> = [];
+    const bytes = Uint8Array.from([0, 1, 127, 255]);
+    const host = createTauriHubHost({
+      fetchBytes: async (input, init) => {
+        calls.push({ input, init });
+        return {
+          status: 200,
+          arrayBuffer: async () => bytes.buffer.slice(0) as ArrayBuffer,
+          headers: {
+            get: (name) =>
+              name.toLowerCase() === "content-type" ? "image/png" : null,
+          },
+        };
+      },
+    });
+
+    const headers = Object.freeze({ Authorization: "Bearer secret-token" });
+    expect(host.fetchBytes).toBeDefined();
+    const response = await host.fetchBytes?.({
+      method: "POST",
+      url: "http://127.0.0.1:8787/api/artifacts/art-1",
+      headers,
+      body: '{"ok":true}',
+    });
+
+    expect(response).toEqual({
+      status: 200,
+      bodyBytes: bytes,
+      contentType: "image/png",
+    });
+    expect(calls).toHaveLength(1);
+    const call = calls[0];
+    if (call === undefined) {
+      throw new Error("expected fetchBytes to be called");
+    }
+    expect(call.input).toBe("http://127.0.0.1:8787/api/artifacts/art-1");
+    expect(call.init).toEqual({
+      method: "POST",
+      headers: { Authorization: "Bearer secret-token" },
+      body: '{"ok":true}',
+    });
+    expect(call.init.headers).not.toBe(headers);
+  });
+
+  test("fetchBytes decodes bodyText for non-200 responses and omits missing content type", async () => {
+    const host = createTauriHubHost({
+      fetchBytes: async () => ({
+        status: 404,
+        arrayBuffer: async () =>
+          new TextEncoder()
+            .encode('{"error":{"code":"not_found"}}')
+            .buffer.slice(0) as ArrayBuffer,
+      }),
+    });
+
+    const response = await host.fetchBytes?.({
+      method: "GET",
+      url: "http://127.0.0.1:8787/api/artifacts/missing",
+      headers: { Accept: "application/json" },
+    });
+
+    expect(response?.status).toBe(404);
+    expect(response?.bodyText).toBe('{"error":{"code":"not_found"}}');
+    expect(response?.contentType).toBeUndefined();
+    expect("contentType" in (response ?? {})).toBe(false);
   });
 
   test("connectWebSocket forwards URL and copied headers and adapts plugin messages", async () => {

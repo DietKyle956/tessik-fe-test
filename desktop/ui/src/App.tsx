@@ -8,6 +8,9 @@ import {
   useSyncExternalStore,
 } from "react";
 
+import CardsStage from "./cards/CardsStage";
+import { createTransportCardDataSource } from "./cards/cardDataSource";
+import type { CardEffectIntent } from "./cards/cardWire";
 import Composer from "./composer/Composer";
 import { dispatchSendMessageCommand } from "./composer/commandDispatch";
 import {
@@ -49,10 +52,12 @@ import {
   type ShellState,
 } from "./shell/shellState";
 import type { HubHost } from "./transport/hubHost";
-import { createHubTransport } from "./transport/hubTransport";
+import {
+  createHubTransport,
+  type HubTransport,
+} from "./transport/hubTransport";
 import {
   createViewStore,
-  mapCardSnapshotToShellItem,
   mapProjectSnapshotsToOptions,
   mapTaskSnapshotsToShellItems,
   useViewStore,
@@ -60,6 +65,8 @@ import {
 } from "./view/viewStore";
 
 const EMPTY_ACTIVITY: readonly ShellActivityItem[] = [];
+
+export const CARD_EFFECT_EVENT_NAME = "tessik:card-effect";
 
 function safeStorage(): Storage | null {
   try {
@@ -108,6 +115,8 @@ export interface AppProps {
   hubHost?: HubHost;
   viewStore?: ViewStore;
   menuSubscriber?: ShellMenuSubscriber;
+  onCardEffect?: (intent: CardEffectIntent) => void;
+  openExternalLink?: (url: string) => void;
 }
 
 export default function App({
@@ -116,6 +125,8 @@ export default function App({
   hubHost,
   viewStore,
   menuSubscriber = subscribeShellMenu,
+  onCardEffect,
+  openExternalLink,
 }: AppProps = {}) {
   const [store] = useState(() => viewStore ?? createViewStore());
   const hubName = useViewStore(store, (state) => state.hubName);
@@ -124,10 +135,6 @@ export default function App({
   const cards = useViewStore(store, (state) => state.cards);
   const projects = useViewStore(store, (state) => state.projects);
   const tasks = useViewStore(store, (state) => state.tasks);
-  const shellCards = useMemo(
-    () => cards.map(mapCardSnapshotToShellItem),
-    [cards],
-  );
   const projectOptions = useMemo(
     () => mapProjectSnapshotsToOptions(projects),
     [projects],
@@ -137,17 +144,30 @@ export default function App({
     [tasks],
   );
   const [controller] = useState(() => createParticleStateController());
+  const [transport, setTransport] = useState<HubTransport | null>(null);
 
   useEffect(() => {
     if (!hubHost) {
       return;
     }
-    const transport = createHubTransport({ host: hubHost, store });
-    transport.start();
+    const nextTransport = createHubTransport({ host: hubHost, store });
+    setTransport(nextTransport);
+    nextTransport.start();
     return () => {
-      void transport.stop();
+      setTransport((previous) =>
+        previous === nextTransport ? null : previous,
+      );
+      void nextTransport.stop();
     };
   }, [hubHost, store]);
+
+  const cardDataSource = useMemo(
+    () =>
+      transport === null
+        ? null
+        : createTransportCardDataSource(transport, store),
+    [transport, store],
+  );
   const snapshot = useSyncExternalStore(
     controller.subscribe,
     controller.getSnapshot,
@@ -341,6 +361,39 @@ export default function App({
     dispatchShell({ type: "navigate", destination: id });
   }
 
+  function handleCardEffect(intent: CardEffectIntent) {
+    if (intent.kind === "navigate_settings") {
+      dispatchShell({
+        type: "navigate",
+        destination: "settings",
+        settingsSection: intent.section,
+      });
+    }
+    if (onCardEffect) {
+      onCardEffect(intent);
+      return;
+    }
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent(CARD_EFFECT_EVENT_NAME, { detail: intent }),
+      );
+    }
+  }
+
+  function handleOpenExternalLink(url: string) {
+    if (openExternalLink) {
+      openExternalLink(url);
+      return;
+    }
+    if (typeof window !== "undefined") {
+      try {
+        window.open(url, "_blank", "noopener,noreferrer");
+      } catch {
+        // Ignore opener failures; external navigation is best-effort.
+      }
+    }
+  }
+
   const composerScope = resolveComposerScope(
     projectOptions,
     shellState.projectFocus,
@@ -404,12 +457,22 @@ export default function App({
       <ShellStage
         view={shellState.view}
         projectFocus={shellState.projectFocus}
-        projects={projectOptions}
-        cards={shellCards}
         tasks={shellTasks}
         activity={EMPTY_ACTIVITY}
         particleState={snapshot.state}
         composer={composerNode}
+        cardsContent={
+          <CardsStage
+            cards={cards}
+            projects={projectOptions}
+            isMac={isMac}
+            dataSource={cardDataSource}
+            onCardDetail={(card) => store.getState().applyCardDetail(card)}
+            onCardEffect={handleCardEffect}
+            onOpenExternalLink={handleOpenExternalLink}
+          />
+        }
+        settingsSection={shellState.settingsSection}
       />
       {shellState.paletteOpen ? (
         <CommandPalette

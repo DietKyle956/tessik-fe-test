@@ -51,6 +51,7 @@ describe("createShellState", () => {
       returnDestination: "cards",
       projectFocus: null,
       paletteOpen: false,
+      settingsSection: "general",
     });
   });
 
@@ -60,11 +61,25 @@ describe("createShellState", () => {
       returnDestination: "tasks",
       projectFocus: "Alpha",
       paletteOpen: false,
+      settingsSection: "general",
     });
   });
 
   test("normalizes whitespace-only project focus to null", () => {
     expect(createShellState({ projectFocus: " \t\n " }).projectFocus).toBeNull();
+  });
+
+  test("defaults settingsSection to general and accepts a valid initial section", () => {
+    expect(createShellState().settingsSection).toBe("general");
+    expect(createShellState({ settingsSection: "providers" }).settingsSection).toBe(
+      "providers",
+    );
+  });
+
+  test("falls back to general for an invalid initial settings section", () => {
+    expect(
+      createShellState({ settingsSection: "bogus" as never }).settingsSection,
+    ).toBe("general");
   });
 });
 
@@ -75,6 +90,7 @@ describe("reduceShellState", () => {
       returnDestination: "cards",
       projectFocus: "Alpha",
       paletteOpen: true,
+      settingsSection: "general",
     };
 
     const next = reduceShellState(state, {
@@ -87,6 +103,7 @@ describe("reduceShellState", () => {
       returnDestination: "activity",
       projectFocus: "Alpha",
       paletteOpen: false,
+      settingsSection: "general",
     });
     expect(state.view).toBe("conversation");
     expect(state.paletteOpen).toBe(true);
@@ -97,12 +114,66 @@ describe("reduceShellState", () => {
     expect(reduceShellState(state, { type: "navigate", destination: "tasks" })).toBe(state);
   });
 
+  test("navigate to settings updates the requested section and preserves it elsewhere", () => {
+    const state = createShellState({ view: "cards" });
+
+    const providers = reduceShellState(state, {
+      type: "navigate",
+      destination: "settings",
+      settingsSection: "providers",
+    });
+    expect(providers.view).toBe("settings");
+    expect(providers.settingsSection).toBe("providers");
+
+    const sameSection = reduceShellState(providers, {
+      type: "navigate",
+      destination: "settings",
+      settingsSection: "providers",
+    });
+    expect(sameSection).toBe(providers);
+
+    const nextSection = reduceShellState(providers, {
+      type: "navigate",
+      destination: "settings",
+      settingsSection: "devices",
+    });
+    expect(nextSection.settingsSection).toBe("devices");
+
+    const preserved = reduceShellState(nextSection, {
+      type: "navigate",
+      destination: "activity",
+    });
+    expect(preserved.settingsSection).toBe("devices");
+
+    const settingsWithoutSection = reduceShellState(preserved, {
+      type: "navigate",
+      destination: "settings",
+    });
+    expect(settingsWithoutSection.settingsSection).toBe("devices");
+
+    const paletteOpen = reduceShellState(settingsWithoutSection, {
+      type: "openPalette",
+    });
+    expect(paletteOpen.settingsSection).toBe("devices");
+    expect(reduceShellState(paletteOpen, { type: "escape" }).settingsSection).toBe(
+      "devices",
+    );
+
+    const nonSettingsUpdate = reduceShellState(state, {
+      type: "navigate",
+      destination: "tasks",
+      settingsSection: "providers",
+    });
+    expect(nonSettingsUpdate.settingsSection).toBe("general");
+  });
+
   test("openConversation stores the destination to return to and closes the palette", () => {
     const state: ShellState = {
       view: "tasks",
       returnDestination: "cards",
       projectFocus: null,
       paletteOpen: true,
+      settingsSection: "general",
     };
 
     const next = reduceShellState(state, { type: "openConversation" });
@@ -118,6 +189,7 @@ describe("reduceShellState", () => {
       returnDestination: "settings",
       projectFocus: null,
       paletteOpen: false,
+      settingsSection: "general",
     };
 
     expect(reduceShellState(state, { type: "openConversation" })).toBe(state);
@@ -129,6 +201,7 @@ describe("reduceShellState", () => {
       returnDestination: "settings",
       projectFocus: null,
       paletteOpen: true,
+      settingsSection: "general",
     };
 
     const next = reduceShellState(state, { type: "openConversation" });
@@ -143,6 +216,7 @@ describe("reduceShellState", () => {
       returnDestination: "activity",
       projectFocus: "Beta",
       paletteOpen: false,
+      settingsSection: "general",
     };
 
     const next = reduceShellState(state, { type: "closeConversation" });
@@ -200,6 +274,7 @@ describe("reduceShellState", () => {
       returnDestination: "tasks",
       projectFocus: null,
       paletteOpen: true,
+      settingsSection: "general",
     };
 
     const paletteClosed = reduceShellState(state, { type: "escape" });
@@ -217,6 +292,7 @@ describe("reduceShellState", () => {
       returnDestination: "cards",
       projectFocus: null,
       paletteOpen: true,
+      settingsSection: "general",
     };
 
     const next = reduceShellState(state, { type: "escape" });
@@ -234,6 +310,7 @@ describe("reduceShellState", () => {
       returnDestination: "cards" as const,
       projectFocus: "Alpha",
       paletteOpen: false,
+      settingsSection: "general",
     });
 
     expect(() => reduceShellState(state, { type: "navigate", destination: "settings" })).not.toThrow();

@@ -1,15 +1,20 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  CardAuthor,
+  CardStatus,
   ClientFrameKind,
   decodeHelloFrame,
+  type CardSnapshot,
   type Command,
   type Snapshot,
 } from "../contract/generated";
+import type { CardMessage } from "../cards/cardWire";
 import { createViewStore } from "../view/viewStore";
 import type { ViewErrorInfo, ViewStore } from "../view/viewStore";
 import type {
   HubHost,
+  HubHttpBytesResponse,
   HubHttpRequest,
   HubHttpResponse,
   HubWebSocketCloseInfo,
@@ -87,6 +92,13 @@ class FakeHost implements HubHost {
   commandHandler:
     | ((request: HubHttpRequest) => HubHttpResponse | Promise<HubHttpResponse>)
     | null = null;
+  cardHandler:
+    | ((request: HubHttpRequest) => HubHttpResponse | Promise<HubHttpResponse>)
+    | null = null;
+  bytesRequests: HubHttpRequest[] = [];
+  fetchBytes?: (
+    request: HubHttpRequest,
+  ) => Promise<HubHttpBytesResponse>;
   private readonly snapshotBodies: string[];
 
   constructor(snapshots: Snapshot[] = [makeSnapshot()]) {
@@ -122,6 +134,9 @@ class FakeHost implements HubHost {
         return await this.commandHandler(request);
       }
       return { status: 500, bodyText: "{}" };
+    }
+    if (this.cardHandler !== null) {
+      return await this.cardHandler(request);
     }
     return { status: 404, bodyText: "{}" };
   }
@@ -961,6 +976,532 @@ describe("hub transport commands", () => {
         });
         expect(outcome.error.message).not.toContain(SECRET);
       }
+    } finally {
+      await transport.stop();
+    }
+  });
+});
+
+const CARD_ID = "0190d8f0-0000-7000-8000-000000000121";
+const REVISION_A = "0190d8f0-0000-7000-8000-000000000122";
+const REVISION_B = "0190d8f0-0000-7000-8000-000000000123";
+const REVISION_C = "0190d8f0-0000-7000-8000-000000000124";
+const TIMESTAMP = "2026-12-16T16:50:20.617Z";
+
+function makeCard(overrides: Partial<CardSnapshot> = {}): CardSnapshot {
+  return {
+    id: CARD_ID,
+    projectId: null,
+    taskId: null,
+    droneId: null,
+    sessionId: null,
+    author: CardAuthor.Host,
+    title: "Snapshot card",
+    status: CardStatus.Open,
+    currentRevisionId: REVISION_A,
+    actions: [],
+    readAt: null,
+    answeredAt: null,
+    withdrawnAt: null,
+    createdAt: TIMESTAMP,
+    updatedAt: TIMESTAMP,
+    ...overrides,
+  } as unknown as CardSnapshot;
+}
+
+describe("hub transport card reads", () => {
+  test("fetchCardDetail GETs the card with auth and parses detail and evidence", async () => {
+    const host = new FakeHost();
+    const detail = makeCard({ title: "Detailed card" });
+    host.cardHandler = (request) => {
+      if (request.url === `${BASE_URL}/api/cards/${CARD_ID}`) {
+        return {
+          status: 200,
+          bodyText: JSON.stringify({ ...detail, evidence: null }),
+        };
+      }
+      return { status: 404, bodyText: "{}" };
+    };
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      const outcome = await transport.fetchCardDetail(CARD_ID);
+      expect(outcome).toEqual({
+        kind: "ok",
+        value: { card: detail, evidence: null },
+      });
+
+      expect(host.requests).toHaveLength(1);
+      const request = host.requests[0];
+      expect(request?.method).toBe("GET");
+      expect(request?.url).toBe(`${BASE_URL}/api/cards/${CARD_ID}`);
+      expect(request?.url).not.toContain(SECRET);
+      expect(request?.headers).toEqual({
+        Authorization: `Bearer ${SECRET}`,
+        Accept: "application/json",
+      });
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("fetchCardDetail maps HTTP errors with redacted tokens and invalid JSON to invalid_response", async () => {
+    const host = new FakeHost();
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      host.cardHandler = () => ({
+        status: 403,
+        bodyText: JSON.stringify({
+          error: {
+            code: "forbidden",
+            message: `denied ${SECRET}`,
+            retryable: false,
+          },
+        }),
+      });
+      const denied = await transport.fetchCardDetail(CARD_ID);
+      expect(denied.kind).toBe("error");
+      if (denied.kind === "error") {
+        expect(denied.error).toEqual({
+          code: "forbidden",
+          message: "denied [redacted]",
+          retryable: false,
+          generic: false,
+        });
+        expect(JSON.stringify(denied.error)).not.toContain(SECRET);
+      }
+
+      host.cardHandler = () => ({
+        status: 200,
+        bodyText: `not-json ${SECRET}`,
+      });
+      const malformed = await transport.fetchCardDetail(CARD_ID);
+      expect(malformed.kind).toBe("error");
+      if (malformed.kind === "error") {
+        expect(malformed.error.code).toBe("invalid_response");
+        expect(malformed.error.retryable).toBe(true);
+        expect(malformed.error.generic).toBe(true);
+        expect(malformed.error.message).not.toContain(SECRET);
+      }
+      expect(host.requests.every((request) => !request.url.includes(SECRET))).toBe(
+        true,
+      );
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("fetchCardRevision and fetchCardMessages encode path segments and parse payloads", async () => {
+    const host = new FakeHost();
+    const revision = {
+      revisionId: REVISION_B,
+      cardId: CARD_ID,
+      body: "<p>Hello</p>",
+      sha256: "abc123",
+      revisionNumber: 2,
+      createdAt: TIMESTAMP,
+    };
+    const messages: CardMessage[] = [
+      {
+        id: "msg-1",
+        cardId: CARD_ID,
+        author: "citizen",
+        body: "Hello there",
+        createdAt: TIMESTAMP,
+      },
+    ];
+    host.cardHandler = (request) => {
+      if (
+        request.url ===
+        `${BASE_URL}/api/cards/${CARD_ID}/revisions/${REVISION_B}`
+      ) {
+        return { status: 200, bodyText: JSON.stringify(revision) };
+      }
+      if (request.url === `${BASE_URL}/api/cards/card%2Fone/messages`) {
+        return { status: 200, bodyText: JSON.stringify({ messages }) };
+      }
+      return { status: 404, bodyText: "{}" };
+    };
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      const revisionOutcome = await transport.fetchCardRevision(
+        CARD_ID,
+        REVISION_B,
+      );
+      expect(revisionOutcome).toEqual({ kind: "ok", value: revision });
+
+      const messagesOutcome = await transport.fetchCardMessages("card/one");
+      expect(messagesOutcome).toEqual({ kind: "ok", value: messages });
+
+      expect(host.requests.map((request) => request.url)).toEqual([
+        `${BASE_URL}/api/cards/${CARD_ID}/revisions/${REVISION_B}`,
+        `${BASE_URL}/api/cards/card%2Fone/messages`,
+      ]);
+      expect(host.requests[0]?.headers).toEqual({
+        Authorization: `Bearer ${SECRET}`,
+        Accept: "application/json",
+      });
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("fetchArtifact uses host.fetchBytes when present and returns bytes and content type", async () => {
+    const host = new FakeHost();
+    const bytes = Uint8Array.from([0, 1, 2, 255]);
+    host.fetchBytes = async (request) => {
+      host.bytesRequests.push(request);
+      if (request.url === `${BASE_URL}/api/artifacts/art%20one`) {
+        return { status: 200, bodyBytes: bytes, contentType: "image/png" };
+      }
+      return {
+        status: 500,
+        bodyBytes: new Uint8Array(),
+        bodyText: JSON.stringify({
+          error: {
+            code: "internal",
+            message: `artifact failed ${SECRET}`,
+            retryable: true,
+          },
+        }),
+      };
+    };
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      const outcome = await transport.fetchArtifact("art one");
+      expect(outcome).toEqual({
+        kind: "ok",
+        value: {
+          artifactId: "art one",
+          contentType: "image/png",
+          bytes,
+        },
+      });
+      expect(host.bytesRequests).toHaveLength(1);
+      expect(host.bytesRequests[0]?.method).toBe("GET");
+      expect(host.bytesRequests[0]?.url).toBe(
+        `${BASE_URL}/api/artifacts/art%20one`,
+      );
+      expect(host.bytesRequests[0]?.headers).toEqual({
+        Authorization: `Bearer ${SECRET}`,
+        Accept: "application/json",
+      });
+      expect(host.requests).toHaveLength(0);
+
+      const missing = await transport.fetchArtifact("missing");
+      expect(missing.kind).toBe("error");
+      if (missing.kind === "error") {
+        expect(missing.error.code).toBe("internal");
+        expect(missing.error.message).toBe("artifact failed [redacted]");
+        expect(missing.error.message).not.toContain(SECRET);
+      }
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("fetchArtifact falls back to host.fetch and reports non-200 errors", async () => {
+    const host = new FakeHost();
+    host.cardHandler = (request) => {
+      if (request.url === `${BASE_URL}/api/artifacts/art-1`) {
+        return { status: 200, bodyText: "hello artifact" };
+      }
+      if (request.url === `${BASE_URL}/api/artifacts/missing-json`) {
+        return {
+          status: 404,
+          bodyText: JSON.stringify({
+            error: {
+              code: "not_found",
+              message: "artifact missing",
+              retryable: false,
+            },
+          }),
+        };
+      }
+      return { status: 500, bodyText: "{}" };
+    };
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      const outcome = await transport.fetchArtifact("art-1");
+      expect(outcome).toEqual({
+        kind: "ok",
+        value: {
+          artifactId: "art-1",
+          contentType: "application/octet-stream",
+          bytes: new TextEncoder().encode("hello artifact"),
+        },
+      });
+
+      const missing = await transport.fetchArtifact("missing-json");
+      expect(missing.kind).toBe("error");
+      if (missing.kind === "error") {
+        expect(missing.error.code).toBe("not_found");
+        expect(missing.error.message).toBe("artifact missing");
+      }
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("fetchArtifact bytes response without bodyText maps to a redacted http_error", async () => {
+    const host = new FakeHost();
+    host.fetchBytes = async () => ({
+      status: 502,
+      bodyBytes: new Uint8Array(),
+    });
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      const outcome = await transport.fetchArtifact("art-1");
+      expect(outcome.kind).toBe("error");
+      if (outcome.kind === "error") {
+        expect(outcome.error).toEqual({
+          code: "http_error",
+          message: "artifact request failed",
+          retryable: true,
+          generic: true,
+        });
+        expect(JSON.stringify(outcome.error)).not.toContain(SECRET);
+      }
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("markCardRead posts the card_read command and validates its response", async () => {
+    const host = new FakeHost();
+    const captured: string[] = [];
+    host.commandHandler = (request) => {
+      const raw = request.body ?? "";
+      captured.push(raw);
+      const parsed = JSON.parse(raw) as { commandId: string };
+      return {
+        status: 200,
+        bodyText: JSON.stringify({
+          commandId: parsed.commandId,
+          result: {
+            type: "card_read",
+            content: { cardId: CARD_ID, readAt: TIMESTAMP },
+          },
+        }),
+      };
+    };
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      const outcome = await transport.markCardRead(CARD_ID);
+      expect(outcome).toEqual({ kind: "ok", value: { readAt: TIMESTAMP } });
+
+      expect(captured).toHaveLength(1);
+      const parsedBody = JSON.parse(captured[0] ?? "") as {
+        commandId: string;
+        command: unknown;
+      };
+      expect(parsedBody.command).toEqual({
+        type: "mark_card_read",
+        content: { cardId: CARD_ID },
+      });
+      expect(parsedBody.commandId).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      );
+      const request = host.requests[0];
+      expect(request?.method).toBe("POST");
+      expect(request?.url).toBe(`${BASE_URL}/api/commands`);
+      expect(request?.headers).toEqual({
+        Authorization: `Bearer ${SECRET}`,
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      });
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("replyToCard posts the reply command and validates its response", async () => {
+    const host = new FakeHost();
+    const captured: string[] = [];
+    host.commandHandler = (request) => {
+      const raw = request.body ?? "";
+      captured.push(raw);
+      const parsed = JSON.parse(raw) as { commandId: string };
+      return {
+        status: 200,
+        bodyText: JSON.stringify({
+          commandId: parsed.commandId,
+          result: {
+            type: "card_replied",
+            content: { cardId: CARD_ID, messageId: "msg-9" },
+          },
+        }),
+      };
+    };
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      const outcome = await transport.replyToCard(CARD_ID, "A reply");
+      expect(outcome).toEqual({ kind: "ok", value: { messageId: "msg-9" } });
+      const parsedBody = JSON.parse(captured[0] ?? "") as {
+        command: unknown;
+      };
+      expect(parsedBody.command).toEqual({
+        type: "reply_to_card",
+        content: { cardId: CARD_ID, body: "A reply" },
+      });
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("card commands reject mismatched ids and wrong result types, and redact HTTP errors", async () => {
+    const host = new FakeHost();
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      host.commandHandler = () => ({
+        status: 200,
+        bodyText: JSON.stringify({
+          commandId: "00000000-0000-7000-8000-000000000000",
+          result: {
+            type: "card_read",
+            content: { cardId: CARD_ID, readAt: TIMESTAMP },
+          },
+        }),
+      });
+      const mismatched = await transport.markCardRead(CARD_ID);
+      expect(mismatched.kind).toBe("error");
+      if (mismatched.kind === "error") {
+        expect(mismatched.error.code).toBe("invalid_response");
+      }
+
+      host.commandHandler = (request) => {
+        const parsed = JSON.parse(request.body ?? "") as { commandId: string };
+        return {
+          status: 200,
+          bodyText: JSON.stringify({
+            commandId: parsed.commandId,
+            result: {
+              type: "card_answered",
+              content: { cardId: CARD_ID, messageId: "msg-9" },
+            },
+          }),
+        };
+      };
+      const wrongType = await transport.replyToCard(CARD_ID, "A reply");
+      expect(wrongType.kind).toBe("error");
+      if (wrongType.kind === "error") {
+        expect(wrongType.error.code).toBe("invalid_response");
+      }
+
+      host.commandHandler = () => ({
+        status: 409,
+        bodyText: JSON.stringify({
+          error: {
+            code: "conflict",
+            message: `token ${SECRET} conflict`,
+            retryable: false,
+          },
+        }),
+      });
+      const conflict = await transport.markCardRead(CARD_ID);
+      expect(conflict.kind).toBe("error");
+      if (conflict.kind === "error") {
+        expect(conflict.error.message).toBe("token [redacted] conflict");
+        expect(JSON.stringify(conflict.error)).not.toContain(SECRET);
+      }
+    } finally {
+      await transport.stop();
+    }
+  });
+});
+
+function cardEventFrame(
+  seq: number,
+  type: "card_revised" | "card_withdrawn",
+  payload: {
+    cardId: string;
+    revisionId: string;
+    title: string;
+    status: CardStatus;
+  },
+) {
+  return {
+    kind: "event",
+    event: {
+      seq,
+      type,
+      actor: { kind: "host" },
+      createdAt: TIMESTAMP,
+      refs: {
+        cardId: payload.cardId,
+        droneId: null,
+        projectId: null,
+        sessionId: null,
+        taskId: null,
+      },
+      payload,
+    },
+  };
+}
+
+describe("hub transport card lifecycle events", () => {
+  test("applies card_revised and card_withdrawn events to the view store", async () => {
+    const initialCard = makeCard();
+    const host = new FakeHost([makeSnapshot({ cards: [initialCard] })]);
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      transport.start();
+      const socket = await waitForSocket(host, 0);
+      socket.emitFrame(welcomeFrame());
+      await waitForLive(store);
+
+      socket.emitFrame(
+        cardEventFrame(1, "card_revised", {
+          cardId: CARD_ID,
+          revisionId: REVISION_B,
+          title: "Revised card",
+          status: CardStatus.Open,
+        }),
+      );
+      await waitFor(
+        () =>
+          store.getState().seq === 1 &&
+          store.getState().cards[0]?.title === "Revised card",
+      );
+      expect(store.getState().cards[0]?.currentRevisionId).toBe(REVISION_B);
+      expect(store.getState().cards[0]?.status).toBe(CardStatus.Open);
+
+      socket.emitFrame(
+        cardEventFrame(2, "card_withdrawn", {
+          cardId: CARD_ID,
+          revisionId: REVISION_C,
+          title: "Withdrawn card",
+          status: CardStatus.Withdrawn,
+        }),
+      );
+      await waitFor(
+        () =>
+          store.getState().seq === 2 &&
+          store.getState().cards[0]?.status === CardStatus.Withdrawn,
+      );
+      expect(store.getState().cards[0]?.currentRevisionId).toBe(REVISION_C);
+      expect(store.getState().cards[0]?.withdrawnAt).toBe(TIMESTAMP);
+      expect(store.getState().resyncCount).toBe(0);
+      expect(host.snapshotFetchCount).toBe(1);
     } finally {
       await transport.stop();
     }

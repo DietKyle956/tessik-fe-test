@@ -1,14 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { formatMessage, getMessage } from "../generated/messages";
+import { getMessage } from "../generated/messages";
 import ShellHeader from "./ShellHeader";
 import ShellRail from "./ShellRail";
 import ShellStage from "./ShellStage";
 import type {
   ProjectOption,
   ShellActivityItem,
-  ShellCardItem,
   ShellTaskItem,
 } from "./shellData";
 import type { ShellView } from "./shellState";
@@ -141,8 +140,6 @@ describe("ShellHeader", () => {
 describe("ShellStage", () => {
   const baseProps = {
     projectFocus: null,
-    projects: PROJECTS,
-    cards: [] as readonly ShellCardItem[],
     tasks: [] as readonly ShellTaskItem[],
     activity: [] as readonly ShellActivityItem[],
     particleState: "idle" as const,
@@ -180,29 +177,48 @@ describe("ShellStage", () => {
     }
   });
 
-  test("keeps all cards visible under another focus and labels scoped cards", () => {
-    const cards: readonly ShellCardItem[] = [
-      { id: "c1", title: "Scoped card", projectId: "p1" },
-      { id: "c2", title: "Global card", projectId: null },
-    ];
-
+  test("renders supplied cards content in place of the quiet empty state", () => {
     const html = renderToStaticMarkup(
       <ShellStage
         {...baseProps}
         view="cards"
-        projectFocus="p2"
-        cards={cards}
+        cardsContent={<div data-test-cards="">cards</div>}
       />,
     );
 
-    expect(html).toContain("Scoped card");
-    expect(html).toContain("Global card");
-    expect(html).toContain('data-card-id="c1"');
-    expect(html).toContain('data-card-id="c2"');
-    expect(html.match(/data-project-chip=""/g)?.length).toBe(1);
-    expect(html).toContain(
-      formatMessage("shell.card.projectChip", { project: "Alpha" }),
+    expect(html).toContain("data-test-cards");
+    expect(html).not.toContain("data-stage-empty");
+
+    const focusedHtml = renderToStaticMarkup(
+      <ShellStage
+        {...baseProps}
+        view="cards"
+        projectFocus="p2"
+        cardsContent={<div data-test-cards="">cards</div>}
+      />,
     );
+    expect(focusedHtml).toContain("data-test-cards");
+    expect(focusedHtml).not.toContain("data-stage-empty");
+  });
+
+  test("adds the settings section attribute only for the settings view", () => {
+    const settingsHtml = renderToStaticMarkup(
+      <ShellStage
+        {...baseProps}
+        view="settings"
+        settingsSection="providers"
+      />,
+    );
+    expect(settingsHtml).toContain('data-settings-section="providers"');
+
+    const cardsHtml = renderToStaticMarkup(
+      <ShellStage
+        {...baseProps}
+        view="cards"
+        settingsSection="providers"
+      />,
+    );
+    expect(cardsHtml).not.toContain("data-settings-section");
   });
 
   test("filters tasks and activity by project focus and shows empty copy", () => {

@@ -10,12 +10,24 @@ import {
   encodeHelloFrame,
 } from "../contract/generated";
 import type {
+  CardRevision,
   Command,
   CommandResponse,
   CommandResult,
   EntityId,
   Snapshot,
 } from "../contract/generated";
+import {
+  parseCardDetail,
+  parseCardMessages,
+  parseCardRevision,
+} from "../cards/cardModel";
+import type {
+  ArtifactPayload,
+  CardDetail,
+  CardHostCommand,
+  CardMessage,
+} from "../cards/cardWire";
 import type {
   ViewErrorInfo,
   ViewEvent,
@@ -38,6 +50,10 @@ export type CommandOutcome =
   | { kind: "result"; commandId: string; result: CommandResult }
   | { kind: "error"; error: ViewErrorInfo };
 
+export type CardReadOutcome<T> =
+  | { kind: "ok"; value: T }
+  | { kind: "error"; error: ViewErrorInfo };
+
 export interface HubTransport {
   start(): void;
   stop(): Promise<void>;
@@ -45,6 +61,18 @@ export interface HubTransport {
     command: Command,
     options?: { commandId?: string },
   ): Promise<CommandOutcome>;
+  fetchCardDetail(cardId: string): Promise<CardReadOutcome<CardDetail>>;
+  fetchCardRevision(
+    cardId: string,
+    revisionId: string,
+  ): Promise<CardReadOutcome<CardRevision>>;
+  fetchCardMessages(cardId: string): Promise<CardReadOutcome<CardMessage[]>>;
+  fetchArtifact(artifactId: string): Promise<CardReadOutcome<ArtifactPayload>>;
+  markCardRead(cardId: string): Promise<CardReadOutcome<{ readAt: string }>>;
+  replyToCard(
+    cardId: string,
+    body: string,
+  ): Promise<CardReadOutcome<{ messageId: string }>>;
 }
 
 export interface HubTransportOptions {
@@ -69,6 +97,28 @@ interface ActiveSession {
 
 const FATAL_CLOSE_CODES: ReadonlySet<number> = new Set([4400, 4401, 4403]);
 const TEXT_DECODER = new TextDecoder();
+const TEXT_ENCODER = new TextEncoder();
+
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function invalidResponseMessage(label: string, reason: string): string {
+  return `invalid ${label} response: ${reason}`;
+}
+
+function invalidResponseError(
+  label: string,
+  reason: string,
+  token: string,
+): ViewErrorInfo {
+  return {
+    code: "invalid_response",
+    message: redactSecret(invalidResponseMessage(label, reason), token),
+    retryable: true,
+    generic: true,
+  };
+}
 
 function errorMessage(error: unknown): string {
   if (error instanceof Error) {
@@ -492,6 +542,18 @@ export function createHubTransport(
                   event: eventOutcome.event,
                 };
                 break;
+              case "card_revised":
+                viewEvent = {
+                  eventType: "card_revised",
+                  event: eventOutcome.event,
+                };
+                break;
+              case "card_withdrawn":
+                viewEvent = {
+                  eventType: "card_withdrawn",
+                  event: eventOutcome.event,
+                };
+                break;
               case "hub_name_set":
                 viewEvent = {
                   eventType: "hub_name_set",
@@ -739,6 +801,358 @@ export function createHubTransport(
     }
   }
 
+  async function fetchCardResource<T>(
+    path: string,
+    parse: (input: unknown) => T,
+    label: string,
+  ): Promise<CardReadOutcome<T>> {
+    let configValue: HubConnectionConfig;
+    try {
+      configValue = await loadConfig();
+    } catch (error) {
+      return {
+        kind: "error",
+        error: mapException(error, config?.token ?? ""),
+      };
+    }
+
+    try {
+      const response = await host.fetch({
+        method: "GET",
+        url: buildHttpUrl(configValue, path),
+        headers: {
+          Authorization: `Bearer ${configValue.token}`,
+          Accept: "application/json",
+        },
+      });
+      if (response.status !== 200) {
+        return {
+          kind: "error",
+          error: mapHttpError(response.bodyText, configValue.token),
+        };
+      }
+      let payload: unknown;
+      try {
+        payload = JSON.parse(response.bodyText);
+      } catch (error) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            label,
+            errorMessage(error),
+            configValue.token,
+          ),
+        };
+      }
+      try {
+        const value = parse(payload);
+        return { kind: "ok", value };
+      } catch (error) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            label,
+            errorMessage(error),
+            configValue.token,
+          ),
+        };
+      }
+    } catch (error) {
+      return {
+        kind: "error",
+        error: mapException(error, configValue.token),
+      };
+    }
+  }
+
+  async function fetchCardDetail(
+    cardId: string,
+  ): Promise<CardReadOutcome<CardDetail>> {
+    return await fetchCardResource(
+      `/api/cards/${encodeURIComponent(cardId)}`,
+      parseCardDetail,
+      "card detail",
+    );
+  }
+
+  async function fetchCardRevision(
+    cardId: string,
+    revisionId: string,
+  ): Promise<CardReadOutcome<CardRevision>> {
+    return await fetchCardResource(
+      `/api/cards/${encodeURIComponent(cardId)}/revisions/${encodeURIComponent(revisionId)}`,
+      parseCardRevision,
+      "card revision",
+    );
+  }
+
+  async function fetchCardMessages(
+    cardId: string,
+  ): Promise<CardReadOutcome<CardMessage[]>> {
+    return await fetchCardResource(
+      `/api/cards/${encodeURIComponent(cardId)}/messages`,
+      parseCardMessages,
+      "card messages",
+    );
+  }
+
+  async function fetchArtifact(
+    artifactId: string,
+  ): Promise<CardReadOutcome<ArtifactPayload>> {
+    let configValue: HubConnectionConfig;
+    try {
+      configValue = await loadConfig();
+    } catch (error) {
+      return {
+        kind: "error",
+        error: mapException(error, config?.token ?? ""),
+      };
+    }
+
+    const path = `/api/artifacts/${encodeURIComponent(artifactId)}`;
+    const headers = {
+      Authorization: `Bearer ${configValue.token}`,
+      Accept: "application/json",
+    };
+    try {
+      const fetchBytes = host.fetchBytes;
+      if (fetchBytes !== undefined) {
+        const response = await fetchBytes({
+          method: "GET",
+          url: buildHttpUrl(configValue, path),
+          headers,
+        });
+        if (response.status !== 200) {
+          if (response.bodyText !== undefined) {
+            return {
+              kind: "error",
+              error: mapHttpError(response.bodyText, configValue.token),
+            };
+          }
+          return {
+            kind: "error",
+            error: {
+              code: "http_error",
+              message: redactSecret(
+                "artifact request failed",
+                configValue.token,
+              ),
+              retryable: true,
+              generic: true,
+            },
+          };
+        }
+        const contentType = response.contentType?.trim() ?? "";
+        return {
+          kind: "ok",
+          value: {
+            artifactId,
+            contentType:
+              contentType.length > 0
+                ? contentType
+                : "application/octet-stream",
+            bytes: response.bodyBytes,
+          },
+        };
+      }
+
+      const response = await host.fetch({
+        method: "GET",
+        url: buildHttpUrl(configValue, path),
+        headers,
+      });
+      if (response.status !== 200) {
+        return {
+          kind: "error",
+          error: mapHttpError(response.bodyText, configValue.token),
+        };
+      }
+      return {
+        kind: "ok",
+        value: {
+          artifactId,
+          contentType: "application/octet-stream",
+          bytes: TEXT_ENCODER.encode(response.bodyText),
+        },
+      };
+    } catch (error) {
+      return {
+        kind: "error",
+        error: mapException(error, configValue.token),
+      };
+    }
+  }
+
+  async function postCardCommand<T>(
+    command: CardHostCommand,
+    cardId: string,
+    label: string,
+    resultType: string,
+    readResult: (content: Record<string, unknown>) => T | null,
+  ): Promise<CardReadOutcome<T>> {
+    let configValue: HubConnectionConfig;
+    try {
+      configValue = await loadConfig();
+    } catch (error) {
+      return {
+        kind: "error",
+        error: mapException(error, config?.token ?? ""),
+      };
+    }
+
+    const commandId = generateCommandId();
+    const requestBody = `${JSON.stringify({ commandId, command })}\n`;
+
+    try {
+      const response = await host.fetch({
+        method: "POST",
+        url: buildHttpUrl(configValue, "/api/commands"),
+        headers: {
+          Authorization: `Bearer ${configValue.token}`,
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: requestBody,
+      });
+      if (response.status !== 200) {
+        return {
+          kind: "error",
+          error: mapHttpError(response.bodyText, configValue.token),
+        };
+      }
+
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(response.bodyText);
+      } catch (error) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            label,
+            errorMessage(error),
+            configValue.token,
+          ),
+        };
+      }
+      if (!isObjectRecord(parsed)) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            label,
+            "response is not an object",
+            configValue.token,
+          ),
+        };
+      }
+      if (parsed["commandId"] !== commandId) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            label,
+            "command response id mismatch",
+            configValue.token,
+          ),
+        };
+      }
+      const result = parsed["result"];
+      if (!isObjectRecord(result)) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            label,
+            "result is not an object",
+            configValue.token,
+          ),
+        };
+      }
+      if (result["type"] !== resultType) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            label,
+            "result type mismatch",
+            configValue.token,
+          ),
+        };
+      }
+      const content = result["content"];
+      if (!isObjectRecord(content)) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            label,
+            "result content is not an object",
+            configValue.token,
+          ),
+        };
+      }
+      if (content["cardId"] !== cardId) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            label,
+            "result card id mismatch",
+            configValue.token,
+          ),
+        };
+      }
+      const value = readResult(content);
+      if (value === null) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            label,
+            "result payload is invalid",
+            configValue.token,
+          ),
+        };
+      }
+      return { kind: "ok", value };
+    } catch (error) {
+      return {
+        kind: "error",
+        error: mapException(error, configValue.token),
+      };
+    }
+  }
+
+  async function markCardRead(
+    cardId: string,
+  ): Promise<CardReadOutcome<{ readAt: string }>> {
+    return await postCardCommand(
+      { type: "mark_card_read", content: { cardId } },
+      cardId,
+      "mark_card_read",
+      "card_read",
+      (content) => {
+        const readAt = content["readAt"];
+        if (typeof readAt !== "string" || readAt.trim().length === 0) {
+          return null;
+        }
+        return { readAt };
+      },
+    );
+  }
+
+  async function replyToCard(
+    cardId: string,
+    body: string,
+  ): Promise<CardReadOutcome<{ messageId: string }>> {
+    return await postCardCommand(
+      { type: "reply_to_card", content: { cardId, body } },
+      cardId,
+      "reply_to_card",
+      "card_replied",
+      (content) => {
+        const messageId = content["messageId"];
+        if (typeof messageId !== "string" || messageId.trim().length === 0) {
+          return null;
+        }
+        return { messageId };
+      },
+    );
+  }
+
   async function sendCommand(
     command: Command,
     commandOptions?: { commandId?: string },
@@ -867,5 +1281,11 @@ export function createHubTransport(
     start,
     stop,
     sendCommand,
+    fetchCardDetail,
+    fetchCardRevision,
+    fetchCardMessages,
+    fetchArtifact,
+    markCardRead,
+    replyToCard,
   };
 }

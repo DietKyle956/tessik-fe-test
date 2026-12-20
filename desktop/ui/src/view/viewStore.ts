@@ -1,12 +1,14 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
-import { useStore } from "zustand";
+import { useSyncExternalStore } from "react";
 import {
   ActorKind,
   CardAuthor,
   CardStatus,
   type CardAnsweredEvent,
   type CardCreatedEvent,
+  type CardRevisedEvent,
   type CardSnapshot,
+  type CardWithdrawnEvent,
   type DeviceSnapshot,
   type DroneSnapshot,
   type HubNameSetEvent,
@@ -43,6 +45,8 @@ export interface ViewErrorInfo {
 export type ViewEvent =
   | { eventType: "card_created"; event: CardCreatedEvent }
   | { eventType: "card_answered"; event: CardAnsweredEvent }
+  | { eventType: "card_revised"; event: CardRevisedEvent }
+  | { eventType: "card_withdrawn"; event: CardWithdrawnEvent }
   | { eventType: "hub_name_set"; event: HubNameSetEvent };
 
 export type EventApplyResult =
@@ -72,6 +76,8 @@ export interface ViewStoreState {
   setStatus(status: ViewConnectionStatus): void;
   applySnapshot(snapshot: Snapshot): void;
   applyEvent(event: ViewEvent): EventApplyResult;
+  applyCardDetail(card: CardSnapshot): void;
+  markCardRead(cardId: string, readAt: string): void;
   setError(error: ViewErrorInfo | null): void;
   noteResync(reason: string): void;
   noteReconnect(): void;
@@ -190,6 +196,7 @@ function applyCardAnswered(
   const updated = {
     ...existing,
     status: event.payload.status,
+    currentRevisionId: event.payload.revisionId,
     updatedAt: event.createdAt,
     ...(event.payload.status === CardStatus.Answered
       ? { answeredAt: event.createdAt }
@@ -220,6 +227,124 @@ function applyCardAnswered(
       snapshot,
     },
   };
+}
+
+function applyCardRevised(
+  state: ViewStoreState,
+  event: CardRevisedEvent,
+): { data: Partial<ViewStoreData> } | { mismatch: string } {
+  const cardId = event.payload.cardId;
+  const existing = state.cards.find((card) => card.id === cardId);
+  if (existing === undefined) {
+    return { mismatch: `card_revised_missing_card:${cardId}` };
+  }
+
+  const updated = {
+    ...existing,
+    title: event.payload.title,
+    status: event.payload.status,
+    currentRevisionId: event.payload.revisionId,
+    updatedAt: event.createdAt,
+  } as CardSnapshot;
+
+  const cards = state.cards.map((card) =>
+    card.id === cardId ? updated : card,
+  );
+  const snapshot =
+    state.snapshot === null
+      ? null
+      : {
+          ...state.snapshot,
+          cards: state.snapshot.cards.map((card) =>
+            card.id === cardId ? updated : card,
+          ),
+          seq: event.seq,
+        };
+
+  return {
+    data: {
+      cards,
+      snapshot,
+      seq: event.seq,
+    },
+  };
+}
+
+function applyCardWithdrawn(
+  state: ViewStoreState,
+  event: CardWithdrawnEvent,
+): { data: Partial<ViewStoreData> } | { mismatch: string } {
+  const cardId = event.payload.cardId;
+  const existing = state.cards.find((card) => card.id === cardId);
+  if (existing === undefined) {
+    return { mismatch: `card_withdrawn_missing_card:${cardId}` };
+  }
+
+  const updated = {
+    ...existing,
+    title: event.payload.title,
+    status: event.payload.status,
+    currentRevisionId: event.payload.revisionId,
+    withdrawnAt: event.createdAt,
+    updatedAt: event.createdAt,
+  } as CardSnapshot;
+
+  const cards = state.cards.map((card) =>
+    card.id === cardId ? updated : card,
+  );
+  const snapshot =
+    state.snapshot === null
+      ? null
+      : {
+          ...state.snapshot,
+          cards: state.snapshot.cards.map((card) =>
+            card.id === cardId ? updated : card,
+          ),
+          seq: event.seq,
+        };
+
+  return {
+    data: {
+      cards,
+      snapshot,
+      seq: event.seq,
+    },
+  };
+}
+
+function isSameCardDetail(
+  existing: CardSnapshot,
+  updated: CardSnapshot,
+): boolean {
+  if (
+    existing.author !== updated.author ||
+    existing.title !== updated.title ||
+    existing.status !== updated.status ||
+    existing.currentRevisionId !== updated.currentRevisionId ||
+    (existing.projectId ?? null) !== (updated.projectId ?? null) ||
+    (existing.taskId ?? null) !== (updated.taskId ?? null) ||
+    (existing.droneId ?? null) !== (updated.droneId ?? null) ||
+    (existing.sessionId ?? null) !== (updated.sessionId ?? null) ||
+    (existing.readAt ?? null) !== (updated.readAt ?? null) ||
+    (existing.answeredAt ?? null) !== (updated.answeredAt ?? null) ||
+    (existing.withdrawnAt ?? null) !== (updated.withdrawnAt ?? null) ||
+    (existing.createdAt ?? null) !== (updated.createdAt ?? null) ||
+    (existing.updatedAt ?? null) !== (updated.updatedAt ?? null)
+  ) {
+    return false;
+  }
+  if (existing.actions.length !== updated.actions.length) {
+    return false;
+  }
+  for (let index = 0; index < existing.actions.length; index += 1) {
+    if (
+      JSON.stringify(existing.actions[index]) !==
+      JSON.stringify(updated.actions[index])
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 export function createViewStore(): ViewStore {
@@ -293,7 +418,104 @@ export function createViewStore(): ViewStore {
         return { outcome: "applied", seq };
       }
 
+      if (event.eventType === "card_revised") {
+        const result = applyCardRevised(state, event.event);
+        if ("mismatch" in result) {
+          return { outcome: "semantic_mismatch", reason: result.mismatch };
+        }
+        set(result.data);
+        return { outcome: "applied", seq };
+      }
+
+      if (event.eventType === "card_withdrawn") {
+        const result = applyCardWithdrawn(state, event.event);
+        if ("mismatch" in result) {
+          return { outcome: "semantic_mismatch", reason: result.mismatch };
+        }
+        set(result.data);
+        return { outcome: "applied", seq };
+      }
+
       return { outcome: "semantic_mismatch", reason: "unknown_event" };
+    },
+
+    applyCardDetail(card) {
+      const state = get();
+      const existing = state.cards.find((entry) => entry.id === card.id);
+      if (existing === undefined) {
+        return;
+      }
+      if (existing.currentRevisionId !== card.currentRevisionId) {
+        return;
+      }
+
+      const readAt =
+        typeof existing.readAt === "string" && existing.readAt.length > 0
+          ? existing.readAt
+          : (card.readAt ?? null);
+      const updated = {
+        ...existing,
+        projectId: card.projectId ?? null,
+        taskId: card.taskId ?? null,
+        droneId: card.droneId ?? null,
+        sessionId: card.sessionId ?? null,
+        title: card.title,
+        status: card.status,
+        currentRevisionId: card.currentRevisionId,
+        actions: [...card.actions],
+        readAt,
+        answeredAt: card.answeredAt ?? null,
+        withdrawnAt: card.withdrawnAt ?? null,
+        createdAt: card.createdAt,
+        updatedAt: card.updatedAt,
+      } as unknown as CardSnapshot;
+
+      if (isSameCardDetail(existing, updated)) {
+        return;
+      }
+
+      const cards = state.cards.map((entry) =>
+        entry.id === card.id ? updated : entry,
+      );
+      const snapshot =
+        state.snapshot === null
+          ? null
+          : {
+              ...state.snapshot,
+              cards: state.snapshot.cards.map((entry) =>
+                entry.id === card.id ? updated : entry,
+              ),
+            };
+      set({ cards, snapshot });
+    },
+
+    markCardRead(cardId, readAt) {
+      const state = get();
+      const existing = state.cards.find((card) => card.id === cardId);
+      if (existing === undefined) {
+        return;
+      }
+      if (typeof existing.readAt === "string" && existing.readAt.length > 0) {
+        return;
+      }
+      if (existing.readAt === readAt) {
+        return;
+      }
+
+      const updated = { ...existing, readAt };
+      const cards = state.cards.map((card) =>
+        card.id === cardId ? updated : card,
+      );
+      const snapshot =
+        state.snapshot === null
+          ? null
+          : {
+              ...state.snapshot,
+              cards: state.snapshot.cards.map((card) =>
+                card.id === cardId ? updated : card,
+              ),
+            };
+      set({ cards, snapshot });
     },
 
     setError(error) {
@@ -321,7 +543,11 @@ export function useViewStore<T>(
   store: ViewStore,
   selector: (state: ViewStoreState) => T,
 ): T {
-  return useStore(store, selector);
+  return useSyncExternalStore(
+    store.subscribe,
+    () => selector(store.getState()),
+    () => selector(store.getState()),
+  );
 }
 
 export function mapCardSnapshotToShellItem(card: CardSnapshot): ShellCardItem {

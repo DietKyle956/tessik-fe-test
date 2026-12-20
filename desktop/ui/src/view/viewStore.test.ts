@@ -1,15 +1,21 @@
 import { describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
   CardAuthor,
   CardStatus,
   decodeCardAnsweredEvent,
   decodeCardCreatedEvent,
+  decodeCardRevisedEvent,
   decodeCardSnapshot,
+  decodeCardWithdrawnEvent,
   decodeHubNameSetEvent,
   decodeSnapshot,
   type CardAnsweredEvent,
   type CardCreatedEvent,
+  type CardRevisedEvent,
   type CardSnapshot,
+  type CardWithdrawnEvent,
   type HubNameSetEvent,
   type Snapshot,
 } from "../contract/generated";
@@ -22,6 +28,7 @@ import {
   selectShellCards,
   selectShellProjects,
   selectShellTasks,
+  useViewStore,
   type ViewErrorInfo,
   type ViewEvent,
   type ViewStoreState,
@@ -38,6 +45,8 @@ const snapshotFixture = decodeSnapshot(await readFixture("snapshot.json"));
 const cardSnapshotFixture = decodeCardSnapshot(await readFixture("card_snapshot.json"));
 const cardCreatedFixture = decodeCardCreatedEvent(await readFixture("card_created_event.json"));
 const cardAnsweredFixture = decodeCardAnsweredEvent(await readFixture("card_answered_event.json"));
+const cardRevisedFixture = decodeCardRevisedEvent(await readFixture("card_revised_event.json"));
+const cardWithdrawnFixture = decodeCardWithdrawnEvent(await readFixture("card_withdrawn_event.json"));
 const hubNameSetFixture = decodeHubNameSetEvent(await readFixture("hub_name_set_event.json"));
 
 function cardCreatedEvent(event: CardCreatedEvent): ViewEvent {
@@ -46,6 +55,14 @@ function cardCreatedEvent(event: CardCreatedEvent): ViewEvent {
 
 function cardAnsweredEvent(event: CardAnsweredEvent): ViewEvent {
   return { eventType: "card_answered", event };
+}
+
+function cardRevisedEvent(event: CardRevisedEvent): ViewEvent {
+  return { eventType: "card_revised", event };
+}
+
+function cardWithdrawnEvent(event: CardWithdrawnEvent): ViewEvent {
+  return { eventType: "card_withdrawn", event };
 }
 
 function hubNameSetEvent(event: HubNameSetEvent): ViewEvent {
@@ -410,6 +427,270 @@ describe("viewStore events", () => {
     });
     expect(store.getState()).toBe(before);
   });
+
+  test("card_answered updates currentRevisionId from the event payload", () => {
+    const store = createViewStore();
+    store.getState().applySnapshot(snapshotFixture);
+    store.getState().applyEvent(cardCreatedEvent(cardCreatedFixture));
+    const revisedRevisionId = "0190d8f0-0000-7000-8000-000000000199";
+
+    const result = store.getState().applyEvent(
+      cardAnsweredEvent({
+        ...cardAnsweredFixture,
+        payload: {
+          ...cardAnsweredFixture.payload,
+          revisionId: revisedRevisionId,
+        },
+      }),
+    );
+
+    expect(result).toEqual({ outcome: "applied", seq: 2 });
+    expect(store.getState().cards[0].currentRevisionId).toBe(
+      revisedRevisionId,
+    );
+    expect(store.getState().snapshot?.cards[0].currentRevisionId).toBe(
+      revisedRevisionId,
+    );
+  });
+
+  test("card_revised updates title, status, revision, and timestamps", () => {
+    const store = createViewStore();
+    store.getState().applySnapshot(snapshotFixture);
+    store.getState().applyEvent(cardCreatedEvent(cardCreatedFixture));
+    const before = store.getState();
+    const beforeCard = before.cards[0];
+
+    const result = store.getState().applyEvent(
+      cardRevisedEvent(cardRevisedFixture),
+    );
+    const state = store.getState();
+    const card = state.cards[0];
+
+    expect(result).toEqual({ outcome: "applied", seq: 2 });
+    expect(state.seq).toBe(2);
+    expect(state.snapshot?.seq).toBe(2);
+    expect(card.title).toBe(cardRevisedFixture.payload.title);
+    expect(card.status).toBe(cardRevisedFixture.payload.status);
+    expect(card.currentRevisionId).toBe(cardRevisedFixture.payload.revisionId);
+    expect(card.updatedAt).toBe(cardRevisedFixture.createdAt);
+    expect(card.actions).toBe(beforeCard.actions);
+    expect(card.readAt).toBe(beforeCard.readAt);
+    expect(card.answeredAt).toBe(beforeCard.answeredAt);
+    expect(card.withdrawnAt).toBe(beforeCard.withdrawnAt);
+    expect(card.projectId).toBe(beforeCard.projectId);
+    expect(state.snapshot?.cards).toEqual([...state.cards]);
+    expect(state.projects).toBe(before.projects);
+  });
+
+  test("card_revised for a missing card returns semantic_mismatch", () => {
+    const store = createViewStore();
+    store.getState().applySnapshot(snapshotFixture);
+    const before = store.getState();
+    const missingId = "0190d8f0-0000-7000-8000-000000000999";
+
+    const result = store.getState().applyEvent(
+      cardRevisedEvent({
+        ...cardRevisedFixture,
+        seq: 1,
+        payload: {
+          ...cardRevisedFixture.payload,
+          cardId: missingId,
+        },
+      }),
+    );
+
+    expect(result).toEqual({
+      outcome: "semantic_mismatch",
+      reason: `card_revised_missing_card:${missingId}`,
+    });
+    expect(store.getState()).toBe(before);
+  });
+
+  test("card_withdrawn marks the card withdrawn and updates snapshot", () => {
+    const store = createViewStore();
+    store.getState().applySnapshot(snapshotFixture);
+    store.getState().applyEvent(cardCreatedEvent(cardCreatedFixture));
+    const before = store.getState();
+
+    const result = store.getState().applyEvent(
+      cardWithdrawnEvent({
+        ...cardWithdrawnFixture,
+        seq: 2,
+      }),
+    );
+    const state = store.getState();
+    const card = state.cards[0];
+
+    expect(result).toEqual({ outcome: "applied", seq: 2 });
+    expect(state.seq).toBe(2);
+    expect(state.snapshot?.seq).toBe(2);
+    expect(card.title).toBe(cardWithdrawnFixture.payload.title);
+    expect(card.status).toBe(CardStatus.Withdrawn);
+    expect(card.currentRevisionId).toBe(
+      cardWithdrawnFixture.payload.revisionId,
+    );
+    expect(card.withdrawnAt).toBe(cardWithdrawnFixture.createdAt);
+    expect(card.updatedAt).toBe(cardWithdrawnFixture.createdAt);
+    expect(card.answeredAt).toBeNull();
+    expect(state.snapshot?.cards).toEqual([...state.cards]);
+    expect(state.projects).toBe(before.projects);
+  });
+
+  test("card_withdrawn for a missing card returns semantic_mismatch", () => {
+    const store = createViewStore();
+    store.getState().applySnapshot(snapshotFixture);
+    const before = store.getState();
+    const missingId = "0190d8f0-0000-7000-8000-000000000999";
+
+    const result = store.getState().applyEvent(
+      cardWithdrawnEvent({
+        ...cardWithdrawnFixture,
+        seq: 1,
+        payload: {
+          ...cardWithdrawnFixture.payload,
+          cardId: missingId,
+        },
+      }),
+    );
+
+    expect(result).toEqual({
+      outcome: "semantic_mismatch",
+      reason: `card_withdrawn_missing_card:${missingId}`,
+    });
+    expect(store.getState()).toBe(before);
+  });
+});
+
+describe("viewStore card reads and details", () => {
+  test("markCardRead sets readAt once without touching seq or activity", () => {
+    const store = createViewStore();
+    store.getState().applySnapshot(snapshotFixture);
+    store.getState().applyEvent(cardCreatedEvent(cardCreatedFixture));
+    const before = store.getState();
+    const beforeShellCards = selectShellCards(before);
+    const readAt = "2026-12-16T17:05:00.000Z";
+
+    store.getState().markCardRead(cardCreatedFixture.payload.cardId, readAt);
+    const state = store.getState();
+
+    expect(state.cards[0].readAt).toBe(readAt);
+    expect(state.snapshot?.cards[0].readAt).toBe(readAt);
+    expect(state.seq).toBe(before.seq);
+    expect(state.snapshot?.seq).toBe(before.snapshot?.seq);
+    expect(selectShellCards(state)).toEqual(beforeShellCards);
+    expect(selectShellActivity(state)).toEqual([]);
+    expect(state.projects).toBe(before.projects);
+    expect(state.tasks).toBe(before.tasks);
+
+    const afterFirstRead = store.getState();
+    store
+      .getState()
+      .markCardRead(
+        cardCreatedFixture.payload.cardId,
+        "2026-12-16T17:06:00.000Z",
+      );
+    expect(store.getState()).toBe(afterFirstRead);
+    expect(store.getState().cards[0].readAt).toBe(readAt);
+  });
+
+  test("markCardRead is a no-op for a missing card", () => {
+    const store = createViewStore();
+    store.getState().applySnapshot(snapshotFixture);
+    const before = store.getState();
+
+    store.getState().markCardRead("missing-card", "2026-12-16T17:05:00.000Z");
+
+    expect(store.getState()).toBe(before);
+  });
+
+  test("applyCardDetail updates actions, scope, and timestamps matching revision", () => {
+    const store = createViewStore();
+    store.getState().applySnapshot(snapshotFixture);
+    store.getState().applyEvent(cardCreatedEvent(cardCreatedFixture));
+    const before = store.getState();
+    const existing = before.cards[0];
+    const detail: CardSnapshot = {
+      ...existing,
+      projectId: "0190d8f0-0000-7000-8000-000000000003",
+      title: "Detailed title",
+      actions: [
+        {
+          id: "action_wait",
+          label: "Keep waiting",
+          default: true,
+        },
+      ],
+      readAt: "2026-12-16T17:05:00.000Z",
+    };
+
+    store.getState().applyCardDetail(detail);
+    const state = store.getState();
+    const card = state.cards[0];
+
+    expect(card.title).toBe("Detailed title");
+    expect(card.projectId).toBe("0190d8f0-0000-7000-8000-000000000003");
+    expect(card.actions).toEqual(detail.actions);
+    expect(card.actions).not.toBe(detail.actions);
+    expect(card.readAt).toBe("2026-12-16T17:05:00.000Z");
+    expect(card.createdAt).toBe(existing.createdAt);
+    expect(card.updatedAt).toBe(existing.updatedAt);
+    expect(state.snapshot?.cards[0]).toEqual(card);
+    expect(state.seq).toBe(before.seq);
+    expect(state.snapshot?.seq).toBe(before.snapshot?.seq);
+    expect(selectShellActivity(state)).toEqual([]);
+
+    const afterDetail = store.getState();
+    store.getState().applyCardDetail({ ...detail, actions: [...detail.actions] });
+    expect(store.getState()).toBe(afterDetail);
+  });
+
+  test("applyCardDetail ignores mismatched revisions and missing cards", () => {
+    const store = createViewStore();
+    store.getState().applySnapshot(snapshotFixture);
+    store.getState().applyEvent(cardCreatedEvent(cardCreatedFixture));
+    const before = store.getState();
+    const existing = before.cards[0];
+
+    store.getState().applyCardDetail({
+      ...existing,
+      currentRevisionId: "0190d8f0-0000-7000-8000-000000000199",
+      title: "Stale detail",
+      actions: [{ id: "action_stale", label: "Stale" }],
+    });
+    expect(store.getState()).toBe(before);
+    expect(store.getState().cards[0].title).toBe(existing.title);
+
+    const missingId = "0190d8f0-0000-7000-8000-000000000999";
+    store.getState().applyCardDetail({
+      ...existing,
+      id: missingId,
+      title: "Missing detail",
+    });
+    expect(store.getState()).toBe(before);
+  });
+
+  test("applyCardDetail preserves an existing readAt", () => {
+    const store = createViewStore();
+    store.getState().applySnapshot(snapshotFixture);
+    store.getState().applyEvent(cardCreatedEvent(cardCreatedFixture));
+    const firstRead = "2026-12-16T17:05:00.000Z";
+    store
+      .getState()
+      .markCardRead(cardCreatedFixture.payload.cardId, firstRead);
+    const existing = store.getState().cards[0];
+
+    store.getState().applyCardDetail({
+      ...existing,
+      title: "Detail with newer read time",
+      readAt: "2026-12-16T18:00:00.000Z",
+      actions: [{ id: "action_wait", label: "Keep waiting" }],
+    });
+
+    const card = store.getState().cards[0];
+    expect(card.title).toBe("Detail with newer read time");
+    expect(card.readAt).toBe(firstRead);
+    expect(store.getState().snapshot?.cards[0].readAt).toBe(firstRead);
+  });
 });
 
 describe("viewStore error, resync, reconnect, reset", () => {
@@ -544,5 +825,21 @@ describe("viewStore mappers and selectors", () => {
         projectId: cardCreatedFixture.refs.projectId ?? null,
       },
     ]);
+  });
+
+  test("useViewStore reads current store state during server rendering", () => {
+    const store = createViewStore();
+    store.getState().applySnapshot(snapshotFixture);
+    store.getState().applyEvent(cardCreatedEvent(cardCreatedFixture));
+
+    function Probe() {
+      const hubName = useViewStore(store, (state) => state.hubName);
+      const cardCount = useViewStore(store, (state) => state.cards.length);
+      return createElement("div", null, `${hubName}:${cardCount}`);
+    }
+
+    expect(renderToStaticMarkup(createElement(Probe))).toBe(
+      `<div>${snapshotFixture.hubName}:1</div>`,
+    );
   });
 });

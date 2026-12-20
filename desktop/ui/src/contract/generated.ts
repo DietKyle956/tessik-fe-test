@@ -64,6 +64,17 @@ export interface BridgeReady {
 	protocolVersion: string;
 }
 
+/** Effect-free surface declared by the host document in `init`. */
+export interface BridgeDeclaredSurface {
+	actionIds: string[];
+	questions: string[];
+	reads: string[];
+	expandParts: string[];
+	openerArtifacts: string[];
+	openerExternalLinks: string[];
+	openerDraftInsertion: boolean;
+}
+
 /** Bridge theme shared by the host chrome and a Card frame. */
 export enum BridgeTheme {
 	Dark = "dark",
@@ -77,7 +88,8 @@ export interface BridgeInit {
 	textScale?: number;
 	answers: BridgeControlValue[];
 	draft: BridgeControlValue[];
-	actionIds: string[];
+	surface: BridgeDeclaredSurface;
+	expandState?: string;
 	held: boolean;
 }
 
@@ -106,6 +118,88 @@ export interface BridgePing {
 /** Child-to-host watchdog pong. */
 export interface BridgePong {
 	documentId: string;
+}
+
+/** Host-to-child request for the current named control values. */
+export interface BridgeCollect {
+	documentId: string;
+	requestId: string;
+}
+
+/** Child-to-host response to [`BridgeCollect`] with named control values. */
+export interface BridgeCollected {
+	documentId: string;
+	requestId: string;
+	values: BridgeControlValue[];
+}
+
+/** Child-to-host raise of one declared effect-free action. */
+export interface BridgeActionRaise {
+	documentId: string;
+	actionId: string;
+	value: string;
+}
+
+/** Child-to-host one-shot request to read declared text or artifact content. */
+export interface BridgeReadText {
+	documentId: string;
+	requestId: string;
+	targetId: string;
+}
+
+/** Host-to-child response to [`BridgeReadText`]. */
+export interface BridgeReadTextResult {
+	documentId: string;
+	requestId: string;
+	targetId: string;
+	text: string;
+}
+
+/** Child-to-host request to expand one declared body part. */
+export interface BridgeExpandRequest {
+	documentId: string;
+	partId: string;
+	state: string;
+}
+
+/** Child-to-host page words for host-performed find matching. */
+export interface BridgeFindPage {
+	documentId: string;
+	pageIndex: number;
+	words: string[];
+}
+
+/** Host-to-child find mark offsets and count. */
+export interface BridgeFindMarks {
+	documentId: string;
+	pageIndex: number;
+	marks: number[];
+	count: number;
+}
+
+/** Host-to-child trusted native key press offered to the focused frame. */
+export interface BridgeKeyOffer {
+	documentId: string;
+	key: string;
+	code: string;
+	ctrlKey: boolean;
+	altKey: boolean;
+	shiftKey: boolean;
+	metaKey: boolean;
+}
+
+/** Host-handled opener requested by a Card frame. */
+export enum BridgeOpenerKind {
+	ArtifactViewer = "artifact_viewer",
+	DraftInsertion = "draft_insertion",
+	ExternalLink = "external_link",
+}
+
+/** Child-to-host request for a host-handled artifact, draft, or link opener. */
+export interface BridgeOpenerRequest {
+	documentId: string;
+	kind: BridgeOpenerKind;
+	value: string;
 }
 
 /**
@@ -254,6 +348,35 @@ export interface CardCreatedEvent {
 	payload: CardCreatedPayload;
 }
 
+/**
+ * Compact payload carried by the durable `card_revised` event.
+ * 
+ * Carries only ids, title, and status; never a body, actions, or evidence.
+ */
+export interface CardRevisedPayload {
+	cardId: EntityId;
+	revisionId: EntityId;
+	title: string;
+	status: CardStatus;
+}
+
+/**
+ * Wire shape of the durable `card_revised` event.
+ * 
+ * The generic [`crate::Event`] wire envelope carries the same flat payload
+ * fields through [`crate::EventPayload::from_card_revised`]; this
+ * specialized type makes the event schema explicit for clients and
+ * fixtures.
+ */
+export interface CardRevisedEvent {
+	seq: Sequence;
+	type: string;
+	actor: EventActor;
+	createdAt: Timestamp;
+	refs: EventRefs;
+	payload: CardRevisedPayload;
+}
+
 /** One named question answer collected from a Card body. */
 export interface CardAnswer {
 	name: string;
@@ -271,6 +394,16 @@ export interface AnswerCard {
 export interface CardAnswered {
 	cardId: EntityId;
 	resolutionId: EntityId;
+}
+
+/** Command payload for withdrawing an open Card. */
+export interface WithdrawCard {
+	cardId: EntityId;
+}
+
+/** Command result payload for a withdrawn Card. */
+export interface CardWithdrawn {
+	cardId: EntityId;
 }
 
 /** Successful typed effect outcome recorded on a Card resolution. */
@@ -325,6 +458,35 @@ export interface CardAnsweredEvent {
 	createdAt: Timestamp;
 	refs: EventRefs;
 	payload: CardAnsweredPayload;
+}
+
+/**
+ * Compact payload carried by the durable `card_withdrawn` event.
+ * 
+ * Carries only ids, title, and status; never a body, actions, or evidence.
+ */
+export interface CardWithdrawnPayload {
+	cardId: EntityId;
+	revisionId: EntityId;
+	title: string;
+	status: CardStatus;
+}
+
+/**
+ * Wire shape of the durable `card_withdrawn` event.
+ * 
+ * The generic [`crate::Event`] wire envelope carries the same flat payload
+ * fields through [`crate::EventPayload::from_card_withdrawn`]; this
+ * specialized type makes the event schema explicit for clients and
+ * fixtures.
+ */
+export interface CardWithdrawnEvent {
+	seq: Sequence;
+	type: string;
+	actor: EventActor;
+	createdAt: Timestamp;
+	refs: EventRefs;
+	payload: CardWithdrawnPayload;
 }
 
 /** Typed payload of a `card_answered` Wake. */
@@ -590,7 +752,8 @@ export interface StreamFrame {
  */
 export type Command = 
 	| { type: "set_hub_name", content: HubNameSet }
-	| { type: "answer_card", content: AnswerCard };
+	| { type: "answer_card", content: AnswerCard }
+	| { type: "withdraw_card", content: WithdrawCard };
 
 /**
  * Command request correlated with a caller-supplied idempotency id.
@@ -615,7 +778,8 @@ export interface HubNameSet {
  */
 export type CommandResult = 
 	| { type: "hub_name_set", content: HubNameSet }
-	| { type: "card_answered", content: CardAnswered };
+	| { type: "card_answered", content: CardAnswered }
+	| { type: "card_withdrawn", content: CardWithdrawn };
 
 /** Command response correlated with the originating command id. */
 export interface CommandResponse {
@@ -651,7 +815,17 @@ export type BridgeEnvelope =
 	| { type: "resize", content: BridgeResize }
 	| { type: "activate", content: BridgeActivate }
 	| { type: "ping", content: BridgePing }
-	| { type: "pong", content: BridgePong };
+	| { type: "pong", content: BridgePong }
+	| { type: "collect", content: BridgeCollect }
+	| { type: "collected", content: BridgeCollected }
+	| { type: "action", content: BridgeActionRaise }
+	| { type: "read_text", content: BridgeReadText }
+	| { type: "read_text_result", content: BridgeReadTextResult }
+	| { type: "expand_request", content: BridgeExpandRequest }
+	| { type: "find_page", content: BridgeFindPage }
+	| { type: "find_marks", content: BridgeFindMarks }
+	| { type: "key_offer", content: BridgeKeyOffer }
+	| { type: "opener_request", content: BridgeOpenerRequest };
 
 
 // MARK: - Generated runtime decoders, encoders, and tag dispatch
@@ -782,6 +956,24 @@ export function decodeActorKind(input: unknown): ActorKind {
 
 export function encodeActorKind(value: ActorKind): string {
 	return canonicalJson(decodeActorKindValue(value, "ActorKind")) + "\n";
+}
+
+const BRIDGE_OPENER_KIND_WIRE_VALUES: ReadonlySet<string> = new Set(["artifact_viewer", "draft_insertion", "external_link"]);
+
+function decodeBridgeOpenerKindValue(input: unknown, path: string): BridgeOpenerKind {
+	const value = expectString(input, path);
+	if (!BRIDGE_OPENER_KIND_WIRE_VALUES.has(value)) {
+		throw new ContractDecodeError(`${path}: unknown BridgeOpenerKind value ${JSON.stringify(value)}`);
+	}
+	return value as BridgeOpenerKind;
+}
+
+export function decodeBridgeOpenerKind(input: unknown): BridgeOpenerKind {
+	return decodeBridgeOpenerKindValue(parseJsonInput(input), "BridgeOpenerKind");
+}
+
+export function encodeBridgeOpenerKind(value: BridgeOpenerKind): string {
+	return canonicalJson(decodeBridgeOpenerKindValue(value, "BridgeOpenerKind")) + "\n";
 }
 
 const BRIDGE_THEME_WIRE_VALUES: ReadonlySet<string> = new Set(["dark", "light"]);
@@ -1058,6 +1250,26 @@ function decodeAnswerCardValue(input: unknown, path: string): AnswerCard {
 	return result as unknown as AnswerCard;
 }
 
+export function decodeBridgeActionRaise(input: unknown): BridgeActionRaise {
+	return decodeBridgeActionRaiseValue(parseJsonInput(input), "BridgeActionRaise");
+}
+
+export function encodeBridgeActionRaise(value: BridgeActionRaise): string {
+	return canonicalJson(decodeBridgeActionRaiseValue(value, "BridgeActionRaise")) + "\n";
+}
+
+function decodeBridgeActionRaiseValue(input: unknown, path: string): BridgeActionRaise {
+	const value = expectRecord(input, path);
+	const result: Record<string, unknown> = {};
+	const raw0 = value["documentId"];
+	result["documentId"] = expectString(raw0, fieldPath(path, "documentId"));
+	const raw1 = value["actionId"];
+	result["actionId"] = expectString(raw1, fieldPath(path, "actionId"));
+	const raw2 = value["value"];
+	result["value"] = expectString(raw2, fieldPath(path, "value"));
+	return result as unknown as BridgeActionRaise;
+}
+
 export function decodeBridgeActivate(input: unknown): BridgeActivate {
 	return decodeBridgeActivateValue(parseJsonInput(input), "BridgeActivate");
 }
@@ -1072,6 +1284,44 @@ function decodeBridgeActivateValue(input: unknown, path: string): BridgeActivate
 	const raw0 = value["documentId"];
 	result["documentId"] = expectString(raw0, fieldPath(path, "documentId"));
 	return result as unknown as BridgeActivate;
+}
+
+export function decodeBridgeCollect(input: unknown): BridgeCollect {
+	return decodeBridgeCollectValue(parseJsonInput(input), "BridgeCollect");
+}
+
+export function encodeBridgeCollect(value: BridgeCollect): string {
+	return canonicalJson(decodeBridgeCollectValue(value, "BridgeCollect")) + "\n";
+}
+
+function decodeBridgeCollectValue(input: unknown, path: string): BridgeCollect {
+	const value = expectRecord(input, path);
+	const result: Record<string, unknown> = {};
+	const raw0 = value["documentId"];
+	result["documentId"] = expectString(raw0, fieldPath(path, "documentId"));
+	const raw1 = value["requestId"];
+	result["requestId"] = expectString(raw1, fieldPath(path, "requestId"));
+	return result as unknown as BridgeCollect;
+}
+
+export function decodeBridgeCollected(input: unknown): BridgeCollected {
+	return decodeBridgeCollectedValue(parseJsonInput(input), "BridgeCollected");
+}
+
+export function encodeBridgeCollected(value: BridgeCollected): string {
+	return canonicalJson(decodeBridgeCollectedValue(value, "BridgeCollected")) + "\n";
+}
+
+function decodeBridgeCollectedValue(input: unknown, path: string): BridgeCollected {
+	const value = expectRecord(input, path);
+	const result: Record<string, unknown> = {};
+	const raw0 = value["documentId"];
+	result["documentId"] = expectString(raw0, fieldPath(path, "documentId"));
+	const raw1 = value["requestId"];
+	result["requestId"] = expectString(raw1, fieldPath(path, "requestId"));
+	const raw2 = value["values"];
+	result["values"] = expectArray(raw2, fieldPath(path, "values")).map((item, index) => decodeBridgeControlValueValue(item, indexPath(fieldPath(path, "values"), index)));
+	return result as unknown as BridgeCollected;
 }
 
 export function decodeBridgeControlValue(input: unknown): BridgeControlValue {
@@ -1090,6 +1340,96 @@ function decodeBridgeControlValueValue(input: unknown, path: string): BridgeCont
 	const raw1 = value["value"];
 	result["value"] = expectString(raw1, fieldPath(path, "value"));
 	return result as unknown as BridgeControlValue;
+}
+
+export function decodeBridgeDeclaredSurface(input: unknown): BridgeDeclaredSurface {
+	return decodeBridgeDeclaredSurfaceValue(parseJsonInput(input), "BridgeDeclaredSurface");
+}
+
+export function encodeBridgeDeclaredSurface(value: BridgeDeclaredSurface): string {
+	return canonicalJson(decodeBridgeDeclaredSurfaceValue(value, "BridgeDeclaredSurface")) + "\n";
+}
+
+function decodeBridgeDeclaredSurfaceValue(input: unknown, path: string): BridgeDeclaredSurface {
+	const value = expectRecord(input, path);
+	const result: Record<string, unknown> = {};
+	const raw0 = value["actionIds"];
+	result["actionIds"] = expectArray(raw0, fieldPath(path, "actionIds")).map((item, index) => expectString(item, indexPath(fieldPath(path, "actionIds"), index)));
+	const raw1 = value["questions"];
+	result["questions"] = expectArray(raw1, fieldPath(path, "questions")).map((item, index) => expectString(item, indexPath(fieldPath(path, "questions"), index)));
+	const raw2 = value["reads"];
+	result["reads"] = expectArray(raw2, fieldPath(path, "reads")).map((item, index) => expectString(item, indexPath(fieldPath(path, "reads"), index)));
+	const raw3 = value["expandParts"];
+	result["expandParts"] = expectArray(raw3, fieldPath(path, "expandParts")).map((item, index) => expectString(item, indexPath(fieldPath(path, "expandParts"), index)));
+	const raw4 = value["openerArtifacts"];
+	result["openerArtifacts"] = expectArray(raw4, fieldPath(path, "openerArtifacts")).map((item, index) => expectString(item, indexPath(fieldPath(path, "openerArtifacts"), index)));
+	const raw5 = value["openerExternalLinks"];
+	result["openerExternalLinks"] = expectArray(raw5, fieldPath(path, "openerExternalLinks")).map((item, index) => expectString(item, indexPath(fieldPath(path, "openerExternalLinks"), index)));
+	const raw6 = value["openerDraftInsertion"];
+	result["openerDraftInsertion"] = expectBoolean(raw6, fieldPath(path, "openerDraftInsertion"));
+	return result as unknown as BridgeDeclaredSurface;
+}
+
+export function decodeBridgeExpandRequest(input: unknown): BridgeExpandRequest {
+	return decodeBridgeExpandRequestValue(parseJsonInput(input), "BridgeExpandRequest");
+}
+
+export function encodeBridgeExpandRequest(value: BridgeExpandRequest): string {
+	return canonicalJson(decodeBridgeExpandRequestValue(value, "BridgeExpandRequest")) + "\n";
+}
+
+function decodeBridgeExpandRequestValue(input: unknown, path: string): BridgeExpandRequest {
+	const value = expectRecord(input, path);
+	const result: Record<string, unknown> = {};
+	const raw0 = value["documentId"];
+	result["documentId"] = expectString(raw0, fieldPath(path, "documentId"));
+	const raw1 = value["partId"];
+	result["partId"] = expectString(raw1, fieldPath(path, "partId"));
+	const raw2 = value["state"];
+	result["state"] = expectString(raw2, fieldPath(path, "state"));
+	return result as unknown as BridgeExpandRequest;
+}
+
+export function decodeBridgeFindMarks(input: unknown): BridgeFindMarks {
+	return decodeBridgeFindMarksValue(parseJsonInput(input), "BridgeFindMarks");
+}
+
+export function encodeBridgeFindMarks(value: BridgeFindMarks): string {
+	return canonicalJson(decodeBridgeFindMarksValue(value, "BridgeFindMarks")) + "\n";
+}
+
+function decodeBridgeFindMarksValue(input: unknown, path: string): BridgeFindMarks {
+	const value = expectRecord(input, path);
+	const result: Record<string, unknown> = {};
+	const raw0 = value["documentId"];
+	result["documentId"] = expectString(raw0, fieldPath(path, "documentId"));
+	const raw1 = value["pageIndex"];
+	result["pageIndex"] = expectNumber(raw1, fieldPath(path, "pageIndex"));
+	const raw2 = value["marks"];
+	result["marks"] = expectArray(raw2, fieldPath(path, "marks")).map((item, index) => expectNumber(item, indexPath(fieldPath(path, "marks"), index)));
+	const raw3 = value["count"];
+	result["count"] = expectNumber(raw3, fieldPath(path, "count"));
+	return result as unknown as BridgeFindMarks;
+}
+
+export function decodeBridgeFindPage(input: unknown): BridgeFindPage {
+	return decodeBridgeFindPageValue(parseJsonInput(input), "BridgeFindPage");
+}
+
+export function encodeBridgeFindPage(value: BridgeFindPage): string {
+	return canonicalJson(decodeBridgeFindPageValue(value, "BridgeFindPage")) + "\n";
+}
+
+function decodeBridgeFindPageValue(input: unknown, path: string): BridgeFindPage {
+	const value = expectRecord(input, path);
+	const result: Record<string, unknown> = {};
+	const raw0 = value["documentId"];
+	result["documentId"] = expectString(raw0, fieldPath(path, "documentId"));
+	const raw1 = value["pageIndex"];
+	result["pageIndex"] = expectNumber(raw1, fieldPath(path, "pageIndex"));
+	const raw2 = value["words"];
+	result["words"] = expectArray(raw2, fieldPath(path, "words")).map((item, index) => expectString(item, indexPath(fieldPath(path, "words"), index)));
+	return result as unknown as BridgeFindPage;
 }
 
 export function decodeBridgeInit(input: unknown): BridgeInit {
@@ -1115,11 +1455,63 @@ function decodeBridgeInitValue(input: unknown, path: string): BridgeInit {
 	result["answers"] = expectArray(raw3, fieldPath(path, "answers")).map((item, index) => decodeBridgeControlValueValue(item, indexPath(fieldPath(path, "answers"), index)));
 	const raw4 = value["draft"];
 	result["draft"] = expectArray(raw4, fieldPath(path, "draft")).map((item, index) => decodeBridgeControlValueValue(item, indexPath(fieldPath(path, "draft"), index)));
-	const raw5 = value["actionIds"];
-	result["actionIds"] = expectArray(raw5, fieldPath(path, "actionIds")).map((item, index) => expectString(item, indexPath(fieldPath(path, "actionIds"), index)));
-	const raw6 = value["held"];
-	result["held"] = expectBoolean(raw6, fieldPath(path, "held"));
+	const raw5 = value["surface"];
+	result["surface"] = decodeBridgeDeclaredSurfaceValue(raw5, fieldPath(path, "surface"));
+	const raw6 = value["expandState"];
+	if (raw6 !== undefined && raw6 !== null) {
+		result["expandState"] = expectString(raw6, fieldPath(path, "expandState"));
+	}
+	const raw7 = value["held"];
+	result["held"] = expectBoolean(raw7, fieldPath(path, "held"));
 	return result as unknown as BridgeInit;
+}
+
+export function decodeBridgeKeyOffer(input: unknown): BridgeKeyOffer {
+	return decodeBridgeKeyOfferValue(parseJsonInput(input), "BridgeKeyOffer");
+}
+
+export function encodeBridgeKeyOffer(value: BridgeKeyOffer): string {
+	return canonicalJson(decodeBridgeKeyOfferValue(value, "BridgeKeyOffer")) + "\n";
+}
+
+function decodeBridgeKeyOfferValue(input: unknown, path: string): BridgeKeyOffer {
+	const value = expectRecord(input, path);
+	const result: Record<string, unknown> = {};
+	const raw0 = value["documentId"];
+	result["documentId"] = expectString(raw0, fieldPath(path, "documentId"));
+	const raw1 = value["key"];
+	result["key"] = expectString(raw1, fieldPath(path, "key"));
+	const raw2 = value["code"];
+	result["code"] = expectString(raw2, fieldPath(path, "code"));
+	const raw3 = value["ctrlKey"];
+	result["ctrlKey"] = expectBoolean(raw3, fieldPath(path, "ctrlKey"));
+	const raw4 = value["altKey"];
+	result["altKey"] = expectBoolean(raw4, fieldPath(path, "altKey"));
+	const raw5 = value["shiftKey"];
+	result["shiftKey"] = expectBoolean(raw5, fieldPath(path, "shiftKey"));
+	const raw6 = value["metaKey"];
+	result["metaKey"] = expectBoolean(raw6, fieldPath(path, "metaKey"));
+	return result as unknown as BridgeKeyOffer;
+}
+
+export function decodeBridgeOpenerRequest(input: unknown): BridgeOpenerRequest {
+	return decodeBridgeOpenerRequestValue(parseJsonInput(input), "BridgeOpenerRequest");
+}
+
+export function encodeBridgeOpenerRequest(value: BridgeOpenerRequest): string {
+	return canonicalJson(decodeBridgeOpenerRequestValue(value, "BridgeOpenerRequest")) + "\n";
+}
+
+function decodeBridgeOpenerRequestValue(input: unknown, path: string): BridgeOpenerRequest {
+	const value = expectRecord(input, path);
+	const result: Record<string, unknown> = {};
+	const raw0 = value["documentId"];
+	result["documentId"] = expectString(raw0, fieldPath(path, "documentId"));
+	const raw1 = value["kind"];
+	result["kind"] = decodeBridgeOpenerKindValue(raw1, fieldPath(path, "kind"));
+	const raw2 = value["value"];
+	result["value"] = expectString(raw2, fieldPath(path, "value"));
+	return result as unknown as BridgeOpenerRequest;
 }
 
 export function decodeBridgePing(input: unknown): BridgePing {
@@ -1152,6 +1544,48 @@ function decodeBridgePongValue(input: unknown, path: string): BridgePong {
 	const raw0 = value["documentId"];
 	result["documentId"] = expectString(raw0, fieldPath(path, "documentId"));
 	return result as unknown as BridgePong;
+}
+
+export function decodeBridgeReadText(input: unknown): BridgeReadText {
+	return decodeBridgeReadTextValue(parseJsonInput(input), "BridgeReadText");
+}
+
+export function encodeBridgeReadText(value: BridgeReadText): string {
+	return canonicalJson(decodeBridgeReadTextValue(value, "BridgeReadText")) + "\n";
+}
+
+function decodeBridgeReadTextValue(input: unknown, path: string): BridgeReadText {
+	const value = expectRecord(input, path);
+	const result: Record<string, unknown> = {};
+	const raw0 = value["documentId"];
+	result["documentId"] = expectString(raw0, fieldPath(path, "documentId"));
+	const raw1 = value["requestId"];
+	result["requestId"] = expectString(raw1, fieldPath(path, "requestId"));
+	const raw2 = value["targetId"];
+	result["targetId"] = expectString(raw2, fieldPath(path, "targetId"));
+	return result as unknown as BridgeReadText;
+}
+
+export function decodeBridgeReadTextResult(input: unknown): BridgeReadTextResult {
+	return decodeBridgeReadTextResultValue(parseJsonInput(input), "BridgeReadTextResult");
+}
+
+export function encodeBridgeReadTextResult(value: BridgeReadTextResult): string {
+	return canonicalJson(decodeBridgeReadTextResultValue(value, "BridgeReadTextResult")) + "\n";
+}
+
+function decodeBridgeReadTextResultValue(input: unknown, path: string): BridgeReadTextResult {
+	const value = expectRecord(input, path);
+	const result: Record<string, unknown> = {};
+	const raw0 = value["documentId"];
+	result["documentId"] = expectString(raw0, fieldPath(path, "documentId"));
+	const raw1 = value["requestId"];
+	result["requestId"] = expectString(raw1, fieldPath(path, "requestId"));
+	const raw2 = value["targetId"];
+	result["targetId"] = expectString(raw2, fieldPath(path, "targetId"));
+	const raw3 = value["text"];
+	result["text"] = expectString(raw3, fieldPath(path, "text"));
+	return result as unknown as BridgeReadTextResult;
 }
 
 export function decodeBridgeReady(input: unknown): BridgeReady {
@@ -1508,6 +1942,54 @@ function decodeCardResolutionValue(input: unknown, path: string): CardResolution
 	return result as unknown as CardResolution;
 }
 
+export function decodeCardRevisedEvent(input: unknown): CardRevisedEvent {
+	return decodeCardRevisedEventValue(parseJsonInput(input), "CardRevisedEvent");
+}
+
+export function encodeCardRevisedEvent(value: CardRevisedEvent): string {
+	return canonicalJson(decodeCardRevisedEventValue(value, "CardRevisedEvent")) + "\n";
+}
+
+function decodeCardRevisedEventValue(input: unknown, path: string): CardRevisedEvent {
+	const value = expectRecord(input, path);
+	const result: Record<string, unknown> = {};
+	const raw0 = value["seq"];
+	result["seq"] = expectU53(raw0, fieldPath(path, "seq"));
+	const raw1 = value["type"];
+	result["type"] = expectString(raw1, fieldPath(path, "type"));
+	const raw2 = value["actor"];
+	result["actor"] = decodeEventActorValue(raw2, fieldPath(path, "actor"));
+	const raw3 = value["createdAt"];
+	result["createdAt"] = expectString(raw3, fieldPath(path, "createdAt"));
+	const raw4 = value["refs"];
+	result["refs"] = decodeEventRefsValue(raw4, fieldPath(path, "refs"));
+	const raw5 = value["payload"];
+	result["payload"] = decodeCardRevisedPayloadValue(raw5, fieldPath(path, "payload"));
+	return result as unknown as CardRevisedEvent;
+}
+
+export function decodeCardRevisedPayload(input: unknown): CardRevisedPayload {
+	return decodeCardRevisedPayloadValue(parseJsonInput(input), "CardRevisedPayload");
+}
+
+export function encodeCardRevisedPayload(value: CardRevisedPayload): string {
+	return canonicalJson(decodeCardRevisedPayloadValue(value, "CardRevisedPayload")) + "\n";
+}
+
+function decodeCardRevisedPayloadValue(input: unknown, path: string): CardRevisedPayload {
+	const value = expectRecord(input, path);
+	const result: Record<string, unknown> = {};
+	const raw0 = value["cardId"];
+	result["cardId"] = expectString(raw0, fieldPath(path, "cardId"));
+	const raw1 = value["revisionId"];
+	result["revisionId"] = expectString(raw1, fieldPath(path, "revisionId"));
+	const raw2 = value["title"];
+	result["title"] = expectString(raw2, fieldPath(path, "title"));
+	const raw3 = value["status"];
+	result["status"] = decodeCardStatusValue(raw3, fieldPath(path, "status"));
+	return result as unknown as CardRevisedPayload;
+}
+
 export function decodeCardRevision(input: unknown): CardRevision {
 	return decodeCardRevisionValue(parseJsonInput(input), "CardRevision");
 }
@@ -1576,6 +2058,70 @@ function decodeCardSnapshotValue(input: unknown, path: string): CardSnapshot {
 	const raw14 = value["updatedAt"];
 	result["updatedAt"] = expectString(raw14, fieldPath(path, "updatedAt"));
 	return result as unknown as CardSnapshot;
+}
+
+export function decodeCardWithdrawn(input: unknown): CardWithdrawn {
+	return decodeCardWithdrawnValue(parseJsonInput(input), "CardWithdrawn");
+}
+
+export function encodeCardWithdrawn(value: CardWithdrawn): string {
+	return canonicalJson(decodeCardWithdrawnValue(value, "CardWithdrawn")) + "\n";
+}
+
+function decodeCardWithdrawnValue(input: unknown, path: string): CardWithdrawn {
+	const value = expectRecord(input, path);
+	const result: Record<string, unknown> = {};
+	const raw0 = value["cardId"];
+	result["cardId"] = expectString(raw0, fieldPath(path, "cardId"));
+	return result as unknown as CardWithdrawn;
+}
+
+export function decodeCardWithdrawnEvent(input: unknown): CardWithdrawnEvent {
+	return decodeCardWithdrawnEventValue(parseJsonInput(input), "CardWithdrawnEvent");
+}
+
+export function encodeCardWithdrawnEvent(value: CardWithdrawnEvent): string {
+	return canonicalJson(decodeCardWithdrawnEventValue(value, "CardWithdrawnEvent")) + "\n";
+}
+
+function decodeCardWithdrawnEventValue(input: unknown, path: string): CardWithdrawnEvent {
+	const value = expectRecord(input, path);
+	const result: Record<string, unknown> = {};
+	const raw0 = value["seq"];
+	result["seq"] = expectU53(raw0, fieldPath(path, "seq"));
+	const raw1 = value["type"];
+	result["type"] = expectString(raw1, fieldPath(path, "type"));
+	const raw2 = value["actor"];
+	result["actor"] = decodeEventActorValue(raw2, fieldPath(path, "actor"));
+	const raw3 = value["createdAt"];
+	result["createdAt"] = expectString(raw3, fieldPath(path, "createdAt"));
+	const raw4 = value["refs"];
+	result["refs"] = decodeEventRefsValue(raw4, fieldPath(path, "refs"));
+	const raw5 = value["payload"];
+	result["payload"] = decodeCardWithdrawnPayloadValue(raw5, fieldPath(path, "payload"));
+	return result as unknown as CardWithdrawnEvent;
+}
+
+export function decodeCardWithdrawnPayload(input: unknown): CardWithdrawnPayload {
+	return decodeCardWithdrawnPayloadValue(parseJsonInput(input), "CardWithdrawnPayload");
+}
+
+export function encodeCardWithdrawnPayload(value: CardWithdrawnPayload): string {
+	return canonicalJson(decodeCardWithdrawnPayloadValue(value, "CardWithdrawnPayload")) + "\n";
+}
+
+function decodeCardWithdrawnPayloadValue(input: unknown, path: string): CardWithdrawnPayload {
+	const value = expectRecord(input, path);
+	const result: Record<string, unknown> = {};
+	const raw0 = value["cardId"];
+	result["cardId"] = expectString(raw0, fieldPath(path, "cardId"));
+	const raw1 = value["revisionId"];
+	result["revisionId"] = expectString(raw1, fieldPath(path, "revisionId"));
+	const raw2 = value["title"];
+	result["title"] = expectString(raw2, fieldPath(path, "title"));
+	const raw3 = value["status"];
+	result["status"] = decodeCardStatusValue(raw3, fieldPath(path, "status"));
+	return result as unknown as CardWithdrawnPayload;
 }
 
 export function decodeCommandRequest(input: unknown): CommandRequest {
@@ -2153,6 +2699,22 @@ function decodeWelcomeFrameValue(input: unknown, path: string): WelcomeFrame {
 	return result as unknown as WelcomeFrame;
 }
 
+export function decodeWithdrawCard(input: unknown): WithdrawCard {
+	return decodeWithdrawCardValue(parseJsonInput(input), "WithdrawCard");
+}
+
+export function encodeWithdrawCard(value: WithdrawCard): string {
+	return canonicalJson(decodeWithdrawCardValue(value, "WithdrawCard")) + "\n";
+}
+
+function decodeWithdrawCardValue(input: unknown, path: string): WithdrawCard {
+	const value = expectRecord(input, path);
+	const result: Record<string, unknown> = {};
+	const raw0 = value["cardId"];
+	result["cardId"] = expectString(raw0, fieldPath(path, "cardId"));
+	return result as unknown as WithdrawCard;
+}
+
 export function decodeBridgeEnvelope(input: unknown): BridgeEnvelope {
 	return decodeBridgeEnvelopeValue(parseJsonInput(input), "BridgeEnvelope");
 }
@@ -2192,6 +2754,46 @@ function decodeBridgeEnvelopeValue(input: unknown, path: string): BridgeEnvelope
 		case "pong": {
 			const content = decodeBridgePongValue(value["content"], fieldPath(path, "content"));
 			return { "type": "pong", "content": content } as unknown as BridgeEnvelope;
+		}
+		case "collect": {
+			const content = decodeBridgeCollectValue(value["content"], fieldPath(path, "content"));
+			return { "type": "collect", "content": content } as unknown as BridgeEnvelope;
+		}
+		case "collected": {
+			const content = decodeBridgeCollectedValue(value["content"], fieldPath(path, "content"));
+			return { "type": "collected", "content": content } as unknown as BridgeEnvelope;
+		}
+		case "action": {
+			const content = decodeBridgeActionRaiseValue(value["content"], fieldPath(path, "content"));
+			return { "type": "action", "content": content } as unknown as BridgeEnvelope;
+		}
+		case "read_text": {
+			const content = decodeBridgeReadTextValue(value["content"], fieldPath(path, "content"));
+			return { "type": "read_text", "content": content } as unknown as BridgeEnvelope;
+		}
+		case "read_text_result": {
+			const content = decodeBridgeReadTextResultValue(value["content"], fieldPath(path, "content"));
+			return { "type": "read_text_result", "content": content } as unknown as BridgeEnvelope;
+		}
+		case "expand_request": {
+			const content = decodeBridgeExpandRequestValue(value["content"], fieldPath(path, "content"));
+			return { "type": "expand_request", "content": content } as unknown as BridgeEnvelope;
+		}
+		case "find_page": {
+			const content = decodeBridgeFindPageValue(value["content"], fieldPath(path, "content"));
+			return { "type": "find_page", "content": content } as unknown as BridgeEnvelope;
+		}
+		case "find_marks": {
+			const content = decodeBridgeFindMarksValue(value["content"], fieldPath(path, "content"));
+			return { "type": "find_marks", "content": content } as unknown as BridgeEnvelope;
+		}
+		case "key_offer": {
+			const content = decodeBridgeKeyOfferValue(value["content"], fieldPath(path, "content"));
+			return { "type": "key_offer", "content": content } as unknown as BridgeEnvelope;
+		}
+		case "opener_request": {
+			const content = decodeBridgeOpenerRequestValue(value["content"], fieldPath(path, "content"));
+			return { "type": "opener_request", "content": content } as unknown as BridgeEnvelope;
 		}
 		default:
 			throw new ContractDecodeError(`${path}: unknown BridgeEnvelope tag ${JSON.stringify(tag)}`);
@@ -2270,6 +2872,10 @@ function decodeCommandValue(input: unknown, path: string): Command {
 			const content = decodeAnswerCardValue(value["content"], fieldPath(path, "content"));
 			return { "type": "answer_card", "content": content } as unknown as Command;
 		}
+		case "withdraw_card": {
+			const content = decodeWithdrawCardValue(value["content"], fieldPath(path, "content"));
+			return { "type": "withdraw_card", "content": content } as unknown as Command;
+		}
 		default:
 			throw new ContractDecodeError(`${path}: unknown Command tag ${JSON.stringify(tag)}`);
 	}
@@ -2294,6 +2900,10 @@ function decodeCommandResultValue(input: unknown, path: string): CommandResult {
 		case "card_answered": {
 			const content = decodeCardAnsweredValue(value["content"], fieldPath(path, "content"));
 			return { "type": "card_answered", "content": content } as unknown as CommandResult;
+		}
+		case "card_withdrawn": {
+			const content = decodeCardWithdrawnValue(value["content"], fieldPath(path, "content"));
+			return { "type": "card_withdrawn", "content": content } as unknown as CommandResult;
 		}
 		default:
 			throw new ContractDecodeError(`${path}: unknown CommandResult tag ${JSON.stringify(tag)}`);
@@ -2434,6 +3044,8 @@ function dispatchErrorObject(object: Record<string, unknown>): ErrorDispatchOutc
 export type EventDispatchOutcome =
 	| { kind: "event"; eventType: "card_answered"; event: CardAnsweredEvent }
 	| { kind: "event"; eventType: "card_created"; event: CardCreatedEvent }
+	| { kind: "event"; eventType: "card_revised"; event: CardRevisedEvent }
+	| { kind: "event"; eventType: "card_withdrawn"; event: CardWithdrawnEvent }
 	| { kind: "event"; eventType: "hub_name_set"; event: HubNameSetEvent }
 	| { kind: "snapshot_resync"; reason: string };
 
@@ -2464,6 +3076,18 @@ export function dispatchEvent(input: unknown): EventDispatchOutcome {
 		case "card_created":
 			try {
 				return { kind: "event", eventType: "card_created", event: decodeCardCreatedEventValue(object, "Event") };
+			} catch (error) {
+				return { kind: "snapshot_resync", reason: `event_payload_decode_failed:${errorMessage(error)}` };
+			}
+		case "card_revised":
+			try {
+				return { kind: "event", eventType: "card_revised", event: decodeCardRevisedEventValue(object, "Event") };
+			} catch (error) {
+				return { kind: "snapshot_resync", reason: `event_payload_decode_failed:${errorMessage(error)}` };
+			}
+		case "card_withdrawn":
+			try {
+				return { kind: "event", eventType: "card_withdrawn", event: decodeCardWithdrawnEventValue(object, "Event") };
 			} catch (error) {
 				return { kind: "snapshot_resync", reason: `event_payload_decode_failed:${errorMessage(error)}` };
 			}
@@ -2593,6 +3217,12 @@ export function dispatchCommand(input: unknown): CommandDispatchOutcome {
 			} catch (error) {
 				return { kind: "failure", reason: `command_decode_failed:${errorMessage(error)}` };
 			}
+		case "withdraw_card":
+			try {
+				return { kind: "command", command: decodeCommandValue(object, "Command") };
+			} catch (error) {
+				return { kind: "failure", reason: `command_decode_failed:${errorMessage(error)}` };
+			}
 		default:
 			return { kind: "failure", reason: `unknown_command_type:${String(tag)}` };
 	}
@@ -2627,6 +3257,12 @@ export function dispatchCommandResult(input: unknown): CommandResultDispatchOutc
 				return { kind: "failure", reason: `commandResult_decode_failed:${errorMessage(error)}` };
 			}
 		case "card_answered":
+			try {
+				return { kind: "result", result: decodeCommandResultValue(object, "CommandResult") };
+			} catch (error) {
+				return { kind: "failure", reason: `commandResult_decode_failed:${errorMessage(error)}` };
+			}
+		case "card_withdrawn":
 			try {
 				return { kind: "result", result: decodeCommandResultValue(object, "CommandResult") };
 			} catch (error) {

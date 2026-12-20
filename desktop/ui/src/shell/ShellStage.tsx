@@ -1,29 +1,26 @@
 import type { ReactNode } from "react";
 
-import { formatMessage, getMessage, type MessageId } from "../generated/messages";
+import type { SettingsSection } from "../cards/cardWire";
+import { getMessage, type MessageId } from "../generated/messages";
 import ParticleStage from "../particles/ParticleStage";
 import type { ParticleState } from "../particles/types";
 import {
   filterActivityByProject,
   filterTasksByProject,
-  getCardProjectChipLabel,
-  selectVisibleCards,
-  type ProjectOption,
   type ShellActivityItem,
-  type ShellCardItem,
   type ShellTaskItem,
 } from "./shellData";
 import { isComposerVisible, type ShellView } from "./shellState";
 
-interface ShellStageProps {
+export interface ShellStageProps {
   view: ShellView;
   projectFocus: string | null;
-  projects: readonly ProjectOption[];
-  cards: readonly ShellCardItem[];
   tasks: readonly ShellTaskItem[];
   activity: readonly ShellActivityItem[];
   particleState: ParticleState;
   composer?: ReactNode;
+  cardsContent?: ReactNode;
+  settingsSection?: SettingsSection;
 }
 
 const VIEW_HEADINGS: Record<ShellView, MessageId> = {
@@ -37,47 +34,23 @@ const VIEW_HEADINGS: Record<ShellView, MessageId> = {
 export default function ShellStage({
   view,
   projectFocus,
-  projects,
-  cards,
   tasks,
   activity,
   particleState,
   composer,
+  cardsContent,
+  settingsSection,
 }: ShellStageProps) {
   const headingLabel = getMessage(VIEW_HEADINGS[view]);
 
   let body: ReactNode = null;
   switch (view) {
     case "cards": {
-      const visibleCards = selectVisibleCards(cards, projectFocus);
-      body =
-        visibleCards.length === 0 ? (
-          <p className="shell-stage-empty" data-stage-empty="">
-            {getMessage("shell.stage.cards.empty")}
-          </p>
-        ) : (
-          <ul className="shell-list shell-card-list" data-cards-list="">
-            {visibleCards.map((card) => {
-              const chipLabel = getCardProjectChipLabel(card, projects);
-              return (
-                <li
-                  key={card.id}
-                  className="shell-card-item"
-                  data-card-id={card.id}
-                >
-                  <span className="shell-card-title">{card.title}</span>
-                  {chipLabel !== null ? (
-                    <span className="shell-chip" data-project-chip="">
-                      {formatMessage("shell.card.projectChip", {
-                        project: chipLabel,
-                      })}
-                    </span>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        );
+      body = cardsContent ?? (
+        <p className="shell-stage-empty" data-stage-empty="">
+          {getMessage("shell.stage.cards.empty")}
+        </p>
+      );
       break;
     }
     case "tasks": {
@@ -137,6 +110,11 @@ export default function ShellStage({
         <section
           className="shell-stage-content"
           data-shell-destination={view}
+          data-settings-section={
+            view === "settings" && settingsSection !== undefined
+              ? settingsSection
+              : undefined
+          }
           aria-label={headingLabel}
         >
           <h2 className="shell-stage-heading">{headingLabel}</h2>

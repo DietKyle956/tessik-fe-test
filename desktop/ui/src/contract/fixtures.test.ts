@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
+  BridgeOpenerKind,
   BridgeTheme,
   CardAuthor,
   CardStatus,
   decodeBridgeEnvelope,
+  decodeBridgeOpenerKind,
   decodeBridgeTheme,
   decodeCard,
   decodeCardAction,
@@ -14,8 +16,10 @@ import {
   decodeCardResolution,
   decodeCardResolutionResult,
   decodeCardRevision,
+  decodeCardRevisedEvent,
   decodeCardSnapshot,
   decodeCardStatus,
+  decodeCardWithdrawnEvent,
   decodeCommandRequest,
   decodeCommandResponse,
   decodeErrorEnvelope,
@@ -44,8 +48,10 @@ import {
   encodeCardResolution,
   encodeCardResolutionResult,
   encodeCardRevision,
+  encodeCardRevisedEvent,
   encodeCardSnapshot,
   encodeCardStatus,
+  encodeCardWithdrawnEvent,
   encodeCommandRequest,
   encodeCommandResponse,
   encodeErrorEnvelope,
@@ -66,6 +72,7 @@ import {
   encodeWakeStatus,
   encodeWelcomeFrame,
   encodeBridgeEnvelope,
+  encodeBridgeOpenerKind,
   encodeBridgeTheme,
 } from "./generated";
 
@@ -162,8 +169,70 @@ const FIXTURES: readonly FixtureCase[] = [
     },
   ),
   defineFixture(
+    "bridge_action.json",
+    "bridge-action",
+    decodeBridgeEnvelope,
+    encodeBridgeEnvelope,
+    (root) => {
+      addUnknownField(root);
+      addUnknownField(objectAt(root, "content"));
+    },
+  ),
+  defineFixture(
     "bridge_activate.json",
     "bridge-activate",
+    decodeBridgeEnvelope,
+    encodeBridgeEnvelope,
+    (root) => {
+      addUnknownField(root);
+      addUnknownField(objectAt(root, "content"));
+    },
+  ),
+  defineFixture(
+    "bridge_collect.json",
+    "bridge-collect",
+    decodeBridgeEnvelope,
+    encodeBridgeEnvelope,
+    (root) => {
+      addUnknownField(root);
+      addUnknownField(objectAt(root, "content"));
+    },
+  ),
+  defineFixture(
+    "bridge_collected.json",
+    "bridge-collected",
+    decodeBridgeEnvelope,
+    encodeBridgeEnvelope,
+    (root) => {
+      addUnknownField(root);
+      const content = objectAt(root, "content");
+      addUnknownField(content);
+      addUnknownField(firstItemAt(content, "values"));
+    },
+  ),
+  defineFixture(
+    "bridge_expand_request.json",
+    "bridge-expand-request",
+    decodeBridgeEnvelope,
+    encodeBridgeEnvelope,
+    (root) => {
+      addUnknownField(root);
+      addUnknownField(objectAt(root, "content"));
+    },
+  ),
+  defineFixture(
+    "bridge_find_marks.json",
+    "bridge-find-marks",
+    decodeBridgeEnvelope,
+    encodeBridgeEnvelope,
+    (root) => {
+      addUnknownField(root);
+      addUnknownField(objectAt(root, "content"));
+    },
+  ),
+  defineFixture(
+    "bridge_find_page.json",
+    "bridge-find-page",
     decodeBridgeEnvelope,
     encodeBridgeEnvelope,
     (root) => {
@@ -182,6 +251,27 @@ const FIXTURES: readonly FixtureCase[] = [
       addUnknownField(content);
       addUnknownField(firstItemAt(content, "answers"));
       addUnknownField(firstItemAt(content, "draft"));
+      addUnknownField(objectAt(content, "surface"));
+    },
+  ),
+  defineFixture(
+    "bridge_key_offer.json",
+    "bridge-key-offer",
+    decodeBridgeEnvelope,
+    encodeBridgeEnvelope,
+    (root) => {
+      addUnknownField(root);
+      addUnknownField(objectAt(root, "content"));
+    },
+  ),
+  defineFixture(
+    "bridge_opener_request.json",
+    "bridge-opener-request",
+    decodeBridgeEnvelope,
+    encodeBridgeEnvelope,
+    (root) => {
+      addUnknownField(root);
+      addUnknownField(objectAt(root, "content"));
     },
   ),
   defineFixture(
@@ -197,6 +287,26 @@ const FIXTURES: readonly FixtureCase[] = [
   defineFixture(
     "bridge_pong.json",
     "bridge-pong",
+    decodeBridgeEnvelope,
+    encodeBridgeEnvelope,
+    (root) => {
+      addUnknownField(root);
+      addUnknownField(objectAt(root, "content"));
+    },
+  ),
+  defineFixture(
+    "bridge_read_text.json",
+    "bridge-read-text",
+    decodeBridgeEnvelope,
+    encodeBridgeEnvelope,
+    (root) => {
+      addUnknownField(root);
+      addUnknownField(objectAt(root, "content"));
+    },
+  ),
+  defineFixture(
+    "bridge_read_text_result.json",
+    "bridge-read-text-result",
     decodeBridgeEnvelope,
     encodeBridgeEnvelope,
     (root) => {
@@ -327,6 +437,15 @@ const FIXTURES: readonly FixtureCase[] = [
     },
   ),
   defineFixture(
+    "card_revision_media_scripts.json",
+    "card-revision",
+    decodeCardRevision,
+    encodeCardRevision,
+    (root) => {
+      addUnknownField(root);
+    },
+  ),
+  defineFixture(
     "card_action.json",
     "card-action",
     decodeCardAction,
@@ -365,6 +484,54 @@ const FIXTURES: readonly FixtureCase[] = [
       addUnknownField(objectAt(root, "actor"));
       addUnknownField(objectAt(root, "refs"));
       addUnknownField(objectAt(root, "payload"));
+    },
+  ),
+  defineFixture(
+    "card_revised_event.json",
+    "event",
+    decodeCardRevisedEvent,
+    encodeCardRevisedEvent,
+    (root) => {
+      addUnknownField(root);
+      addUnknownField(objectAt(root, "actor"));
+      addUnknownField(objectAt(root, "refs"));
+      addUnknownField(objectAt(root, "payload"));
+    },
+  ),
+  defineFixture(
+    "card_withdrawn_event.json",
+    "event",
+    decodeCardWithdrawnEvent,
+    encodeCardWithdrawnEvent,
+    (root) => {
+      addUnknownField(root);
+      addUnknownField(objectAt(root, "actor"));
+      addUnknownField(objectAt(root, "refs"));
+      addUnknownField(objectAt(root, "payload"));
+    },
+  ),
+  defineFixture(
+    "card_withdrawn_response.json",
+    "command-result",
+    decodeCommandResponse,
+    encodeCommandResponse,
+    (root) => {
+      addUnknownField(root);
+      const result = objectAt(root, "result");
+      addUnknownField(result);
+      addUnknownField(objectAt(result, "content"));
+    },
+  ),
+  defineFixture(
+    "withdraw_card_command.json",
+    "command",
+    decodeCommandRequest,
+    encodeCommandRequest,
+    (root) => {
+      addUnknownField(root);
+      const command = objectAt(root, "command");
+      addUnknownField(command);
+      addUnknownField(objectAt(command, "content"));
     },
   ),
   defineFixture(
@@ -555,15 +722,25 @@ const FIXTURES: readonly FixtureCase[] = [
 ];
 
 describe("canonical fixtures", () => {
-  test("cover all 38 fixture files and every contract category", () => {
+  test("cover all 53 fixture files and every contract category", () => {
     const names = FIXTURES.map((fixture) => fixture.name).sort();
     expect(names).toEqual([
       "answer_card_command.json",
       "answer_card_command_answers.json",
+      "bridge_action.json",
       "bridge_activate.json",
+      "bridge_collect.json",
+      "bridge_collected.json",
+      "bridge_expand_request.json",
+      "bridge_find_marks.json",
+      "bridge_find_page.json",
       "bridge_init.json",
+      "bridge_key_offer.json",
+      "bridge_opener_request.json",
       "bridge_ping.json",
       "bridge_pong.json",
+      "bridge_read_text.json",
+      "bridge_read_text_result.json",
       "bridge_ready.json",
       "bridge_resize.json",
       "bridge_theme.json",
@@ -577,8 +754,12 @@ describe("canonical fixtures", () => {
       "card_resolution_effect_failed.json",
       "card_resolution_effect_succeeded.json",
       "card_resolution_reply.json",
+      "card_revised_event.json",
       "card_revision.json",
+      "card_revision_media_scripts.json",
       "card_snapshot.json",
+      "card_withdrawn_event.json",
+      "card_withdrawn_response.json",
       "command.json",
       "command_response.json",
       "error.json",
@@ -588,6 +769,7 @@ describe("canonical fixtures", () => {
       "meta.json",
       "snapshot.json",
       "wake_card_answered.json",
+      "withdraw_card_command.json",
       "ws_error.json",
       "ws_event.json",
       "ws_hello.json",
@@ -600,10 +782,20 @@ describe("canonical fixtures", () => {
 
     const categories = FIXTURES.map((fixture) => fixture.category).sort();
     expect(categories).toEqual([
+      "bridge-action",
       "bridge-activate",
+      "bridge-collect",
+      "bridge-collected",
+      "bridge-expand-request",
+      "bridge-find-marks",
+      "bridge-find-page",
       "bridge-init",
+      "bridge-key-offer",
+      "bridge-opener-request",
       "bridge-ping",
       "bridge-pong",
+      "bridge-read-text",
+      "bridge-read-text-result",
       "bridge-ready",
       "bridge-resize",
       "bridge-theme",
@@ -615,14 +807,19 @@ describe("canonical fixtures", () => {
       "card-resolution",
       "card-resolution",
       "card-revision",
+      "card-revision",
       "card-snapshot",
       "command",
       "command",
       "command",
+      "command",
+      "command-result",
       "command-result",
       "command-result",
       "error",
       "error",
+      "event",
+      "event",
       "event",
       "event",
       "event",
@@ -728,6 +925,9 @@ describe("card contract coverage", () => {
     const note = decodeCard(await readFixture("card_note.json"));
     const snapshot = decodeCardSnapshot(await readFixture("card_snapshot.json"));
     const revision = decodeCardRevision(await readFixture("card_revision.json"));
+    const mediaRevision = decodeCardRevision(
+      await readFixture("card_revision_media_scripts.json"),
+    );
     const created = decodeCardCreatedEvent(
       await readFixture("card_created_event.json"),
     );
@@ -747,6 +947,14 @@ describe("card contract coverage", () => {
     expect(encodeCard(note)).not.toContain('"kind"');
     expect(encodeCardSnapshot(snapshot)).not.toContain('"kind"');
     expect(revision.body).toBe("<p>Try again when ready.</p>");
+    expect(mediaRevision.sha256).toBe(
+      "8575d72b0cfc5fb2b3a7209893bbbd56c0db0575183e063704fd19fe5eebd934",
+    );
+    expect(mediaRevision.body).toContain("data:image/png;base64,");
+    expect(mediaRevision.body).toContain("data:image/jpeg;base64,");
+    expect(mediaRevision.body).toContain("data:image/gif;base64,");
+    expect(mediaRevision.body).toContain("data:image/webp;base64,");
+    expect(mediaRevision.body).toContain("<script>");
     expect(created.type).toBe("card_created");
   });
 });
@@ -764,6 +972,19 @@ describe("bridge contract coverage", () => {
     expect(() => decodeBridgeTheme(JSON.stringify("future_theme"))).toThrow();
   });
 
+  test("BridgeOpenerKind wire values round-trip", () => {
+    const cases: readonly [BridgeOpenerKind, string][] = [
+      [BridgeOpenerKind.ArtifactViewer, "artifact_viewer"],
+      [BridgeOpenerKind.DraftInsertion, "draft_insertion"],
+      [BridgeOpenerKind.ExternalLink, "external_link"],
+    ];
+    for (const [value, wire] of cases) {
+      expect(decodeBridgeOpenerKind(JSON.stringify(wire))).toBe(value);
+      expect(encodeBridgeOpenerKind(value)).toBe(`${JSON.stringify(wire)}\n`);
+    }
+    expect(() => decodeBridgeOpenerKind(JSON.stringify("future_kind"))).toThrow();
+  });
+
   test("BridgeEnvelope rejects unknown tags", () => {
     expect(() =>
       decodeBridgeEnvelope({ type: "future_message", content: {} }),
@@ -773,7 +994,7 @@ describe("bridge contract coverage", () => {
     expect(() => decodeBridgeEnvelope({ type: "ready" })).toThrow();
   });
 
-  test("BridgeInit omits absent optional textScale on encode", () => {
+  test("BridgeInit omits absent optional fields on encode", () => {
     const decoded = decodeBridgeEnvelope({
       type: "init",
       content: {
@@ -781,13 +1002,21 @@ describe("bridge contract coverage", () => {
         theme: "light",
         answers: [],
         draft: [],
-        actionIds: [],
+        surface: {
+          actionIds: [],
+          questions: [],
+          reads: [],
+          expandParts: [],
+          openerArtifacts: [],
+          openerExternalLinks: [],
+          openerDraftInsertion: false,
+        },
         held: false,
       },
     });
-    expect(
-      encodeBridgeEnvelope(decoded).includes('"textScale"'),
-    ).toBe(false);
+    const encoded = encodeBridgeEnvelope(decoded);
+    expect(encoded.includes('"textScale"')).toBe(false);
+    expect(encoded.includes('"expandState"')).toBe(false);
   });
 });
 
@@ -884,5 +1113,41 @@ describe("card answer, resolution, and wake contract coverage", () => {
     for (const key of ["acknowledgedAt", "batchId", "deliveredAt"]) {
       expect(encoded).toContain(`"${key}":null`);
     }
+  });
+
+  test("card revision, withdrawal, and withdrawal command fixtures decode typed fields", async () => {
+    const revised = decodeCardRevisedEvent(
+      await readFixture("card_revised_event.json"),
+    );
+    expect(revised.seq).toBe(2);
+    expect(revised.type).toBe("card_revised");
+    expect(revised.payload.status).toBe("open");
+    expect(revised.payload.title).toBe("Could not reach DeepSeek");
+
+    const withdrawn = decodeCardWithdrawnEvent(
+      await readFixture("card_withdrawn_event.json"),
+    );
+    expect(withdrawn.seq).toBe(3);
+    expect(withdrawn.type).toBe("card_withdrawn");
+    expect(withdrawn.payload.status).toBe("withdrawn");
+    expect(withdrawn.payload.cardId).toBe(
+      "0190d8f0-0000-7000-8000-000000000101",
+    );
+
+    const commandRequest = decodeCommandRequest(
+      await readFixture("withdraw_card_command.json"),
+    );
+    expect(commandRequest.command).toEqual({
+      type: "withdraw_card",
+      content: { cardId: "0190d8f0-0000-7000-8000-000000000101" },
+    });
+
+    const commandResponse = decodeCommandResponse(
+      await readFixture("card_withdrawn_response.json"),
+    );
+    expect(commandResponse.result).toEqual({
+      type: "card_withdrawn",
+      content: { cardId: "0190d8f0-0000-7000-8000-000000000101" },
+    });
   });
 });

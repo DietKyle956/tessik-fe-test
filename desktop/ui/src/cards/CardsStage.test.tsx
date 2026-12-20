@@ -1,0 +1,550 @@
+import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+
+import {
+  CardAuthor,
+  CardStatus,
+  type CardRevision,
+  type CardSnapshot,
+} from "../contract/generated";
+import { formatMessage, getMessage } from "../generated/messages";
+import type { ProjectOption } from "../shell/shellData";
+import type { CardEvidence, CardMessage } from "./cardWire";
+import {
+  findTextRanges,
+  planCardAction,
+  planCardWithdraw,
+} from "./cardModel";
+import CardsStage, {
+  CardHostChrome,
+  resolveActionRevisionId,
+} from "./CardsStage";
+
+const PROJECTS: readonly ProjectOption[] = [
+  { id: "p1", name: "Alpha" },
+  { id: "p2", name: "Beta" },
+];
+
+function makeCard(
+  overrides: Partial<CardSnapshot> & { id: string; title: string },
+): CardSnapshot {
+  return {
+    author: CardAuthor.Mind,
+    status: CardStatus.Open,
+    currentRevisionId: "rev-1",
+    actions: [],
+    createdAt: "2026-12-16T10:00:00.000Z",
+    updatedAt: "2026-12-16T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function makeRevision(overrides: Partial<CardRevision> = {}): CardRevision {
+  return {
+    revisionId: "rev-1",
+    cardId: "dec-1",
+    body: "Body text with https://example.com/guide and javascript:alert(1)",
+    sha256: "abc123",
+    revisionNumber: 4,
+    createdAt: "2026-12-16T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function makeEvidence(): CardEvidence {
+  return {
+    whatChanged: "Updated the parser",
+    verified: "Ran the parser checks",
+    risk: "Low risk",
+    notDone: "Docs not updated",
+    pictures: {
+      before: [
+        {
+          artifactId: "pic-before",
+          caption: "Before caption",
+          alt: "Before image",
+        },
+      ],
+      after: [
+        {
+          artifactId: "pic-after",
+          caption: "After caption",
+          alt: "After image",
+          isNew: true,
+        },
+      ],
+    },
+    checks: [
+      {
+        name: "unit",
+        status: "passed",
+        summary: "12 tests",
+        logArtifactId: "log-1",
+      },
+      { name: "lint", status: "failed" },
+      { name: "build", status: "running" },
+    ],
+  };
+}
+
+describe("CardsStage empty state", () => {
+  test("renders the quiet empty state without card chrome", () => {
+    const html = renderToStaticMarkup(
+      <CardsStage cards={[]} projects={PROJECTS} isMac={false} />,
+    );
+
+    expect(html).toContain(
+      `data-stage-empty="">${getMessage("shell.stage.cards.empty")}</p>`,
+    );
+    expect(html).toContain('data-cards-stage=""');
+    expect(html).not.toContain("card-host");
+    expect(html).not.toContain("data-history-toggle");
+  });
+
+  test("keeps the History toggle when only past cards exist", () => {
+    const historyCard = makeCard({
+      id: "hist-1",
+      title: "Closed card",
+      status: CardStatus.Answered,
+      answeredAt: "2026-12-16T12:00:00.000Z",
+    });
+    const html = renderToStaticMarkup(
+      <CardsStage cards={[historyCard]} projects={PROJECTS} isMac={false} />,
+    );
+
+    expect(html).toContain(
+      `data-stage-empty="">${getMessage("shell.stage.cards.empty")}</p>`,
+    );
+    expect(html).toContain("data-history-toggle");
+    expect(html).toContain(getMessage("cards.history.show"));
+    expect(html).not.toContain("Closed card");
+  });
+});
+
+describe("CardsStage seeded cards without a data source", () => {
+  test("renders the first open decision oldest-first with host chrome", () => {
+    const cards: readonly CardSnapshot[] = [
+      makeCard({
+        id: "note-1",
+        title: "Older note",
+        author: CardAuthor.Drone,
+        createdAt: "2026-12-15T09:00:00.000Z",
+      }),
+      makeCard({
+        id: "dec-2",
+        title: "Newer decision",
+        createdAt: "2026-12-16T09:00:00.000Z",
+        currentRevisionId: "rev-2",
+        actions: [{ id: "act-ack", label: "Acknowledge" }],
+      }),
+      makeCard({
+        id: "dec-1",
+        title: "Older decision",
+        projectId: "p1",
+        createdAt: "2026-12-16T08:00:00.000Z",
+        actions: [
+          { id: "act-wait", label: "Keep waiting", default: true },
+          {
+            id: "act-retry",
+            label: "Try again",
+            danger: true,
+            effect: { type: "retry_turn" },
+          },
+        ],
+      }),
+      makeCard({
+        id: "hist-1",
+        title: "Closed card",
+        status: CardStatus.Answered,
+        answeredAt: "2026-12-16T12:00:00.000Z",
+        actions: [{ id: "hist-act", label: "Archived action" }],
+      }),
+      makeCard({
+        id: "hist-2",
+        title: "Withdrawn card",
+        status: CardStatus.Withdrawn,
+        withdrawnAt: "2026-12-16T13:00:00.000Z",
+      }),
+    ];
+
+    const html = renderToStaticMarkup(
+      <CardsStage cards={cards} projects={PROJECTS} isMac={false} />,
+    );
+
+    expect(html).toContain('data-card-id="dec-1"');
+    expect(html).toContain("Older decision");
+    expect(html).not.toContain("Newer decision");
+    expect(html).not.toContain("Older note");
+    expect(html).not.toContain("Closed card");
+    expect(html).toContain('data-card-kind="decision"');
+    expect(html).toContain('data-card-chip=""');
+    expect(html).toContain(getMessage("cards.kind.decision"));
+    expect(html).toContain(getMessage("cards.author.mind"));
+    expect(html).toContain(
+      formatMessage("shell.card.projectChip", { project: "Alpha" }),
+    );
+    expect(html).toContain(
+      formatMessage("cards.pager.position", { current: 1, total: 3 }),
+    );
+    expect(html).toContain("data-history-toggle");
+    expect(html).toContain('aria-pressed="false"');
+    expect(html).toContain(getMessage("cards.history.show"));
+    expect(html).toMatch(
+      /<button(?=[^>]*class="card-action card-action-default")(?=[^>]*data-card-action="act-wait")[^>]*>/,
+    );
+    expect(html).toMatch(
+      /<button(?=[^>]*class="card-action card-action-danger")(?=[^>]*data-card-action="act-retry")(?=[^>]*data-action-effect="retry_turn")[^>]*>/,
+    );
+    expect(html).toContain('data-action-effect="reply"');
+    expect(html).toContain("data-reply-input");
+    expect(html).toContain("data-reply-submit");
+    expect(html).toMatch(
+      /<button(?=[^>]*data-reply-submit="")(?=[^>]*disabled="")[^>]*>/,
+    );
+    expect(html).toContain(getMessage("cards.replies.heading"));
+    expect(html).toContain(getMessage("cards.replies.submit"));
+    expect(html).toContain("data-card-withdraw");
+    expect(html).toContain(getMessage("cards.action.withdraw"));
+  });
+
+  test("derives the Note chip only from an empty action list", () => {
+    const note = makeCard({
+      id: "note-2",
+      title: "A quiet note",
+      author: CardAuthor.Drone,
+      actions: [],
+    });
+    const html = renderToStaticMarkup(
+      <CardsStage cards={[note]} projects={PROJECTS} isMac={false} />,
+    );
+
+    expect(html).toContain('data-card-kind="note"');
+    expect(html).toContain(getMessage("cards.kind.note"));
+    expect(html).not.toContain('data-card-kind="decision"');
+    expect(html).toContain(getMessage("cards.author.drone"));
+    expect(html).toContain(
+      formatMessage("cards.pager.position", { current: 1, total: 1 }),
+    );
+    expect(html).toMatch(
+      /<button(?=[^>]*data-pager-prev="")(?=[^>]*disabled="")[^>]*>/,
+    );
+    expect(html).toMatch(
+      /<button(?=[^>]*data-pager-next="")(?=[^>]*disabled="")[^>]*>/,
+    );
+  });
+});
+
+describe("CardHostChrome evidence rendering", () => {
+  test("renders evidence rows, checks, pictures, links, and version", () => {
+    const card = makeCard({
+      id: "dec-1",
+      title: "Parser decision",
+      projectId: "p1",
+      actions: [{ id: "act-ok", label: "Approve", default: true }],
+    });
+    const html = renderToStaticMarkup(
+      <CardHostChrome
+        card={card}
+        kind="decision"
+        revisionId="rev-1"
+        evidence={makeEvidence()}
+        revision={makeRevision()}
+        messages={[]}
+        projects={PROJECTS}
+        historyMode={false}
+        pager={{ current: 1, total: 2, canPrev: true, canNext: true }}
+        artifactUrls={{
+          "pic-before": "blob:before",
+          "pic-after": "blob:after",
+        }}
+      />,
+    );
+
+    expect(html).toContain(getMessage("cards.evidence.heading"));
+    for (const messageId of [
+      "cards.evidence.whatChanged",
+      "cards.evidence.verified",
+      "cards.evidence.risk",
+      "cards.evidence.notDone",
+    ] as const) {
+      expect(html).toContain(getMessage(messageId));
+    }
+    expect(html).toContain("Updated the parser");
+    expect(html).toContain("Ran the parser checks");
+    expect(html).toContain("Low risk");
+    expect(html).toContain("Docs not updated");
+
+    expect(html).toContain(getMessage("cards.checks.heading"));
+    expect(html).toContain('data-check-status="passed"');
+    expect(html).toContain('data-check-status="failed"');
+    expect(html).toContain('data-check-status="running"');
+    expect(html).toContain(getMessage("cards.checks.status.passed"));
+    expect(html).toContain(getMessage("cards.checks.status.failed"));
+    expect(html).toContain(getMessage("cards.checks.status.running"));
+    expect(html).toContain("12 tests");
+
+    expect(html).toContain("data-picture=\"before\"");
+    expect(html).toContain("data-picture=\"after\"");
+    expect(html).toContain('alt="Before image"');
+    expect(html).toContain('alt="After image"');
+    expect(html).toContain('src="blob:before"');
+    expect(html).toContain('src="blob:after"');
+    expect(html).toContain("Before caption");
+    expect(html).toContain("After caption");
+    expect(html.match(/data-picture-new/g)?.length).toBe(1);
+    expect(html).toContain(getMessage("cards.evidence.new"));
+
+    expect(html).toContain('data-artifact-open="log-1"');
+    expect(html).toContain('data-artifact-open="pic-before"');
+    expect(html).toContain('data-artifact-open="pic-after"');
+    expect(html).toContain(getMessage("cards.checks.openLog"));
+
+    expect(html).toContain('data-external-link="https://example.com/guide"');
+    expect(html).not.toContain('data-external-link="javascript:alert(1)"');
+    expect(html.match(/data-external-link=/g)?.length).toBe(1);
+
+    expect(html).toContain(
+      formatMessage("cards.body.version", { number: 4 }),
+    );
+    expect(html).toContain("Body text with https://example.com/guide");
+    expect(html).toContain("data-card-expand");
+    expect(html).toContain("data-card-id=\"dec-1\"");
+  });
+});
+
+describe("CardHostChrome replies and history", () => {
+  test("renders Replies sorted by time and the inline reply field", () => {
+    const card = makeCard({
+      id: "dec-1",
+      title: "Discussion card",
+      actions: [{ id: "act-ok", label: "Approve" }],
+    });
+    const messages: readonly CardMessage[] = [
+      {
+        id: "m2",
+        cardId: "dec-1",
+        author: "citizen",
+        body: "Later reply",
+        createdAt: "2026-12-16T12:00:00.000Z",
+      },
+      {
+        id: "m1",
+        cardId: "dec-1",
+        author: CardAuthor.Mind,
+        body: "Earlier question",
+        createdAt: "2026-12-16T11:00:00.000Z",
+      },
+    ];
+    const html = renderToStaticMarkup(
+      <CardHostChrome
+        card={card}
+        messages={messages}
+        replyDraft=""
+        projects={PROJECTS}
+      />,
+    );
+
+    expect(html).toContain(getMessage("cards.replies.heading"));
+    expect(html).toContain('data-reply-list=""');
+    expect(html).toContain('data-reply-message="m2"');
+    expect(html).toContain('data-reply-message="m1"');
+    expect(html).toContain("Earlier question");
+    expect(html).toContain("Later reply");
+    expect(html).toContain(getMessage("cards.author.mind"));
+    expect(html).toContain(getMessage("cards.author.citizen"));
+    expect(html.indexOf("Earlier question")).toBeLessThan(
+      html.indexOf("Later reply"),
+    );
+    expect(html).toContain("data-reply-input");
+    expect(html).toContain(getMessage("cards.replies.placeholder"));
+    expect(html).toMatch(
+      /<button(?=[^>]*data-reply-submit="")(?=[^>]*disabled="")[^>]*>/,
+    );
+    expect(html).not.toContain('data-card-status="answered"');
+  });
+
+  test("history closed cards show status, version, evidence, and thread without active actions", () => {
+    const card = makeCard({
+      id: "hist-1",
+      title: "Closed card",
+      status: CardStatus.Answered,
+      answeredAt: "2026-12-16T12:00:00.000Z",
+      actions: [{ id: "archived-act", label: "Archived action" }],
+    });
+    const messages: readonly CardMessage[] = [
+      {
+        id: "m1",
+        cardId: "hist-1",
+        author: CardAuthor.Host,
+        body: "Closed thread reply",
+        createdAt: "2026-12-16T12:05:00.000Z",
+      },
+    ];
+    const html = renderToStaticMarkup(
+      <CardHostChrome
+        card={card}
+        historyMode={true}
+        revisionId="rev-1"
+        evidence={makeEvidence()}
+        revision={makeRevision({ cardId: "hist-1" })}
+        messages={messages}
+        projects={PROJECTS}
+        pager={{ current: 1, total: 1, canPrev: false, canNext: false }}
+      />,
+    );
+
+    expect(html).toContain(getMessage("cards.status.answered"));
+    expect(html).toContain('data-card-status="answered"');
+    expect(html).toContain(
+      formatMessage("cards.body.version", { number: 4 }),
+    );
+    expect(html).toContain("Updated the parser");
+    expect(html).toContain("Closed thread reply");
+    expect(html).toContain(getMessage("cards.author.host"));
+    expect(html).toContain(getMessage("cards.history.hide"));
+    expect(html).not.toContain("data-card-action");
+    expect(html).not.toContain("Archived action");
+    expect(html).not.toContain("data-card-withdraw");
+    expect(html).not.toContain(getMessage("cards.action.withdraw"));
+  });
+
+  test("withdrawn history cards show the Withdrawn status", () => {
+    const card = makeCard({
+      id: "hist-2",
+      title: "Withdrawn card",
+      status: CardStatus.Withdrawn,
+      withdrawnAt: "2026-12-16T13:00:00.000Z",
+    });
+    const html = renderToStaticMarkup(
+      <CardHostChrome card={card} historyMode={true} />,
+    );
+
+    expect(html).toContain('data-card-status="withdrawn"');
+    expect(html).toContain(getMessage("cards.status.withdrawn"));
+    expect(html).not.toContain("data-card-action");
+    expect(html).not.toContain("data-card-withdraw");
+  });
+});
+
+describe("stale rendered revision refusal", () => {
+  test("resolveActionRevisionId prefers the displayed revision and falls back to current", () => {
+    const card = makeCard({
+      id: "dec-1",
+      title: "Revision card",
+      currentRevisionId: "rev-2",
+    });
+
+    expect(resolveActionRevisionId(card, null)).toBe("rev-2");
+    expect(
+      resolveActionRevisionId(card, { revisionId: "rev-1" }),
+    ).toBe("rev-1");
+  });
+
+  test("an old displayed revision refuses answer and withdraw as stale", () => {
+    const card = makeCard({
+      id: "dec-1",
+      title: "Revision card",
+      currentRevisionId: "rev-2",
+      actions: [{ id: "act-ok", label: "Approve" }],
+    });
+    const renderedRevisionId = resolveActionRevisionId(card, {
+      revisionId: "rev-1",
+    });
+
+    expect(
+      planCardAction({
+        card,
+        renderedRevisionId,
+        actionId: "act-ok",
+      }),
+    ).toEqual({ kind: "refused", reason: "stale_revision" });
+    expect(
+      planCardWithdraw({
+        card,
+        renderedRevisionId,
+      }),
+    ).toEqual({ kind: "refused", reason: "stale_revision" });
+  });
+
+  test("stale refusal copy renders in an alert", () => {
+    const card = makeCard({
+      id: "dec-1",
+      title: "Revision card",
+      currentRevisionId: "rev-2",
+      actions: [{ id: "act-ok", label: "Approve" }],
+    });
+    const html = renderToStaticMarkup(
+      <CardHostChrome
+        card={card}
+        revisionId="rev-1"
+        refusalReason="stale_revision"
+      />,
+    );
+
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('data-action-refusal="stale_revision"');
+    expect(html).toContain(getMessage("cards.action.stale"));
+  });
+});
+
+describe("CardHostChrome find and expand display", () => {
+  test("highlights matches with the current mark and shows the expanded body", () => {
+    const card = makeCard({ id: "dec-1", title: "Searchable card" });
+    const body = "alpha beta gamma beta";
+    const ranges = findTextRanges(body, "beta");
+    const html = renderToStaticMarkup(
+      <CardHostChrome
+        card={card}
+        revision={makeRevision({ body })}
+        find={{
+          open: true,
+          query: "beta",
+          ranges,
+          currentIndex: 1,
+        }}
+        expanded={true}
+      />,
+    );
+
+    expect(html).toContain('data-card-find=""');
+    expect(html).toContain('data-card-find-input=""');
+    expect(html).toContain(
+      formatMessage("cards.find.count", {
+        current: 2,
+        total: ranges.length,
+      }),
+    );
+    expect(html.match(/class="card-find-match"/g)?.length).toBe(2);
+    expect(html.match(/data-find-current=""/g)?.length).toBe(1);
+    expect(html).toContain('data-find-count=""');
+    expect(html).toContain('data-expanded-body=""');
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('aria-modal="true"');
+    expect(html).toContain(getMessage("cards.expanded.title"));
+    expect(html).toContain(getMessage("cards.expand.close"));
+    expect(html).toContain(body);
+  });
+
+  test("renders the file viewer contents when provided", () => {
+    const card = makeCard({ id: "dec-1", title: "File card" });
+    const html = renderToStaticMarkup(
+      <CardHostChrome
+        card={card}
+        artifactViewer={{
+          artifactId: "log-1",
+          contentType: "text/plain",
+          url: null,
+          text: "log output",
+          loading: false,
+          error: false,
+        }}
+      />,
+    );
+
+    expect(html).toContain("data-artifact-viewer");
+    expect(html).toContain(getMessage("cards.file.viewerTitle"));
+    expect(html).toContain("log-1");
+    expect(html).toContain("log output");
+    expect(html).toContain(getMessage("cards.file.close"));
+  });
+});

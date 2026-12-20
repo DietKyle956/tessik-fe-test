@@ -2,6 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import App, { wireShellMenu } from "./App";
+import {
+  decodeCardSnapshot,
+  decodeSnapshot,
+  type Snapshot,
+} from "./contract/generated";
 import { getMessage } from "./generated/messages";
 import type { ShellMenuAction } from "./shell/menuBridge";
 import {
@@ -11,9 +16,33 @@ import {
   reduceShellState,
   type ShellState,
 } from "./shell/shellState";
+import { createViewStore, type ViewStore } from "./view/viewStore";
 
-function renderApp(): string {
-  return renderToStaticMarkup(<App />);
+async function readFixture(name: string): Promise<unknown> {
+  const text = await Bun.file(
+    new URL(`../../../contract/fixtures/${name}`, import.meta.url),
+  ).text();
+  return JSON.parse(text) as unknown;
+}
+
+const snapshotFixture = decodeSnapshot(await readFixture("snapshot.json"));
+const decisionCardFixture = decodeCardSnapshot(
+  await readFixture("card_snapshot.json"),
+);
+const noteCardFixture = decodeCardSnapshot(await readFixture("card_note.json"));
+
+function seededSnapshot(): Snapshot {
+  return {
+    ...snapshotFixture,
+    cards: [
+      { ...noteCardFixture, createdAt: "2026-12-16T16:51:00.000Z" },
+      { ...decisionCardFixture, createdAt: "2026-12-16T16:50:00.000Z" },
+    ],
+  };
+}
+
+function renderApp(store?: ViewStore): string {
+  return renderToStaticMarkup(<App viewStore={store} />);
 }
 
 function composerForm(html: string): string {
@@ -108,6 +137,7 @@ describe("App shell", () => {
     expect(html).toContain(
       `data-stage-empty="">${getMessage("shell.stage.cards.empty")}</p>`,
     );
+    expect(html).toContain("data-cards-stage");
     expect(html).not.toContain("data-cards-list");
     expect(html).toContain(`data-shell-view="cards"`);
   });
@@ -119,6 +149,23 @@ describe("App shell", () => {
       `data-stage-empty="">${getMessage("shell.stage.cards.empty")}</p>`,
     );
     expect(html).not.toContain("data-shell-error");
+  });
+
+  test("renders the first open decision card through CardsStage from the view store", () => {
+    const store = createViewStore();
+    store.getState().applySnapshot(seededSnapshot());
+    const action = decisionCardFixture.actions[0]!;
+
+    const html = renderApp(store);
+
+    expect(html).toContain("data-cards-stage");
+    expect(html).toContain(decisionCardFixture.title);
+    expect(html).toContain(`data-card-kind="decision"`);
+    expect(html).toContain(getMessage("cards.kind.decision"));
+    expect(html).toContain(`data-card-action="${action.id}"`);
+    expect(html).toContain(action.label);
+    expect(html).not.toContain("data-cards-list");
+    expect(html).toContain(`data-shell-view="cards"`);
   });
 });
 

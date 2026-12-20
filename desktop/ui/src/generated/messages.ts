@@ -7,6 +7,82 @@ export const DEFAULT_LOCALE: Locale = "en";
 
 export const MESSAGE_IDS = [
   "app.title",
+  "cards.action.error",
+  "cards.action.expand",
+  "cards.action.stale",
+  "cards.action.withdraw",
+  "cards.author.citizen",
+  "cards.author.drone",
+  "cards.author.host",
+  "cards.author.mind",
+  "cards.body.empty",
+  "cards.body.heading",
+  "cards.body.version",
+  "cards.checks.empty",
+  "cards.checks.heading",
+  "cards.checks.openLog",
+  "cards.checks.openLogLabel",
+  "cards.checks.status.failed",
+  "cards.checks.status.passed",
+  "cards.checks.status.running",
+  "cards.checks.status.skipped",
+  "cards.checks.status.unknown",
+  "cards.detail.error",
+  "cards.detail.loading",
+  "cards.detail.retry",
+  "cards.evidence.after",
+  "cards.evidence.before",
+  "cards.evidence.heading",
+  "cards.evidence.new",
+  "cards.evidence.notDone",
+  "cards.evidence.pictures",
+  "cards.evidence.risk",
+  "cards.evidence.verified",
+  "cards.evidence.whatChanged",
+  "cards.expand.close",
+  "cards.expanded.title",
+  "cards.file.close",
+  "cards.file.error",
+  "cards.file.imageAlt",
+  "cards.file.loading",
+  "cards.file.open",
+  "cards.file.unavailable",
+  "cards.file.viewerTitle",
+  "cards.find.close",
+  "cards.find.count",
+  "cards.find.label",
+  "cards.find.next",
+  "cards.find.none",
+  "cards.find.open",
+  "cards.find.placeholder",
+  "cards.find.previous",
+  "cards.history.empty",
+  "cards.history.hide",
+  "cards.history.show",
+  "cards.kind.decision",
+  "cards.kind.note",
+  "cards.links.heading",
+  "cards.links.open",
+  "cards.pager.label",
+  "cards.pager.next",
+  "cards.pager.position",
+  "cards.pager.previous",
+  "cards.picture.open",
+  "cards.picture.openLabel",
+  "cards.region.label",
+  "cards.replies.empty",
+  "cards.replies.error",
+  "cards.replies.heading",
+  "cards.replies.label",
+  "cards.replies.placeholder",
+  "cards.replies.sending",
+  "cards.replies.submit",
+  "cards.scope.conversation",
+  "cards.scope.drone",
+  "cards.scope.task",
+  "cards.status.answered",
+  "cards.status.open",
+  "cards.status.withdrawn",
   "composer.label",
   "composer.placeholder",
   "composer.send",
@@ -71,6 +147,82 @@ export type MessageId = (typeof MESSAGE_IDS)[number];
 
 export type MessageParams = {
   "app.title": Record<never, never>;
+  "cards.action.error": Record<never, never>;
+  "cards.action.expand": Record<never, never>;
+  "cards.action.stale": Record<never, never>;
+  "cards.action.withdraw": Record<never, never>;
+  "cards.author.citizen": Record<never, never>;
+  "cards.author.drone": Record<never, never>;
+  "cards.author.host": Record<never, never>;
+  "cards.author.mind": Record<never, never>;
+  "cards.body.empty": Record<never, never>;
+  "cards.body.heading": Record<never, never>;
+  "cards.body.version": { "number": string | number };
+  "cards.checks.empty": Record<never, never>;
+  "cards.checks.heading": Record<never, never>;
+  "cards.checks.openLog": Record<never, never>;
+  "cards.checks.openLogLabel": { "name": string | number };
+  "cards.checks.status.failed": Record<never, never>;
+  "cards.checks.status.passed": Record<never, never>;
+  "cards.checks.status.running": Record<never, never>;
+  "cards.checks.status.skipped": Record<never, never>;
+  "cards.checks.status.unknown": Record<never, never>;
+  "cards.detail.error": Record<never, never>;
+  "cards.detail.loading": Record<never, never>;
+  "cards.detail.retry": Record<never, never>;
+  "cards.evidence.after": Record<never, never>;
+  "cards.evidence.before": Record<never, never>;
+  "cards.evidence.heading": Record<never, never>;
+  "cards.evidence.new": Record<never, never>;
+  "cards.evidence.notDone": Record<never, never>;
+  "cards.evidence.pictures": Record<never, never>;
+  "cards.evidence.risk": Record<never, never>;
+  "cards.evidence.verified": Record<never, never>;
+  "cards.evidence.whatChanged": Record<never, never>;
+  "cards.expand.close": Record<never, never>;
+  "cards.expanded.title": Record<never, never>;
+  "cards.file.close": Record<never, never>;
+  "cards.file.error": Record<never, never>;
+  "cards.file.imageAlt": Record<never, never>;
+  "cards.file.loading": Record<never, never>;
+  "cards.file.open": Record<never, never>;
+  "cards.file.unavailable": Record<never, never>;
+  "cards.file.viewerTitle": Record<never, never>;
+  "cards.find.close": Record<never, never>;
+  "cards.find.count": { "current": string | number; "total": string | number };
+  "cards.find.label": Record<never, never>;
+  "cards.find.next": Record<never, never>;
+  "cards.find.none": Record<never, never>;
+  "cards.find.open": Record<never, never>;
+  "cards.find.placeholder": Record<never, never>;
+  "cards.find.previous": Record<never, never>;
+  "cards.history.empty": Record<never, never>;
+  "cards.history.hide": Record<never, never>;
+  "cards.history.show": Record<never, never>;
+  "cards.kind.decision": Record<never, never>;
+  "cards.kind.note": Record<never, never>;
+  "cards.links.heading": Record<never, never>;
+  "cards.links.open": { "url": string | number };
+  "cards.pager.label": Record<never, never>;
+  "cards.pager.next": Record<never, never>;
+  "cards.pager.position": { "current": string | number; "total": string | number };
+  "cards.pager.previous": Record<never, never>;
+  "cards.picture.open": Record<never, never>;
+  "cards.picture.openLabel": { "caption": string | number };
+  "cards.region.label": Record<never, never>;
+  "cards.replies.empty": Record<never, never>;
+  "cards.replies.error": Record<never, never>;
+  "cards.replies.heading": Record<never, never>;
+  "cards.replies.label": Record<never, never>;
+  "cards.replies.placeholder": Record<never, never>;
+  "cards.replies.sending": Record<never, never>;
+  "cards.replies.submit": Record<never, never>;
+  "cards.scope.conversation": Record<never, never>;
+  "cards.scope.drone": { "id": string | number };
+  "cards.scope.task": { "id": string | number };
+  "cards.status.answered": Record<never, never>;
+  "cards.status.open": Record<never, never>;
+  "cards.status.withdrawn": Record<never, never>;
   "composer.label": Record<never, never>;
   "composer.placeholder": Record<never, never>;
   "composer.send": Record<never, never>;
@@ -135,6 +287,82 @@ export type MessageParams = {
 export const messages: Record<Locale, Record<MessageId, string>> = {
   "en": {
     "app.title": "Tessik",
+    "cards.action.error": "Could not complete that action. Try again.",
+    "cards.action.expand": "Expand",
+    "cards.action.stale": "This Card changed. Review the latest version and try again.",
+    "cards.action.withdraw": "Withdraw",
+    "cards.author.citizen": "You",
+    "cards.author.drone": "Drone",
+    "cards.author.host": "Tessik",
+    "cards.author.mind": "Mind",
+    "cards.body.empty": "No content to show.",
+    "cards.body.heading": "Card content",
+    "cards.body.version": "Version {number}",
+    "cards.checks.empty": "No checks.",
+    "cards.checks.heading": "Checks",
+    "cards.checks.openLog": "View log",
+    "cards.checks.openLogLabel": "View log for {name}",
+    "cards.checks.status.failed": "Failed",
+    "cards.checks.status.passed": "Passed",
+    "cards.checks.status.running": "Running",
+    "cards.checks.status.skipped": "Skipped",
+    "cards.checks.status.unknown": "Unknown",
+    "cards.detail.error": "Could not load this Card. Try again.",
+    "cards.detail.loading": "Loading Card...",
+    "cards.detail.retry": "Try again",
+    "cards.evidence.after": "After",
+    "cards.evidence.before": "Before",
+    "cards.evidence.heading": "Evidence",
+    "cards.evidence.new": "New",
+    "cards.evidence.notDone": "Not done",
+    "cards.evidence.pictures": "Pictures",
+    "cards.evidence.risk": "Risk",
+    "cards.evidence.verified": "Verified",
+    "cards.evidence.whatChanged": "What changed",
+    "cards.expand.close": "Close expanded view",
+    "cards.expanded.title": "Expanded Card",
+    "cards.file.close": "Close file preview",
+    "cards.file.error": "Could not open that file.",
+    "cards.file.imageAlt": "File preview",
+    "cards.file.loading": "Loading file...",
+    "cards.file.open": "Open file",
+    "cards.file.unavailable": "This file cannot be previewed.",
+    "cards.file.viewerTitle": "File preview",
+    "cards.find.close": "Close find",
+    "cards.find.count": "{current} of {total}",
+    "cards.find.label": "Find in Card",
+    "cards.find.next": "Next match",
+    "cards.find.none": "No matches",
+    "cards.find.open": "Find",
+    "cards.find.placeholder": "Find in this Card",
+    "cards.find.previous": "Previous match",
+    "cards.history.empty": "No past Cards yet.",
+    "cards.history.hide": "Hide History",
+    "cards.history.show": "Show History",
+    "cards.kind.decision": "Decision",
+    "cards.kind.note": "Note",
+    "cards.links.heading": "Links",
+    "cards.links.open": "Open {url}",
+    "cards.pager.label": "Card pager",
+    "cards.pager.next": "Next Card",
+    "cards.pager.position": "{current} of {total}",
+    "cards.pager.previous": "Previous Card",
+    "cards.picture.open": "Open picture",
+    "cards.picture.openLabel": "Open picture: {caption}",
+    "cards.region.label": "Current Card",
+    "cards.replies.empty": "No replies yet.",
+    "cards.replies.error": "Could not send your reply. Try again.",
+    "cards.replies.heading": "Replies",
+    "cards.replies.label": "Reply",
+    "cards.replies.placeholder": "Write a reply",
+    "cards.replies.sending": "Sending...",
+    "cards.replies.submit": "Send reply",
+    "cards.scope.conversation": "Conversation",
+    "cards.scope.drone": "Drone: {id}",
+    "cards.scope.task": "Task: {id}",
+    "cards.status.answered": "Answered",
+    "cards.status.open": "Open",
+    "cards.status.withdrawn": "Withdrawn",
     "composer.label": "Message",
     "composer.placeholder": "Message the Mind",
     "composer.send": "Send",

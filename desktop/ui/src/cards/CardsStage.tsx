@@ -1,0 +1,1875 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+
+import type { CardRevision, CardSnapshot } from "../contract/generated";
+import {
+  formatMessage,
+  getMessage,
+  type MessageId,
+} from "../generated/messages";
+import { formatDate, formatTime } from "../lib/format";
+import { resolveProjectName, type ProjectOption } from "../shell/shellData";
+import {
+  buildMarkReadCommand,
+  buildReplyCommand,
+  deriveCardKind,
+  extractSafeLinks,
+  findTextRanges,
+  orderHistoryCards,
+  orderOpenCards,
+  planCardAction,
+  planCardWithdraw,
+  reconcileCardSelection,
+  resolveCardEffectIntent,
+  shouldMarkCardRead,
+  stepCardSelection,
+} from "./cardModel";
+import type {
+  ArtifactPayload,
+  CardActionRefusalReason,
+  CardCheckStatus,
+  CardDataSource,
+  CardEffectIntent,
+  CardEvidence,
+  CardKind,
+  CardMessage,
+  CardPicture,
+} from "./cardWire";
+
+export interface CardsStageProps {
+  cards: readonly CardSnapshot[];
+  projects: readonly ProjectOption[];
+  isMac: boolean;
+  dataSource?: CardDataSource | null;
+  onOpenExternalLink?: (url: string) => void;
+  onCardEffect?: (intent: CardEffectIntent) => void;
+  onCardDetail?: (card: CardSnapshot) => void;
+}
+
+export interface CardTextRange {
+  start: number;
+  end: number;
+}
+
+export interface CardPagerState {
+  current: number;
+  total: number;
+  canPrev: boolean;
+  canNext: boolean;
+}
+
+export interface CardFindState {
+  open: boolean;
+  query: string;
+  ranges?: readonly CardTextRange[];
+  currentIndex: number;
+}
+
+export interface CardArtifactViewerState {
+  artifactId: string;
+  contentType: string | null;
+  url: string | null;
+  text: string | null;
+  loading: boolean;
+  error: boolean;
+}
+
+export interface CardHostChromeProps {
+  card: CardSnapshot;
+  evidence?: CardEvidence | null;
+  revision?: CardRevision | null;
+  messages?: readonly CardMessage[];
+  projects?: readonly ProjectOption[];
+  kind?: CardKind;
+  historyMode?: boolean;
+  pager?: Partial<CardPagerState>;
+  revisionId?: string;
+  find?: CardFindState;
+  artifactUrls?: Readonly<Record<string, string>>;
+  artifactViewer?: CardArtifactViewerState | null;
+  expanded?: boolean;
+  loading?: boolean;
+  detailError?: boolean;
+  actionPending?: boolean;
+  actionError?: string | null;
+  refusalReason?: CardActionRefusalReason | null;
+  replyDraft?: string;
+  replySubmitting?: boolean;
+  replyError?: string | null;
+  externalLinks?: readonly string[];
+  onPrev?: () => void;
+  onNext?: () => void;
+  onToggleHistory?: () => void;
+  onAction?: (actionId: string) => void;
+  onWithdraw?: () => void;
+  onReplyDraftChange?: (value: string) => void;
+  onReplySubmit?: () => void;
+  onFindOpen?: () => void;
+  onFindChange?: (value: string) => void;
+  onFindPrev?: () => void;
+  onFindNext?: () => void;
+  onFindClose?: () => void;
+  onExpand?: () => void;
+  onCollapse?: () => void;
+  onArtifactOpen?: (artifactId: string) => void;
+  onArtifactClose?: () => void;
+  onOpenExternalLink?: (url: string) => void;
+  onRetry?: () => void;
+}
+
+export function resolveActionRevisionId(
+  card: Pick<CardSnapshot, "currentRevisionId">,
+  revision: Pick<CardRevision, "revisionId"> | null,
+): string {
+  return revision?.revisionId ?? card.currentRevisionId;
+}
+
+const DEFAULT_PAGER: CardPagerState = {
+  current: 1,
+  total: 1,
+  canPrev: false,
+  canNext: false,
+};
+
+const DEFAULT_FIND: CardFindState = {
+  open: false,
+  query: "",
+  ranges: [],
+  currentIndex: 0,
+};
+
+const CHECK_STATUS_MESSAGES: Record<CardCheckStatus, MessageId> = {
+  passed: "cards.checks.status.passed",
+  failed: "cards.checks.status.failed",
+  skipped: "cards.checks.status.skipped",
+  running: "cards.checks.status.running",
+  unknown: "cards.checks.status.unknown",
+};
+
+function nonEmpty(value: string | null | undefined): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed.length === 0 ? null : value;
+}
+
+function cardAuthorLabel(author: string): string {
+  switch (author) {
+    case "host":
+      return getMessage("cards.author.host");
+    case "mind":
+      return getMessage("cards.author.mind");
+    case "drone":
+      return getMessage("cards.author.drone");
+    case "citizen":
+      return getMessage("cards.author.citizen");
+    default:
+      return author;
+  }
+}
+
+function cardStatusLabel(status: string): string {
+  if (status === "answered") {
+    return getMessage("cards.status.answered");
+  }
+  if (status === "withdrawn") {
+    return getMessage("cards.status.withdrawn");
+  }
+  return getMessage("cards.status.open");
+}
+
+function cardKindLabel(kind: CardKind): string {
+  return kind === "decision"
+    ? getMessage("cards.kind.decision")
+    : getMessage("cards.kind.note");
+}
+
+function cardProjectLabel(
+  card: CardSnapshot,
+  projects: readonly ProjectOption[],
+): string | null {
+  const projectId = nonEmpty(card.projectId);
+  if (projectId === null) {
+    return null;
+  }
+  return resolveProjectName(projects, projectId) ?? projectId;
+}
+
+function formatReplyTimestamp(createdAt: string): string {
+  try {
+    return `${formatDate(createdAt)} ${formatTime(createdAt)}`;
+  } catch {
+    return createdAt;
+  }
+}
+
+function sortMessages(messages: readonly CardMessage[]): CardMessage[] {
+  const decorated = messages.map((message, index) => {
+    const parsed = Date.parse(message.createdAt);
+    return {
+      message,
+      index,
+      time: Number.isNaN(parsed) ? 0 : parsed,
+    };
+  });
+  decorated.sort((left, right) => {
+    if (left.time !== right.time) {
+      return left.time - right.time;
+    }
+    return left.index - right.index;
+  });
+  return decorated.map((entry) => entry.message);
+}
+
+function renderHighlightedBody(
+  text: string,
+  ranges: readonly CardTextRange[],
+  currentIndex: number,
+): ReactNode {
+  if (ranges.length === 0) {
+    return text;
+  }
+
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+  for (let index = 0; index < ranges.length; index += 1) {
+    const range = ranges[index];
+    if (range === undefined) {
+      continue;
+    }
+    if (
+      range.start < cursor ||
+      range.end > text.length ||
+      range.end <= range.start
+    ) {
+      continue;
+    }
+    if (range.start > cursor) {
+      parts.push(text.slice(cursor, range.start));
+    }
+    parts.push(
+      <mark
+        key={`match-${index}-${range.start}`}
+        className="card-find-match"
+        data-find-current={index === currentIndex ? "" : undefined}
+      >
+        {text.slice(range.start, range.end)}
+      </mark>,
+    );
+    cursor = range.end;
+  }
+  if (cursor < text.length) {
+    parts.push(text.slice(cursor));
+  }
+  return parts.length === 0 ? text : parts;
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (target === null || typeof target !== "object") {
+    return false;
+  }
+  const element = target as unknown as Partial<HTMLElement>;
+  if (typeof element.tagName === "string") {
+    const tagName = element.tagName;
+    if (tagName === "INPUT" || tagName === "TEXTAREA" || tagName === "SELECT") {
+      return true;
+    }
+  }
+  return element.isContentEditable === true;
+}
+
+function createObjectUrlFromPayload(payload: ArtifactPayload): string | null {
+  if (
+    typeof URL === "undefined" ||
+    typeof URL.createObjectURL !== "function" ||
+    typeof Blob === "undefined"
+  ) {
+    return null;
+  }
+  try {
+    const bytes = new Uint8Array(payload.bytes);
+    const blob = new Blob([bytes], { type: payload.contentType });
+    return URL.createObjectURL(blob);
+  } catch {
+    return null;
+  }
+}
+
+function revokeObjectUrl(url: string | null): void {
+  if (url === null) {
+    return;
+  }
+  if (
+    typeof URL === "undefined" ||
+    typeof URL.revokeObjectURL !== "function"
+  ) {
+    return;
+  }
+  try {
+    URL.revokeObjectURL(url);
+  } catch {
+    // Ignore revoke failures.
+  }
+}
+
+interface PictureListProps {
+  side: "before" | "after";
+  pictures: readonly CardPicture[];
+  artifactUrls: Readonly<Record<string, string>>;
+  onArtifactOpen?: (artifactId: string) => void;
+}
+
+function PictureList({
+  side,
+  pictures,
+  artifactUrls,
+  onArtifactOpen,
+}: PictureListProps) {
+  const headingId =
+    side === "before" ? "cards.evidence.before" : "cards.evidence.after";
+  return (
+    <div className="card-picture-group" data-picture-side={side}>
+      <h5 className="card-subheading">{getMessage(headingId)}</h5>
+      {pictures.length > 0 ? (
+        <ul className="card-picture-list">
+          {pictures.map((picture, index) => {
+            const url = artifactUrls[picture.artifactId];
+            const captionLabel =
+              picture.caption.length > 0
+                ? picture.caption
+                : picture.alt.length > 0
+                  ? picture.alt
+                  : picture.artifactId;
+            return (
+              <li
+                key={`${side}-${picture.artifactId}-${index}`}
+                className="card-picture-item"
+              >
+                <figure className="card-picture" data-picture={side}>
+                  <img
+                    className="card-picture-image"
+                    alt={picture.alt}
+                    src={url}
+                  />
+                  <figcaption className="card-picture-caption">
+                    {picture.caption}
+                  </figcaption>
+                  {side === "after" && picture.isNew === true ? (
+                    <span className="card-picture-new" data-picture-new="">
+                      {getMessage("cards.evidence.new")}
+                    </span>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="card-file-button"
+                    data-artifact-open={picture.artifactId}
+                    aria-label={formatMessage("cards.picture.openLabel", {
+                      caption: captionLabel,
+                    })}
+                    onClick={() => onArtifactOpen?.(picture.artifactId)}
+                  >
+                    {getMessage("cards.picture.open")}
+                  </button>
+                </figure>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+export function CardHostChrome({
+  card,
+  evidence = null,
+  revision = null,
+  messages = [],
+  projects = [],
+  kind,
+  historyMode = false,
+  pager,
+  revisionId,
+  find = DEFAULT_FIND,
+  artifactUrls = {},
+  artifactViewer = null,
+  expanded = false,
+  loading = false,
+  detailError = false,
+  actionPending = false,
+  actionError = null,
+  refusalReason = null,
+  replyDraft = "",
+  replySubmitting = false,
+  replyError = null,
+  externalLinks,
+  onPrev,
+  onNext,
+  onToggleHistory,
+  onAction,
+  onWithdraw,
+  onReplyDraftChange,
+  onReplySubmit,
+  onFindOpen,
+  onFindChange,
+  onFindPrev,
+  onFindNext,
+  onFindClose,
+  onExpand,
+  onCollapse,
+  onArtifactOpen,
+  onArtifactClose,
+  onOpenExternalLink,
+  onRetry,
+}: CardHostChromeProps) {
+  const resolvedKind = kind ?? deriveCardKind(card);
+  const pagerState: CardPagerState = { ...DEFAULT_PAGER, ...(pager ?? {}) };
+  const resolvedRevisionId =
+    revisionId ?? resolveActionRevisionId(card, revision);
+  const findState = find ?? DEFAULT_FIND;
+  const bodyText = revision?.body ?? "";
+  const computedFindRanges =
+    findState.ranges ?? findTextRanges(bodyText, findState.query);
+  const safeFindIndex =
+    computedFindRanges.length === 0
+      ? -1
+      : Math.max(
+          0,
+          Math.min(findState.currentIndex, computedFindRanges.length - 1),
+        );
+  const activeFindRanges = findState.open ? computedFindRanges : [];
+  const activeFindIndex = findState.open ? safeFindIndex : -1;
+  const findCountText =
+    computedFindRanges.length === 0
+      ? findState.query.trim().length === 0
+        ? formatMessage("cards.find.count", { current: 0, total: 0 })
+        : getMessage("cards.find.none")
+      : formatMessage("cards.find.count", {
+          current: safeFindIndex + 1,
+          total: computedFindRanges.length,
+        });
+  const findInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (findState.open) {
+      findInputRef.current?.focus();
+    }
+  }, [findState.open]);
+
+  const isOpenCard =
+    !historyMode && String(card.status) === "open";
+  const showStatusChip =
+    historyMode || String(card.status) !== "open";
+  const projectName = cardProjectLabel(card, projects);
+  const taskId = nonEmpty(card.taskId);
+  const droneId = nonEmpty(card.droneId);
+  const sessionId = nonEmpty(card.sessionId);
+  const links = externalLinks ?? extractSafeLinks(revision?.body ?? "");
+  const sortedMessages = sortMessages(messages);
+  const canSubmitReply = replyDraft.trim().length > 0 && !replySubmitting;
+  const evidenceRows: readonly {
+    key: string;
+    labelId: MessageId;
+    text: string;
+  }[] =
+    evidence === null
+      ? []
+      : [
+          {
+            key: "whatChanged",
+            labelId: "cards.evidence.whatChanged",
+            text: evidence.whatChanged,
+          },
+          {
+            key: "verified",
+            labelId: "cards.evidence.verified",
+            text: evidence.verified,
+          },
+          {
+            key: "risk",
+            labelId: "cards.evidence.risk",
+            text: evidence.risk,
+          },
+          {
+            key: "notDone",
+            labelId: "cards.evidence.notDone",
+            text: evidence.notDone,
+          },
+        ];
+
+  return (
+    <>
+      <div className="cards-stage" data-cards-stage="">
+        <div className="cards-stage-toolbar">
+          <button
+            type="button"
+            className="cards-history-toggle"
+            data-history-toggle=""
+            aria-pressed={historyMode}
+            onClick={onToggleHistory}
+          >
+            {historyMode
+              ? getMessage("cards.history.hide")
+              : getMessage("cards.history.show")}
+          </button>
+          <div
+            className="cards-pager"
+            data-card-pager=""
+            role="group"
+            aria-label={getMessage("cards.pager.label")}
+          >
+            <button
+              type="button"
+              className="cards-pager-button"
+              data-pager-prev=""
+              aria-label={getMessage("cards.pager.previous")}
+              disabled={!pagerState.canPrev}
+              onClick={onPrev}
+            >
+              {"\u2039"}
+            </button>
+            <span className="cards-pager-position" data-pager-position="">
+              {formatMessage("cards.pager.position", {
+                current: pagerState.current,
+                total: pagerState.total,
+              })}
+            </span>
+            <button
+              type="button"
+              className="cards-pager-button"
+              data-pager-next=""
+              aria-label={getMessage("cards.pager.next")}
+              disabled={!pagerState.canNext}
+              onClick={onNext}
+            >
+              {"\u203a"}
+            </button>
+          </div>
+          <button
+            type="button"
+            className="card-secondary-button"
+            data-card-find-open=""
+            aria-pressed={findState.open}
+            onClick={onFindOpen}
+          >
+            {getMessage("cards.find.open")}
+          </button>
+        </div>
+
+        {findState.open ? (
+          <div className="cards-find" data-card-find="" role="search">
+            <input
+              ref={findInputRef}
+              className="cards-find-input"
+              data-card-find-input=""
+              type="text"
+              value={findState.query}
+              aria-label={getMessage("cards.find.label")}
+              placeholder={getMessage("cards.find.placeholder")}
+              onChange={(event) => onFindChange?.(event.currentTarget.value)}
+            />
+            <span
+              className="cards-find-count"
+              data-find-count=""
+              role="status"
+              aria-live="polite"
+            >
+              {findCountText}
+            </span>
+            <button
+              type="button"
+              className="cards-find-button"
+              data-find-prev=""
+              aria-label={getMessage("cards.find.previous")}
+              disabled={computedFindRanges.length === 0}
+              onClick={onFindPrev}
+            >
+              {"\u2039"}
+            </button>
+            <button
+              type="button"
+              className="cards-find-button"
+              data-find-next=""
+              aria-label={getMessage("cards.find.next")}
+              disabled={computedFindRanges.length === 0}
+              onClick={onFindNext}
+            >
+              {"\u203a"}
+            </button>
+            <button
+              type="button"
+              className="cards-find-button"
+              data-find-close=""
+              aria-label={getMessage("cards.find.close")}
+              onClick={onFindClose}
+            >
+              {"\u00d7"}
+            </button>
+          </div>
+        ) : null}
+
+        <article
+          className="card-host"
+          data-card-id={card.id}
+          data-card-history={historyMode ? "true" : undefined}
+          data-rendered-revision={resolvedRevisionId}
+          aria-label={getMessage("cards.region.label")}
+        >
+          <header className="card-header">
+            <div className="card-chips">
+              <span
+                className="card-chip card-chip-kind"
+                data-card-kind={resolvedKind}
+                data-card-chip=""
+              >
+                {cardKindLabel(resolvedKind)}
+              </span>
+              {showStatusChip ? (
+                <span
+                  className="card-chip card-chip-status"
+                  data-card-status={String(card.status)}
+                >
+                  {cardStatusLabel(String(card.status))}
+                </span>
+              ) : null}
+            </div>
+            <h3 className="card-title" data-card-title="">
+              {card.title}
+            </h3>
+            <div className="card-meta">
+              <span className="card-meta-item card-author" data-card-author="">
+                {cardAuthorLabel(String(card.author))}
+              </span>
+              {projectName !== null ? (
+                <span className="shell-chip" data-project-chip="">
+                  {formatMessage("shell.card.projectChip", {
+                    project: projectName,
+                  })}
+                </span>
+              ) : null}
+              {taskId !== null ? (
+                <span className="card-chip card-scope" data-scope-task="">
+                  {formatMessage("cards.scope.task", { id: taskId })}
+                </span>
+              ) : null}
+              {droneId !== null ? (
+                <span className="card-chip card-scope" data-scope-drone="">
+                  {formatMessage("cards.scope.drone", { id: droneId })}
+                </span>
+              ) : null}
+              {sessionId !== null ? (
+                <span
+                  className="card-chip card-scope"
+                  data-scope-conversation=""
+                >
+                  {getMessage("cards.scope.conversation")}
+                </span>
+              ) : null}
+            </div>
+          </header>
+
+          {loading ? (
+            <p
+              className="card-status-message"
+              role="status"
+              data-card-loading=""
+            >
+              {getMessage("cards.detail.loading")}
+            </p>
+          ) : null}
+
+          {detailError ? (
+            <div className="card-error" role="alert" data-card-detail-error="">
+              <p className="card-error-copy">
+                {getMessage("cards.detail.error")}
+              </p>
+              {onRetry ? (
+                <button
+                  type="button"
+                  className="card-secondary-button"
+                  data-card-retry=""
+                  onClick={onRetry}
+                >
+                  {getMessage("cards.detail.retry")}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
+          <section className="card-section card-body-section">
+            <div className="card-section-head">
+              <h4 className="card-section-heading">
+                {getMessage("cards.body.heading")}
+              </h4>
+              <div className="card-body-tools">
+                {revision !== null ? (
+                  <span className="cards-version" data-card-version="">
+                    {formatMessage("cards.body.version", {
+                      number: revision.revisionNumber,
+                    })}
+                  </span>
+                ) : null}
+                <button
+                  type="button"
+                  className="card-secondary-button"
+                  data-card-expand=""
+                  aria-expanded={expanded}
+                  disabled={revision === null}
+                  onClick={onExpand}
+                >
+                  {getMessage("cards.action.expand")}
+                </button>
+              </div>
+            </div>
+            {revision !== null ? (
+              <div className="card-body-preview" data-card-body="">
+                {renderHighlightedBody(
+                  bodyText,
+                  activeFindRanges,
+                  activeFindIndex,
+                )}
+              </div>
+            ) : (
+              <p className="card-body-empty">
+                {getMessage("cards.body.empty")}
+              </p>
+            )}
+          </section>
+
+          {links.length > 0 ? (
+            <section className="card-section card-links">
+              <h4 className="card-section-heading">
+                {getMessage("cards.links.heading")}
+              </h4>
+              <ul className="card-link-list">
+                {links.map((url, index) => (
+                  <li key={`${url}-${index}`} className="card-link-item">
+                    <button
+                      type="button"
+                      className="card-link-button"
+                      data-external-link={url}
+                      aria-label={formatMessage("cards.links.open", { url })}
+                      onClick={() => onOpenExternalLink?.(url)}
+                    >
+                      {url}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          {evidence !== null ? (
+            <section className="card-section card-evidence" data-card-evidence="">
+              <h4 className="card-section-heading">
+                {getMessage("cards.evidence.heading")}
+              </h4>
+              <dl className="card-evidence-rows">
+                {evidenceRows.map((row) => (
+                  <div
+                    key={row.key}
+                    className="card-evidence-row"
+                    data-evidence-row={row.key}
+                  >
+                    <dt className="card-evidence-label">
+                      {getMessage(row.labelId)}
+                    </dt>
+                    <dd className="card-evidence-value">{row.text}</dd>
+                  </div>
+                ))}
+              </dl>
+
+              <div className="card-checks" data-card-checks="">
+                <h5 className="card-subheading">
+                  {getMessage("cards.checks.heading")}
+                </h5>
+                {evidence.checks.length === 0 ? (
+                  <p className="card-checks-empty">
+                    {getMessage("cards.checks.empty")}
+                  </p>
+                ) : (
+                  <ul className="card-check-list">
+                    {evidence.checks.map((check, index) => {
+                      const logArtifactId = nonEmpty(check.logArtifactId);
+                      return (
+                        <li
+                          key={`${check.name}-${index}`}
+                          className="card-check-row"
+                          data-check-row=""
+                          data-check-status={check.status}
+                        >
+                          <span className="card-check-name">{check.name}</span>
+                          <span
+                            className={`card-check-status card-check-status-${check.status}`}
+                            data-check-status-label=""
+                          >
+                            {getMessage(
+                              CHECK_STATUS_MESSAGES[check.status] ??
+                                "cards.checks.status.unknown",
+                            )}
+                          </span>
+                          {check.summary !== undefined &&
+                          check.summary.length > 0 ? (
+                            <span className="card-check-summary">
+                              {check.summary}
+                            </span>
+                          ) : null}
+                          {logArtifactId !== null ? (
+                            <button
+                              type="button"
+                              className="card-file-button"
+                              data-artifact-open={logArtifactId}
+                              aria-label={formatMessage(
+                                "cards.checks.openLogLabel",
+                                { name: check.name },
+                              )}
+                              onClick={() => onArtifactOpen?.(logArtifactId)}
+                            >
+                              {getMessage("cards.checks.openLog")}
+                            </button>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+
+              <div className="card-pictures" data-card-pictures="">
+                <h5 className="card-subheading">
+                  {getMessage("cards.evidence.pictures")}
+                </h5>
+                <PictureList
+                  side="before"
+                  pictures={evidence.pictures.before}
+                  artifactUrls={artifactUrls}
+                  onArtifactOpen={onArtifactOpen}
+                />
+                <PictureList
+                  side="after"
+                  pictures={evidence.pictures.after}
+                  artifactUrls={artifactUrls}
+                  onArtifactOpen={onArtifactOpen}
+                />
+              </div>
+            </section>
+          ) : null}
+
+          <section className="card-section card-replies" data-card-replies="">
+            <h4 className="card-section-heading">
+              {getMessage("cards.replies.heading")}
+            </h4>
+            {sortedMessages.length === 0 ? (
+              <p className="card-replies-empty">
+                {getMessage("cards.replies.empty")}
+              </p>
+            ) : (
+              <ul className="card-replies-list" data-reply-list="">
+                {sortedMessages.map((message) => (
+                  <li
+                    key={message.id}
+                    className="card-reply"
+                    data-reply-message={message.id}
+                  >
+                    <div className="card-reply-meta">
+                      <span className="card-reply-author">
+                        {cardAuthorLabel(String(message.author))}
+                      </span>
+                      <time
+                        className="card-reply-time"
+                        dateTime={message.createdAt}
+                      >
+                        {formatReplyTimestamp(message.createdAt)}
+                      </time>
+                    </div>
+                    <p className="card-reply-body">{message.body}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <form
+              className="card-reply-form"
+              data-reply-form=""
+              onSubmit={(event) => {
+                event.preventDefault();
+                onReplySubmit?.();
+              }}
+            >
+              <textarea
+                className="card-reply-input"
+                data-reply-input=""
+                rows={2}
+                value={replyDraft}
+                aria-label={getMessage("cards.replies.label")}
+                placeholder={getMessage("cards.replies.placeholder")}
+                onChange={(event) =>
+                  onReplyDraftChange?.(event.currentTarget.value)
+                }
+              />
+              <div className="card-reply-actions">
+                {replyError !== null ? (
+                  <p className="card-reply-error" role="alert">
+                    {replyError}
+                  </p>
+                ) : null}
+                <button
+                  type="submit"
+                  className="card-reply-submit"
+                  data-reply-submit=""
+                  disabled={!canSubmitReply}
+                >
+                  {replySubmitting
+                    ? getMessage("cards.replies.sending")
+                    : getMessage("cards.replies.submit")}
+                </button>
+              </div>
+            </form>
+          </section>
+
+          {isOpenCard ? (
+            <footer className="card-footer">
+              {actionError !== null ? (
+                <p
+                  className="card-action-error"
+                  role="alert"
+                  data-action-error=""
+                >
+                  {actionError}
+                </p>
+              ) : null}
+              {refusalReason !== null ? (
+                <p
+                  className="card-action-error"
+                  role="alert"
+                  data-action-refusal={refusalReason}
+                >
+                  {refusalReason === "stale_revision"
+                    ? getMessage("cards.action.stale")
+                    : getMessage("cards.action.error")}
+                </p>
+              ) : null}
+              <div className="card-actions">
+                {card.actions.map((action) => {
+                  const classes = ["card-action"];
+                  if (action.default === true) {
+                    classes.push("card-action-default");
+                  }
+                  if (action.danger === true) {
+                    classes.push("card-action-danger");
+                  }
+                  if (action.declines === true) {
+                    classes.push("card-action-declines");
+                  }
+                  return (
+                    <button
+                      key={action.id}
+                      type="button"
+                      className={classes.join(" ")}
+                      data-card-action={action.id}
+                      data-action-effect={action.effect?.type ?? "reply"}
+                      disabled={actionPending}
+                      onClick={() => onAction?.(action.id)}
+                    >
+                      {action.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                className="card-withdraw"
+                data-card-withdraw=""
+                disabled={actionPending}
+                onClick={onWithdraw}
+              >
+                {getMessage("cards.action.withdraw")}
+              </button>
+            </footer>
+          ) : null}
+        </article>
+      </div>
+
+      {expanded && revision !== null ? (
+        <div
+          className="card-overlay-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              onCollapse?.();
+            }
+          }}
+        >
+          <div
+            className="card-overlay-panel"
+            role="dialog"
+            aria-modal={true}
+            aria-label={getMessage("cards.expanded.title")}
+            data-expanded-body=""
+          >
+            <div className="card-overlay-header">
+              <h3 className="card-overlay-title">
+                {getMessage("cards.expanded.title")}
+              </h3>
+              <button
+                type="button"
+                className="card-secondary-button"
+                data-expanded-close=""
+                onClick={onCollapse}
+              >
+                {getMessage("cards.expand.close")}
+              </button>
+            </div>
+            <pre className="card-expanded-text">{revision.body}</pre>
+          </div>
+        </div>
+      ) : null}
+
+      {artifactViewer !== null ? (
+        <div
+          className="card-overlay-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              onArtifactClose?.();
+            }
+          }}
+        >
+          <div
+            className="card-overlay-panel"
+            role="dialog"
+            aria-modal={true}
+            aria-label={getMessage("cards.file.viewerTitle")}
+            data-artifact-viewer=""
+          >
+            <div className="card-overlay-header">
+              <h3 className="card-overlay-title">
+                {getMessage("cards.file.viewerTitle")}
+              </h3>
+              <button
+                type="button"
+                className="card-secondary-button"
+                data-artifact-close=""
+                onClick={onArtifactClose}
+              >
+                {getMessage("cards.file.close")}
+              </button>
+            </div>
+            <p className="card-file-id" data-artifact-id="">
+              {artifactViewer.artifactId}
+            </p>
+            {artifactViewer.loading ? (
+              <p className="card-status-message" role="status">
+                {getMessage("cards.file.loading")}
+              </p>
+            ) : null}
+            {!artifactViewer.loading && artifactViewer.error ? (
+              <p className="card-error-copy" role="alert">
+                {getMessage("cards.file.error")}
+              </p>
+            ) : null}
+            {!artifactViewer.loading &&
+            !artifactViewer.error &&
+            artifactViewer.url !== null ? (
+              <img
+                className="card-file-image"
+                src={artifactViewer.url}
+                alt={getMessage("cards.file.imageAlt")}
+              />
+            ) : null}
+            {!artifactViewer.loading &&
+            !artifactViewer.error &&
+            artifactViewer.url === null &&
+            artifactViewer.text !== null ? (
+              <pre className="card-file-text" data-artifact-text="">
+                {artifactViewer.text}
+              </pre>
+            ) : null}
+            {!artifactViewer.loading &&
+            !artifactViewer.error &&
+            artifactViewer.url === null &&
+            artifactViewer.text === null ? (
+              <p className="card-status-message">
+                {getMessage("cards.file.unavailable")}
+              </p>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+export default function CardsStage({
+  cards,
+  projects,
+  isMac,
+  dataSource = null,
+  onOpenExternalLink,
+  onCardEffect,
+  onCardDetail,
+}: CardsStageProps) {
+  const openCards = useMemo(() => orderOpenCards(cards), [cards]);
+  const historyCards = useMemo(() => orderHistoryCards(cards), [cards]);
+  const openIds = useMemo(() => openCards.map((card) => card.id), [openCards]);
+  const historyIds = useMemo(
+    () => historyCards.map((card) => card.id),
+    [historyCards],
+  );
+
+  const [historyMode, setHistoryMode] = useState(false);
+  const [openSelectedId, setOpenSelectedId] = useState<string | null>(
+    () => openCards[0]?.id ?? null,
+  );
+  const [historySelectedId, setHistorySelectedId] = useState<string | null>(
+    () => historyCards[0]?.id ?? null,
+  );
+  const prevOpenIdsRef = useRef<readonly string[]>(openIds);
+  const prevHistoryIdsRef = useRef<readonly string[]>(historyIds);
+
+  useEffect(() => {
+    const previousIds = prevOpenIdsRef.current;
+    prevOpenIdsRef.current = openIds;
+    setOpenSelectedId((current) =>
+      reconcileCardSelection(previousIds, current, openIds),
+    );
+  }, [openIds]);
+
+  useEffect(() => {
+    const previousIds = prevHistoryIdsRef.current;
+    prevHistoryIdsRef.current = historyIds;
+    setHistorySelectedId((current) =>
+      reconcileCardSelection(previousIds, current, historyIds),
+    );
+  }, [historyIds]);
+
+  const queue = historyMode ? historyCards : openCards;
+  const queueIds = historyMode ? historyIds : openIds;
+  const selectedId = historyMode ? historySelectedId : openSelectedId;
+  const activeCard =
+    queue.find((card) => card.id === selectedId) ?? queue[0] ?? null;
+  const activeId = activeCard?.id ?? null;
+  const activeRevisionId = activeCard?.currentRevisionId ?? null;
+  const activeIndex =
+    activeCard === null
+      ? -1
+      : queue.findIndex((card) => card.id === activeCard.id);
+  const positionCurrent = activeIndex >= 0 ? activeIndex + 1 : 0;
+  const positionTotal = queue.length;
+
+  const activeCardRef = useRef<CardSnapshot | null>(activeCard);
+  activeCardRef.current = activeCard;
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const onCardDetailRef = useRef(onCardDetail);
+  onCardDetailRef.current = onCardDetail;
+
+  const [evidence, setEvidence] = useState<CardEvidence | null>(null);
+  const [revision, setRevision] = useState<CardRevision | null>(null);
+  const [messages, setMessages] = useState<readonly CardMessage[]>([]);
+  const renderedRevisionId =
+    activeCard === null ? "" : resolveActionRevisionId(activeCard, revision);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
+  const detailRequestRef = useRef(0);
+  const loadedCardIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const requestId = ++detailRequestRef.current;
+    setDetailError(false);
+    if (
+      activeId === null ||
+      activeRevisionId === null ||
+      dataSource === null
+    ) {
+      loadedCardIdRef.current = null;
+      setEvidence(null);
+      setRevision(null);
+      setMessages([]);
+      setDetailLoading(false);
+      return;
+    }
+    if (loadedCardIdRef.current !== activeId) {
+      loadedCardIdRef.current = activeId;
+      setEvidence(null);
+      setRevision(null);
+      setMessages([]);
+    }
+    const source = dataSource;
+    setDetailLoading(true);
+    void (async () => {
+      try {
+        const [detail, fetchedRevision, fetchedMessages] = await Promise.all([
+          source.fetchCardDetail(activeId),
+          source.fetchCardRevision(activeId, activeRevisionId),
+          source.fetchCardMessages(activeId),
+        ]);
+        if (detailRequestRef.current !== requestId) {
+          return;
+        }
+        setEvidence(detail.evidence);
+        setRevision(fetchedRevision);
+        setMessages(fetchedMessages);
+        setDetailLoading(false);
+        onCardDetailRef.current?.(detail.card);
+      } catch {
+        if (detailRequestRef.current !== requestId) {
+          return;
+        }
+        setDetailLoading(false);
+        setDetailError(true);
+      }
+    })();
+    return () => {
+      if (detailRequestRef.current === requestId) {
+        detailRequestRef.current += 1;
+      }
+    };
+  }, [activeId, activeRevisionId, dataSource, retryNonce]);
+
+  const [windowFocused, setWindowFocused] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") {
+      return;
+    }
+    const updateFocus = () => {
+      const visibilityHidden = document.visibilityState === "hidden";
+      const hasFocus =
+        typeof document.hasFocus === "function" ? document.hasFocus() : true;
+      setWindowFocused(!visibilityHidden && hasFocus);
+    };
+    updateFocus();
+    window.addEventListener("focus", updateFocus);
+    window.addEventListener("blur", updateFocus);
+    document.addEventListener("visibilitychange", updateFocus);
+    return () => {
+      window.removeEventListener("focus", updateFocus);
+      window.removeEventListener("blur", updateFocus);
+      document.removeEventListener("visibilitychange", updateFocus);
+    };
+  }, []);
+
+  const markReadAttemptedRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (dataSource === null || activeCard === null) {
+      return;
+    }
+    if (!shouldMarkCardRead(activeCard, activeId, windowFocused)) {
+      return;
+    }
+    const key = `${activeCard.id}:${activeCard.currentRevisionId}`;
+    if (markReadAttemptedRef.current.has(key)) {
+      return;
+    }
+    markReadAttemptedRef.current.add(key);
+    const command = buildMarkReadCommand(activeCard.id);
+    void dataSource
+      .markCardRead(command.content.cardId)
+      .catch(() => {});
+  }, [activeCard, activeId, dataSource, windowFocused]);
+
+  const [actionPending, setActionPending] = useState(false);
+  const actionPendingRef = useRef(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [refusalReason, setRefusalReason] =
+    useState<CardActionRefusalReason | null>(null);
+  const [replyDraft, setReplyDraft] = useState("");
+  const [replySubmitting, setReplySubmitting] = useState(false);
+  const [replyError, setReplyError] = useState<string | null>(null);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [findCurrentIndex, setFindCurrentIndex] = useState(0);
+  const [expanded, setExpanded] = useState(false);
+  const replyTokenRef = useRef(0);
+  const [artifactUrls, setArtifactUrls] = useState<
+    Readonly<Record<string, string>>
+  >({});
+  const [artifactViewer, setArtifactViewer] =
+    useState<CardArtifactViewerState | null>(null);
+  const viewerUrlRef = useRef<string | null>(null);
+  const artifactViewerTokenRef = useRef(0);
+
+  useEffect(() => {
+    replyTokenRef.current += 1;
+    artifactViewerTokenRef.current += 1;
+    revokeObjectUrl(viewerUrlRef.current);
+    viewerUrlRef.current = null;
+    setArtifactViewer(null);
+    actionPendingRef.current = false;
+    setActionPending(false);
+    setActionError(null);
+    setRefusalReason(null);
+    setReplyDraft("");
+    setReplySubmitting(false);
+    setReplyError(null);
+    setExpanded(false);
+  }, [activeId]);
+
+  useEffect(() => {
+    setActionError(null);
+    setRefusalReason(null);
+  }, [activeId, renderedRevisionId]);
+
+  useEffect(() => {
+    setFindCurrentIndex(0);
+  }, [activeId, revision?.revisionId, findQuery]);
+
+  useEffect(() => {
+    return () => {
+      revokeObjectUrl(viewerUrlRef.current);
+      viewerUrlRef.current = null;
+    };
+  }, []);
+
+  const findRanges = useMemo(
+    () => findTextRanges(revision?.body ?? "", findQuery),
+    [revision?.body, findQuery],
+  );
+  const externalLinks = useMemo(
+    () => extractSafeLinks(revision?.body ?? ""),
+    [revision?.body],
+  );
+
+  useEffect(() => {
+    setArtifactUrls({});
+    if (dataSource === null || evidence === null) {
+      return;
+    }
+    const artifactIds = Array.from(
+      new Set([
+        ...evidence.pictures.before.map((picture) => picture.artifactId),
+        ...evidence.pictures.after.map((picture) => picture.artifactId),
+      ]),
+    );
+    if (artifactIds.length === 0) {
+      return;
+    }
+    const source = dataSource;
+    let cancelled = false;
+    const createdUrls: string[] = [];
+    void (async () => {
+      const nextUrls: Record<string, string> = {};
+      await Promise.all(
+        artifactIds.map(async (artifactId) => {
+          try {
+            const payload = await source.fetchArtifact(artifactId);
+            if (cancelled) {
+              return;
+            }
+            const url = createObjectUrlFromPayload(payload);
+            if (url === null) {
+              return;
+            }
+            createdUrls.push(url);
+            nextUrls[artifactId] = url;
+          } catch {
+            // Pictures without readable bytes stay without a source.
+          }
+        }),
+      );
+      if (cancelled) {
+        return;
+      }
+      setArtifactUrls(nextUrls);
+    })();
+    return () => {
+      cancelled = true;
+      createdUrls.forEach((url) => revokeObjectUrl(url));
+    };
+  }, [dataSource, evidence]);
+
+  const prevSelectionId =
+    activeCard === null
+      ? null
+      : stepCardSelection(queueIds, activeCard.id, -1);
+  const nextSelectionId =
+    activeCard === null
+      ? null
+      : stepCardSelection(queueIds, activeCard.id, 1);
+  const canPrev = prevSelectionId !== null && prevSelectionId !== activeCard?.id;
+  const canNext = nextSelectionId !== null && nextSelectionId !== activeCard?.id;
+
+  function selectNext(direction: -1 | 1) {
+    if (activeCard === null) {
+      return;
+    }
+    const nextId = stepCardSelection(queueIds, activeCard.id, direction);
+    if (nextId === null || nextId === activeCard.id) {
+      return;
+    }
+    if (historyMode) {
+      setHistorySelectedId(nextId);
+    } else {
+      setOpenSelectedId(nextId);
+    }
+  }
+
+  function advanceOpenAfterClose(closedId: string) {
+    const nextId = stepCardSelection(openIds, closedId, 1);
+    if (nextId !== null && nextId !== closedId) {
+      setOpenSelectedId(nextId);
+    }
+  }
+
+  function handleToggleHistory() {
+    setHistoryMode((mode) => !mode);
+    setActionError(null);
+    setRefusalReason(null);
+  }
+
+  function handleRetry() {
+    setRetryNonce((value) => value + 1);
+  }
+
+  function handleAction(actionId: string) {
+    if (
+      activeCard === null ||
+      actionPending ||
+      actionPendingRef.current
+    ) {
+      return;
+    }
+    const card = activeCard;
+    const plan = planCardAction({
+      card,
+      renderedRevisionId,
+      actionId,
+    });
+    if (plan.kind === "refused") {
+      setActionError(null);
+      setRefusalReason(plan.reason);
+      return;
+    }
+    setRefusalReason(null);
+    if (dataSource === null) {
+      setActionError(getMessage("cards.action.error"));
+      return;
+    }
+    const source = dataSource;
+    actionPendingRef.current = true;
+    setActionError(null);
+    setActionPending(true);
+    void (async () => {
+      try {
+        await source.answerCard(plan.command);
+        if (!mountedRef.current) {
+          return;
+        }
+        const effectIntent =
+          plan.effectIntent ??
+          (plan.effect !== null
+            ? resolveCardEffectIntent(plan.effect)
+            : null);
+        if (effectIntent !== null) {
+          onCardEffect?.(effectIntent);
+        }
+        if (activeCardRef.current?.id === card.id) {
+          advanceOpenAfterClose(card.id);
+        }
+      } catch {
+        if (mountedRef.current && activeCardRef.current?.id === card.id) {
+          setActionError(getMessage("cards.action.error"));
+        }
+      } finally {
+        if (mountedRef.current && activeCardRef.current?.id === card.id) {
+          actionPendingRef.current = false;
+          setActionPending(false);
+        }
+      }
+    })();
+  }
+
+  function handleWithdraw() {
+    if (
+      activeCard === null ||
+      actionPending ||
+      actionPendingRef.current
+    ) {
+      return;
+    }
+    const card = activeCard;
+    const plan = planCardWithdraw({
+      card,
+      renderedRevisionId,
+    });
+    if (plan.kind === "refused") {
+      setActionError(null);
+      setRefusalReason(plan.reason);
+      return;
+    }
+    setRefusalReason(null);
+    if (dataSource === null) {
+      setActionError(getMessage("cards.action.error"));
+      return;
+    }
+    const source = dataSource;
+    actionPendingRef.current = true;
+    setActionError(null);
+    setActionPending(true);
+    void (async () => {
+      try {
+        await source.withdrawCard(plan.command);
+        if (!mountedRef.current) {
+          return;
+        }
+        if (activeCardRef.current?.id === card.id) {
+          advanceOpenAfterClose(card.id);
+        }
+      } catch {
+        if (mountedRef.current && activeCardRef.current?.id === card.id) {
+          setActionError(getMessage("cards.action.error"));
+        }
+      } finally {
+        if (mountedRef.current && activeCardRef.current?.id === card.id) {
+          actionPendingRef.current = false;
+          setActionPending(false);
+        }
+      }
+    })();
+  }
+
+  function handleReplySubmit() {
+    if (activeCard === null || replySubmitting) {
+      return;
+    }
+    const card = activeCard;
+    const command = buildReplyCommand(card.id, replyDraft);
+    if (command === null) {
+      return;
+    }
+    if (dataSource === null) {
+      setReplyError(getMessage("cards.replies.error"));
+      return;
+    }
+    const source = dataSource;
+    const token = ++replyTokenRef.current;
+    setReplyError(null);
+    setReplySubmitting(true);
+    void (async () => {
+      try {
+        await source.replyToCard(card.id, command.content.body);
+        if (!mountedRef.current || replyTokenRef.current !== token) {
+          return;
+        }
+        if (activeCardRef.current?.id !== card.id) {
+          return;
+        }
+        setReplyDraft("");
+        try {
+          const freshMessages = await source.fetchCardMessages(card.id);
+          if (!mountedRef.current || replyTokenRef.current !== token) {
+            return;
+          }
+          if (activeCardRef.current?.id === card.id) {
+            setMessages(freshMessages);
+          }
+        } catch {
+          // Keep the current thread when refreshing fails.
+        }
+        if (mountedRef.current && replyTokenRef.current === token) {
+          setReplySubmitting(false);
+        }
+      } catch {
+        if (!mountedRef.current || replyTokenRef.current !== token) {
+          return;
+        }
+        if (activeCardRef.current?.id === card.id) {
+          setReplyError(getMessage("cards.replies.error"));
+          setReplySubmitting(false);
+        }
+      }
+    })();
+  }
+
+  function closeArtifactViewer() {
+    artifactViewerTokenRef.current += 1;
+    revokeObjectUrl(viewerUrlRef.current);
+    viewerUrlRef.current = null;
+    setArtifactViewer(null);
+  }
+
+  function openArtifact(artifactId: string) {
+    if (dataSource === null) {
+      setArtifactViewer({
+        artifactId,
+        contentType: null,
+        url: null,
+        text: null,
+        loading: false,
+        error: true,
+      });
+      return;
+    }
+    const source = dataSource;
+    const token = ++artifactViewerTokenRef.current;
+    revokeObjectUrl(viewerUrlRef.current);
+    viewerUrlRef.current = null;
+    setArtifactViewer({
+      artifactId,
+      contentType: null,
+      url: null,
+      text: null,
+      loading: true,
+      error: false,
+    });
+    void (async () => {
+      try {
+        const payload = await source.fetchArtifact(artifactId);
+        if (!mountedRef.current || artifactViewerTokenRef.current !== token) {
+          return;
+        }
+        const contentType =
+          typeof payload.contentType === "string" ? payload.contentType : "";
+        if (contentType.startsWith("image/")) {
+          const url = createObjectUrlFromPayload(payload);
+          if (url === null) {
+            setArtifactViewer({
+              artifactId,
+              contentType,
+              url: null,
+              text: null,
+              loading: false,
+              error: true,
+            });
+            return;
+          }
+          viewerUrlRef.current = url;
+          setArtifactViewer({
+            artifactId,
+            contentType,
+            url,
+            text: null,
+            loading: false,
+            error: false,
+          });
+          return;
+        }
+        let text: string | null = null;
+        try {
+          if (typeof TextDecoder !== "undefined") {
+            text = new TextDecoder().decode(payload.bytes);
+          }
+        } catch {
+          text = null;
+        }
+        if (text === null) {
+          setArtifactViewer({
+            artifactId,
+            contentType,
+            url: null,
+            text: null,
+            loading: false,
+            error: true,
+          });
+          return;
+        }
+        setArtifactViewer({
+          artifactId,
+          contentType,
+          url: null,
+          text,
+          loading: false,
+          error: false,
+        });
+      } catch {
+        if (!mountedRef.current || artifactViewerTokenRef.current !== token) {
+          return;
+        }
+        setArtifactViewer({
+          artifactId,
+          contentType: null,
+          url: null,
+          text: null,
+          loading: false,
+          error: true,
+        });
+      }
+    })();
+  }
+
+  function handleFindPrev() {
+    setFindCurrentIndex((current) => {
+      if (findRanges.length === 0) {
+        return 0;
+      }
+      return (current - 1 + findRanges.length) % findRanges.length;
+    });
+  }
+
+  function handleFindNext() {
+    setFindCurrentIndex((current) => {
+      if (findRanges.length === 0) {
+        return 0;
+      }
+      return (current + 1) % findRanges.length;
+    });
+  }
+
+  useEffect(() => {
+    if (typeof document === "undefined") {
+      return;
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.isComposing) {
+        return;
+      }
+      const key = event.key;
+      const modPressed = isMac
+        ? event.metaKey && !event.ctrlKey
+        : event.ctrlKey && !event.metaKey;
+      if (
+        key.toLowerCase() === "f" &&
+        modPressed &&
+        !event.altKey &&
+        !event.shiftKey
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        setFindOpen(true);
+        return;
+      }
+      if (key === "Escape") {
+        if (expanded) {
+          event.preventDefault();
+          event.stopPropagation();
+          setExpanded(false);
+          return;
+        }
+        if (artifactViewer !== null) {
+          event.preventDefault();
+          event.stopPropagation();
+          artifactViewerTokenRef.current += 1;
+          revokeObjectUrl(viewerUrlRef.current);
+          viewerUrlRef.current = null;
+          setArtifactViewer(null);
+          return;
+        }
+        if (findOpen) {
+          event.preventDefault();
+          event.stopPropagation();
+          setFindOpen(false);
+          return;
+        }
+        return;
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey) {
+        return;
+      }
+      if (isEditableTarget(event.target)) {
+        return;
+      }
+      if (key !== "[" && key !== "]") {
+        return;
+      }
+      if (activeCard === null) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      const direction = key === "[" ? -1 : 1;
+      const nextId = stepCardSelection(queueIds, activeCard.id, direction);
+      if (nextId === null || nextId === activeCard.id) {
+        return;
+      }
+      if (historyMode) {
+        setHistorySelectedId(nextId);
+      } else {
+        setOpenSelectedId(nextId);
+      }
+    }
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isMac, expanded, artifactViewer, findOpen, activeCard, queueIds, historyMode]);
+
+  if (activeCard === null) {
+    const showHistoryToggle = historyMode || historyCards.length > 0;
+    return (
+      <div className="cards-stage" data-cards-stage="">
+        {showHistoryToggle ? (
+          <div className="cards-stage-empty-bar">
+            <button
+              type="button"
+              className="cards-history-toggle"
+              data-history-toggle=""
+              aria-pressed={historyMode}
+              onClick={handleToggleHistory}
+            >
+              {historyMode
+                ? getMessage("cards.history.hide")
+                : getMessage("cards.history.show")}
+            </button>
+          </div>
+        ) : null}
+        <p className="shell-stage-empty" data-stage-empty="">
+          {historyMode
+            ? getMessage("cards.history.empty")
+            : getMessage("shell.stage.cards.empty")}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <CardHostChrome
+      card={activeCard}
+      evidence={evidence}
+      revision={revision}
+      messages={messages}
+      projects={projects}
+      kind={deriveCardKind(activeCard)}
+      historyMode={historyMode}
+      pager={{
+        current: positionCurrent,
+        total: positionTotal,
+        canPrev,
+        canNext,
+      }}
+      revisionId={renderedRevisionId}
+      find={{
+        open: findOpen,
+        query: findQuery,
+        ranges: findRanges,
+        currentIndex: findCurrentIndex,
+      }}
+      artifactUrls={artifactUrls}
+      artifactViewer={artifactViewer}
+      expanded={expanded}
+      loading={detailLoading}
+      detailError={detailError}
+      actionPending={actionPending}
+      actionError={actionError}
+      refusalReason={refusalReason}
+      replyDraft={replyDraft}
+      replySubmitting={replySubmitting}
+      replyError={replyError}
+      externalLinks={externalLinks}
+      onPrev={() => selectNext(-1)}
+      onNext={() => selectNext(1)}
+      onToggleHistory={handleToggleHistory}
+      onAction={handleAction}
+      onWithdraw={handleWithdraw}
+      onReplyDraftChange={setReplyDraft}
+      onReplySubmit={handleReplySubmit}
+      onFindOpen={() => setFindOpen(true)}
+      onFindChange={(value) => {
+        setFindQuery(value);
+        setFindCurrentIndex(0);
+      }}
+      onFindPrev={handleFindPrev}
+      onFindNext={handleFindNext}
+      onFindClose={() => setFindOpen(false)}
+      onExpand={() => setExpanded(true)}
+      onCollapse={() => setExpanded(false)}
+      onArtifactOpen={openArtifact}
+      onArtifactClose={closeArtifactViewer}
+      onOpenExternalLink={onOpenExternalLink}
+      onRetry={handleRetry}
+    />
+  );
+}

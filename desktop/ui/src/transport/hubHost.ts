@@ -12,6 +12,13 @@ export interface HubHttpResponse {
   bodyText: string;
 }
 
+export interface HubHttpBytesResponse {
+  status: number;
+  bodyBytes: Uint8Array;
+  contentType?: string;
+  bodyText?: string;
+}
+
 export interface HubWebSocketRequest {
   url: string;
   headers: Readonly<Record<string, string>>;
@@ -33,6 +40,7 @@ export interface HubWebSocketConnection {
 export interface HubHost {
   readHubConfig(): Promise<unknown>;
   fetch(request: HubHttpRequest): Promise<HubHttpResponse>;
+  fetchBytes?(request: HubHttpRequest): Promise<HubHttpBytesResponse>;
   connectWebSocket(
     request: HubWebSocketRequest,
   ): Promise<HubWebSocketConnection>;
@@ -48,6 +56,18 @@ export interface TauriHostBindings {
       body?: string;
     },
   ): Promise<{ status: number; text(): Promise<string> }>;
+  fetchBytes?(
+    input: string,
+    init: {
+      method: string;
+      headers: Record<string, string>;
+      body?: string;
+    },
+  ): Promise<{
+    status: number;
+    arrayBuffer(): Promise<ArrayBuffer>;
+    headers?: { get(name: string): string | null };
+  }>;
   connectWebSocket(
     url: string,
     config: { headers: Record<string, string> },
@@ -100,6 +120,39 @@ const defaultBindings: TauriHostBindings = {
     const response = await fetch(input, requestInit);
     return response;
   },
+  async fetchBytes(
+    input: string,
+    init: {
+      method: string;
+      headers: Record<string, string>;
+      body?: string;
+    },
+  ): Promise<{
+    status: number;
+    arrayBuffer(): Promise<ArrayBuffer>;
+    headers?: { get(name: string): string | null };
+  }> {
+    const { fetch } = await import("@tauri-apps/plugin-http");
+    const requestInit: {
+      method: string;
+      headers: Record<string, string>;
+      body?: string;
+    } = {
+      method: init.method,
+      headers: init.headers,
+    };
+    if (init.body !== undefined) {
+      requestInit.body = init.body;
+    }
+    const response = await fetch(input, requestInit);
+    return {
+      status: response.status,
+      arrayBuffer: () => response.arrayBuffer(),
+      headers: {
+        get: (name: string) => response.headers?.get(name) ?? null,
+      },
+    };
+  },
   async connectWebSocket(
     url: string,
     config: { headers: Record<string, string> },
@@ -121,6 +174,23 @@ export function createTauriHubHost(
 ): HubHost {
   const invokeBinding = bindings.invoke ?? defaultBindings.invoke;
   const fetchBinding = bindings.fetch ?? defaultBindings.fetch;
+  const fetchBytesBinding =
+    bindings.fetchBytes ??
+    defaultBindings.fetchBytes ??
+    (async (
+      _input: string,
+      _init: {
+        method: string;
+        headers: Record<string, string>;
+        body?: string;
+      },
+    ): Promise<{
+      status: number;
+      arrayBuffer(): Promise<ArrayBuffer>;
+      headers?: { get(name: string): string | null };
+    }> => {
+      throw new Error("fetchBytes binding unavailable");
+    });
   const connectBinding =
     bindings.connectWebSocket ?? defaultBindings.connectWebSocket;
 
@@ -147,6 +217,34 @@ export function createTauriHubHost(
         status: response.status,
         bodyText,
       };
+    },
+
+    async fetchBytes(
+      request: HubHttpRequest,
+    ): Promise<HubHttpBytesResponse> {
+      const init: {
+        method: string;
+        headers: Record<string, string>;
+        body?: string;
+      } = {
+        method: request.method,
+        headers: copyHeaders(request.headers),
+      };
+      if (request.body !== undefined) {
+        init.body = request.body;
+      }
+      const response = await fetchBytesBinding(request.url, init);
+      const bodyBytes = new Uint8Array(await response.arrayBuffer());
+      const contentType = response.headers?.get("content-type") ?? undefined;
+      const result: HubHttpBytesResponse = {
+        status: response.status,
+        bodyBytes,
+        ...(contentType !== undefined ? { contentType } : {}),
+      };
+      if (response.status !== 200) {
+        result.bodyText = new TextDecoder().decode(bodyBytes);
+      }
+      return result;
     },
 
     async connectWebSocket(
