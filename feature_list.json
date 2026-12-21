@@ -514,15 +514,22 @@
       "area": "visual",
       "title": "Increase particle field size and density while shrinking individual particles",
       "user_visible_behavior": "The entire particle field is about 20% larger while individual particle sprites are slightly smaller and the total particle count is increased, producing a larger, finer-grained sphere with smooth density in every Mind state. The field remains centered and unclipped, keeps the soft Idle appearance and all state motion/color behavior, and stays smooth to animate.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Measure the rendered sphere footprint against the current baseline and confirm the field is approximately 20% larger without clipping at 1280x800 or common resized viewports.",
         "Confirm individual particle diameter is smaller than the current 0.061 soft sprite and total particle count is higher than 25,000 while the field looks smoothly dense.",
         "Confirm Idle, Listening, and Thinking visuals, transitions, color pulse/ripple, reduced-motion behavior, visibility pause, and resize/dispose lifecycle still work.",
         "Check frame pacing with the increased particle count and confirm no obvious dropped frames during transitions and animation."
       ],
-      "evidence": [],
-      "notes": "User direction: make the entire particle field bigger by maybe 20%, reduce individual particle size just a little, and add more particles. Current baseline: SPHERE_RADIUS 1.5, NUM_PARTICLES 25000, --particle-size 0.061. Tune count, radius, and sprite size together so the larger field stays centered, fits the stage, and does not trade away the soft look."
+      "evidence": [
+        "[2026-12-21T14:46:33Z] Automated gates: cd desktop/ui && bun run tokens:check && bun run messages:check && bun run typecheck && bun test && bun run build passed (1108 pass, 0 fail, 357466 expect() calls, 53 files; Vite build succeeded); ./init.sh passed; tests updated geometry.test.ts (27000/1.8), idleMotion.test.ts (0.21), tokens.test.ts (0.055).",
+        "[2026-12-21T14:46:33Z] Browser smoke (Chromium headless CDP, dev + production preview; 1280x800, 1600x900, 1024x768, 900x600): drawArrays=27000; computed --particle-size=0.055 (preview minified .055 numeric 0.055); zero non-background canvas border pixels at all viewports; weighted centroid within 1px (<=0.71px).",
+        "[2026-12-21T14:46:33Z] Footprints at 1280x800 vs pre-edit baseline (Idle 373px, Listening 284px, Thinking 296px): dev Idle 447px (1.198x), Listening 348px (1.225x), Thinking 361px (1.220x); preview normalized by canvas height (576/520) Idle 446px (1.196x), Listening 348.5px (1.227x), Thinking 358.4px (1.211x); margins dev 36/86/79px, preview 41/95/91px (all >=32px).",
+        "[2026-12-21T14:46:33Z] Frame pacing 10s mixed-state at 1280x800, 6 runs at 27000: DPR1 mean 598.2/600 frames p95 16.7-16.8ms; DPR2 mean 332.2/336 frames p95 <=50.0ms (one 33.4ms); 0 stalls >100ms, 0 long tasks, 0 console/page errors; baseline DPR1 600/16.8ms, DPR2 336/49.9ms. 45000 and 40000 failed pacing (40000 dropped ~10% DPR1 frames p95 33.3ms and ~20% DPR2); 27000 is the highest tested count >25000 restoring baseline pacing.",
+        "[2026-12-21T14:46:33Z] Behavior smoke passed: Idle drift, Listening dense static + 5s pulse, Thinking 3s ripple + phase-locked color, 450ms transitions, reduced-motion static, visibility pause/resume, resize, unmount disposal; 0 console/page errors.",
+        "[2026-12-21T14:46:33Z] Contingency rationale: particle.size 0.061 -> 0.055 is the slight sprite shrink; IDLE_LOOSENESS_MAX 0.25 -> 0.21 narrows Idle looseness so the 1.8 radius keeps the Idle footprint near target (1.244x -> 1.198x); raw preview footprint is canvas-height normalized (dev 520 vs preview 576)."
+      ],
+      "notes": "User direction: make the entire particle field bigger by maybe 20%, reduce individual particle size just a little, and add more particles. Current baseline: SPHERE_RADIUS 1.5, NUM_PARTICLES 25000, --particle-size 0.061. Tune count, radius, and sprite size together so the larger field stays centered, fits the stage, and does not trade away the soft look.\n[2026-12-21T14:46:30Z] Session 026: implementing the larger, denser particle field with slightly smaller sprites via narrow tuning of SPHERE_RADIUS, NUM_PARTICLES, IDLE_LOOSENESS_MAX, and particle.size.\n[2026-12-21T14:46:33Z] Completed fe-026: SPHERE_RADIUS 1.5 -> 1.8, NUM_PARTICLES 25000 -> 27000 (45000 and 40000 failed frame pacing; 27000 is the highest tested count restoring baseline pacing), IDLE_LOOSENESS_MAX 0.25 -> 0.21, particle.size 0.061 -> 0.055; regenerated tokens.css and updated geometry/idleMotion/tokens tests."
     },
     {
       "id": "fe-020",

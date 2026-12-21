@@ -399,8 +399,8 @@ describe("particle color tokens", () => {
     expect(new Set([idle, listening, thinking]).size).toBe(3);
   });
 
-  test("particle size resolves to 0.061", () => {
-    expect(variableValue("--particle-size")).toBe("0.061");
+  test("particle size resolves to 0.055", () => {
+    expect(variableValue("--particle-size")).toBe("0.055");
   });
 
   test("only the expected particle custom properties are declared", () => {

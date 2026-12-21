@@ -86,7 +86,7 @@ function renderAt(timeSeconds: number, looseness = 1): Float32Array {
 describe("idle motion constants", () => {
   test("exports the documented tuning values", () => {
     expect(IDLE_LOOSENESS_MIN).toBe(0.15);
-    expect(IDLE_LOOSENESS_MAX).toBe(0.25);
+    expect(IDLE_LOOSENESS_MAX).toBe(0.21);
     expect(IDLE_RADIAL_WOBBLE).toBe(0.02);
     expect(IDLE_TANGENT_AMPLITUDE_MIN).toBe(0.05);
     expect(IDLE_TANGENT_AMPLITUDE_MAX).toBe(0.1);

@@ -19,7 +19,7 @@ export interface IdleMotionParams {
 }
 
 export const IDLE_LOOSENESS_MIN = 0.15;
-export const IDLE_LOOSENESS_MAX = 0.25;
+export const IDLE_LOOSENESS_MAX = 0.21;
 export const IDLE_RADIAL_WOBBLE = 0.02;
 export const IDLE_TANGENT_AMPLITUDE_MIN = 0.05;
 export const IDLE_TANGENT_AMPLITUDE_MAX = 0.1;
