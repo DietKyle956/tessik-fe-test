@@ -1,7 +1,7 @@
 import type { ParticleStateWeights } from "./stateTransition";
 
 export const PARTICLE_IDLE_OPACITY = 0.9;
-export const PARTICLE_DENSE_OPACITY = 0.12;
+export const PARTICLE_DENSE_OPACITY = 0.68;
 
 export function particleMaterialOpacity(weights: ParticleStateWeights): number {
   return (

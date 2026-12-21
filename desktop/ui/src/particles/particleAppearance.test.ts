@@ -18,13 +18,13 @@ describe("particle material opacity", () => {
       particleMaterialOpacity({ idle: 0, listening: 0, thinking: 1 }),
     ).toBe(PARTICLE_DENSE_OPACITY);
     expect(PARTICLE_IDLE_OPACITY).toBe(0.9);
-    expect(PARTICLE_DENSE_OPACITY).toBe(0.12);
+    expect(PARTICLE_DENSE_OPACITY).toBe(0.68);
   });
 
-  test("half idle and half listening interpolates to 0.51", () => {
+  test("half idle and half listening interpolates to 0.79", () => {
     expect(
       particleMaterialOpacity({ idle: 0.5, listening: 0.5, thinking: 0 }),
-    ).toBeCloseTo(0.51, 10);
+    ).toBeCloseTo(0.79, 10);
   });
 
   test("every convex combination stays within the dense and idle bounds", () => {
