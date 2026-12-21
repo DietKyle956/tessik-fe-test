@@ -320,8 +320,9 @@ describe("TasksStage list and filters", () => {
     expect(closedHtml).toContain('data-task-detail=""');
     expect(closedHtml).toContain('data-task-panel="overview"');
     expect(closedHtml).toContain(
-      `<h4 class="tasks-overview-title">${closed.title}</h4>`,
+      `<h2 class="tasks-detail-title">${closed.title}</h2>`,
     );
+    expect(closedHtml).not.toContain("tasks-overview-title");
 
     const activeHtml = renderToStaticMarkup(
       <TasksStage
@@ -340,8 +341,9 @@ describe("TasksStage list and filters", () => {
     expect(activeHtml).toContain('data-task-id="task-active"');
     expect(activeHtml).toContain('data-task-detail=""');
     expect(activeHtml).toContain(
-      `<h4 class="tasks-overview-title">${active.title}</h4>`,
+      `<h2 class="tasks-detail-title">${active.title}</h2>`,
     );
+    expect(activeHtml).not.toContain("tasks-overview-title");
   });
 
   test("shows the filter empty state and the select hint when nothing is selected", () => {
@@ -489,6 +491,12 @@ describe("TaskDetailChrome overview", () => {
       overviewStart,
       overviewEnd === -1 ? undefined : overviewEnd,
     );
+    expect(html).toContain(
+      `<h2 class="tasks-detail-title">${target.title}</h2>`,
+    );
+    expect(html).not.toContain("tasks-overview-title");
+    expect(html).not.toMatch(/<h[56]\b/);
+    expect(overviewHtml).not.toContain("<h1");
     expect(overviewHtml).not.toContain("<input");
     expect(overviewHtml).not.toContain("<select");
     expect(overviewHtml).not.toContain("<textarea");

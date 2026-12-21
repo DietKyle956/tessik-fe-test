@@ -1,8 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import {
   assertBridgeHashPinned,
   computeBridgeSha256,
 } from "../../scripts/check-bridge";
+import {
+  renderFrameHostStylesheet,
+  type TokensFile,
+} from "../../scripts/gen-tokens";
 import {
   FRAME_BRIDGE_PROTOCOL_VERSION,
   FRAME_BRIDGE_SHA256,
@@ -11,6 +17,7 @@ import {
 import {
   FramePolicyError,
   FRAME_HOST_STYLESHEET,
+  FRAME_SANDBOX,
   assembleFrameDocument,
   cspSha256Source,
   frameBridgeCspSource,
@@ -29,6 +36,36 @@ const EMPTY_SHA256 =
   "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const HELLO_SHA256 =
   "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+
+const TOKENS = JSON.parse(
+  readFileSync(
+    fileURLToPath(new URL("../../../../design/tokens.json", import.meta.url)),
+    "utf8",
+  ),
+) as TokensFile;
+
+function hexToRgbCss(hex: string): string {
+  const match = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!match) {
+    throw new Error(`Expected 6-digit hex color, got ${hex}`);
+  }
+  const digits = match[1]!;
+  const red = Number.parseInt(digits.slice(0, 2), 16);
+  const green = Number.parseInt(digits.slice(2, 4), 16);
+  const blue = Number.parseInt(digits.slice(4, 6), 16);
+  return `rgb(${red} ${green} ${blue})`;
+}
+
+function ruleBlock(selector: string): string {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = new RegExp(`(?:^|\\n)${escaped} \\{([^}]*)\\}`).exec(
+    FRAME_HOST_STYLESHEET,
+  );
+  if (!match) {
+    throw new Error(`Missing stylesheet rule for ${selector}`);
+  }
+  return match[0];
+}
 
 const ERROR_MESSAGES: Record<FramePolicyErrorCode, string> = {
   invalid_document_id: "frame document id is invalid",
@@ -336,6 +373,143 @@ describe("assembleFrameDocument", () => {
           body: "<script>1</script>".repeat(33),
         }),
       "too_many_scripts",
+    );
+  });
+});
+
+describe("frame host stylesheet", () => {
+  const palette = TOKENS.palette;
+  const canvasRgb = hexToRgbCss(palette.canvas!);
+  const panelRgb = hexToRgbCss(palette.panel!);
+  const elevatedRgb = hexToRgbCss(palette.elevated!);
+  const lineRgb = hexToRgbCss(palette.line!);
+  const fgRgb = hexToRgbCss(palette.fg!);
+  const fgSecondaryRgb = hexToRgbCss(palette.fgSecondary!);
+  const fgMutedRgb = hexToRgbCss(palette.fgMuted!);
+  const spiceRgb = hexToRgbCss(palette.spice!);
+  const bodyType = TOKENS.typography.body as {
+    size: string;
+    lineHeight: string;
+  };
+  const titleType = TOKENS.typography.title as {
+    size: string;
+    lineHeight: string;
+  };
+  const metadataType = TOKENS.typography.metadata as {
+    size: string;
+    lineHeight: string;
+  };
+
+  test("matches the token-derived renderer", () => {
+    expect(FRAME_HOST_STYLESHEET).toBe(renderFrameHostStylesheet(TOKENS));
+  });
+
+  test("uses warm token-derived colors without hex literals", () => {
+    expect(FRAME_HOST_STYLESHEET).toContain(":root { color-scheme: dark; }");
+    expect(ruleBlock("body")).toContain(`color: ${fgRgb};`);
+    expect(ruleBlock("body")).toContain(`background: ${canvasRgb};`);
+    expect(FRAME_HOST_STYLESHEET).toContain(fgSecondaryRgb);
+    expect(FRAME_HOST_STYLESHEET).toContain(fgMutedRgb);
+    expect(ruleBlock("a")).toContain(`color: ${spiceRgb};`);
+    expect(FRAME_HOST_STYLESHEET).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+    for (const cold of ["#0b0c0e", "#e6e8eb", "#8ab4f8"]) {
+      expect(FRAME_HOST_STYLESHEET.toLowerCase()).not.toContain(cold);
+    }
+  });
+
+  test("uses the token sans font, 13px body type, and visible padding", () => {
+    const body = ruleBlock("body");
+    expect(body).toContain(
+      `font-family: ${TOKENS.typography.fontFamilySans};`,
+    );
+    expect(body).toContain(`font-size: ${bodyType.size};`);
+    expect(body).toContain(`line-height: ${bodyType.lineHeight};`);
+    expect(body).toContain(`padding: ${TOKENS.spacing["4"]};`);
+    expect(body).toContain("padding: 16px;");
+  });
+
+  test("styles headings below the host Card title size", () => {
+    for (const selector of ["h1", "h2", "h3", "h4"]) {
+      const block = ruleBlock(selector);
+      expect(block).toContain("font-weight: 600;");
+      expect(block).toContain("margin:");
+      const size = /font-size:\s*(\d+)px/.exec(block);
+      expect(size).not.toBeNull();
+      expect(Number(size![1])).toBeLessThanOrEqual(16);
+    }
+    expect(ruleBlock("h1")).toContain(`font-size: ${titleType.size};`);
+    expect(ruleBlock("h2")).toContain(`font-size: ${titleType.size};`);
+    expect(ruleBlock("h3")).toContain(`font-size: ${bodyType.size};`);
+    expect(ruleBlock("h4")).toContain(`font-size: ${metadataType.size};`);
+  });
+
+  test("styles paragraphs, lists, tables, and blockquotes", () => {
+    expect(ruleBlock("p")).toContain("margin:");
+    expect(ruleBlock("ul, ol")).toContain(`padding-left:`);
+    expect(ruleBlock("li")).toContain("margin:");
+    expect(ruleBlock("table")).toContain("border-collapse: collapse;");
+    expect(ruleBlock("th, td")).toContain(
+      `border: ${TOKENS.border.width} solid ${lineRgb};`,
+    );
+    expect(ruleBlock("th, td")).toContain(
+      `padding: ${TOKENS.spacing["2"]} ${TOKENS.spacing["3"]};`,
+    );
+    expect(ruleBlock("th")).toContain("font-weight: 600;");
+    expect(ruleBlock("th")).toContain(`background: ${panelRgb};`);
+    expect(ruleBlock("blockquote")).toContain(
+      `border-left: ${TOKENS.focus.ringWidth} solid ${spiceRgb};`,
+    );
+    expect(ruleBlock("blockquote")).toContain(`color: ${fgSecondaryRgb};`);
+    expect(ruleBlock("blockquote")).toContain(`background: ${panelRgb};`);
+  });
+
+  test("styles inline code and pre blocks", () => {
+    const shared = ruleBlock("code, pre");
+    expect(shared).toContain(
+      `font-family: ${TOKENS.typography.fontFamilyMono};`,
+    );
+    expect(shared).toContain(`background: ${elevatedRgb};`);
+    expect(shared).toContain(`border-radius: ${TOKENS.radius.control};`);
+    expect(ruleBlock("code")).toContain("padding:");
+    expect(ruleBlock("pre")).toContain(`padding: ${TOKENS.spacing["4"]};`);
+    expect(ruleBlock("pre")).toContain(
+      `border-radius: ${TOKENS.radius.panel};`,
+    );
+  });
+
+  test("constrains media, focus, selection, and avoids network loads", () => {
+    expect(FRAME_HOST_STYLESHEET).toContain("max-width: 100%");
+    expect(ruleBlock(":focus-visible")).toContain(
+      `outline: ${TOKENS.focus.ringWidth} solid ${spiceRgb};`,
+    );
+    expect(ruleBlock(":focus-visible")).toContain(
+      `outline-offset: ${TOKENS.focus.ringOffset};`,
+    );
+    expect(ruleBlock("::selection")).toContain(`background: ${spiceRgb};`);
+    expect(ruleBlock("::selection")).toContain(`color: ${canvasRgb};`);
+    expect(FRAME_HOST_STYLESHEET).not.toMatch(/url\(|@import|https?:\/\//i);
+  });
+
+  test("keeps author inline CSS allowed and CSP/sandbox unchanged", () => {
+    const authorStyle = "<style>.author-note { color: inherit; }</style>";
+    const body = `${authorStyle}<p class="author-note">Hello</p>`;
+    const doc = assembleFrameDocument({ documentId: "card-style", body });
+
+    expect(FRAME_SANDBOX).toBe("allow-scripts");
+    expect(doc.vehicle).toBe("srcdoc");
+    expect(doc.csp).toBe(frameCsp([]));
+    expect(doc.csp).toContain("style-src 'unsafe-inline'");
+    expect(doc.html).toContain(body);
+    const hostStyleIndex = doc.html.indexOf(
+      '<style data-tessik-host-style="true">',
+    );
+    const headEndIndex = doc.html.indexOf("</head>");
+    const authorStyleIndex = doc.html.indexOf(authorStyle);
+    expect(hostStyleIndex).toBeGreaterThanOrEqual(0);
+    expect(hostStyleIndex).toBeLessThan(headEndIndex);
+    expect(authorStyleIndex).toBeGreaterThan(headEndIndex);
+    expect(doc.html).toContain(
+      `<style data-tessik-host-style="true">${FRAME_HOST_STYLESHEET}</style>`,
     );
   });
 });

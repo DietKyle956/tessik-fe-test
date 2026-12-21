@@ -329,6 +329,13 @@ describe("CardHostChrome evidence rendering", () => {
       />,
     );
 
+    const titleIndex = html.indexOf('<h2 class="card-title"');
+    const sectionIndex = html.indexOf('<h3 class="card-section-heading">');
+    const subheadingIndex = html.indexOf('<h4 class="card-subheading">');
+    expect(titleIndex).toBeGreaterThan(-1);
+    expect(sectionIndex).toBeGreaterThan(titleIndex);
+    expect(subheadingIndex).toBeGreaterThan(sectionIndex);
+    expect(html).not.toMatch(/<h[156][\s>]/);
     expect(html).toContain(getMessage("cards.evidence.heading"));
     for (const messageId of [
       "cards.evidence.whatChanged",
@@ -600,6 +607,7 @@ describe("CardHostChrome find and expand display", () => {
     expect(bodySection).not.toContain(body);
 
     expect(html).toContain('data-expanded-body=""');
+    expect(html).toContain('<h2 class="card-overlay-title">');
     expect(html).toContain('role="dialog"');
     expect(html).toContain('aria-modal="true"');
     expect(html).toContain(getMessage("cards.expanded.title"));

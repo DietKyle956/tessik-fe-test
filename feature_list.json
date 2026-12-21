@@ -537,7 +537,7 @@
       "area": "design-system",
       "title": "Establish the visual foundation and field-aware shell",
       "user_visible_behavior": "The prototype uses Tessik's full visual-token hierarchy and makes the particle field the workspace backdrop. The field canvas spans the full main stage behind all destinations and behind an opaque composer input; stage content sits in opaque inset panels with visible field margins. Every destination has one visible 24px page h1, active Card and Task titles use 20px section type, subsections use 16px title type, body copy is 13px, and 12px is metadata only. Surfaces are separated by tone, spacing, and dividers rather than border stacks; the label rail is about 176px with a Spice active indicator and compact footer status/count; Project focus is visibly labeled and left-aligned; the composer scope is integrated; card body frames receive a token-derived warm host stylesheet and bridge theme; overlay and disclosure transitions use token timing; and PrototypeDriver is a collapsed-by-default dev drawer outside normal tab order.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "At 1280x800, 1024x768, and 1600x900 confirm the particle canvas is visible behind all destinations and the composer, stage panels are opaque inset surfaces with field margins, the composer is an opaque input on the field, no glass/gradients/new radii were added, the field stays unclipped, and there is no horizontal overflow.",
         "Confirm each destination has one visible 24px page h1, active Card/Task titles render at 20px, subsections at 16px, body at 13px, metadata at 12px only, and heading order is clean.",
@@ -547,8 +547,15 @@
         "Confirm overlay and disclosure transitions use 120ms/180ms timing, reduced-motion is honored, and particle motion/geometry tests are unchanged.",
         "Run tokens:check, messages:check, typecheck, tests, build, and browser smoke with zero console/page errors."
       ],
-      "evidence": [],
-      "notes": "ADR 0014 and ADR 0015; frontend-design-review.md priority issue 5 and supporting shell/layout observations; frontend-direction.md. Keeps ADR 0009 calm native minimal constraints: no gradients/glass, 5px radii, one restrained primary accent, platform system fonts, dark-only. Cards remain global across Projects per ADR 0009."
+      "evidence": [
+        "[2026-12-21T16:29:32Z] tokens:check/messages:check/bridge:check up to date; tsc --noEmit strict exit 0; 1124 Bun tests pass / 0 fail across 53 files; Vite build succeeds (89 modules); ./init.sh verify-state passes.",
+        "[2026-12-21T16:29:32Z] Chromium headless seeded-mock-Hub smoke 180/180 checks at 1024x768, 1280x800, 1600x900 plus production preview: full-stage particle canvas behind all destinations/composer; opaque 5px-radius inset panels with visible field margins; visible particle pixels around panels at all viewports; no horizontal overflow; no gradients/glass/shadows/radius drift; zero console/page errors.",
+        "[2026-12-21T16:29:32Z] Typography smoke: one visible 24px/32px page h1 per destination; active Card/Task titles 20px/28px; subsections 16px/24px; body 13px/20px; metadata 12px/16px; clean outline h1->h2->h3->h4 with no h5/h6; duplicate Tasks overview title removed.",
+        "[2026-12-21T16:29:32Z] Shell smoke: 176px rail with Spice active indicator distinct from hover and footer Connected / 1 open Cards; visible left-aligned Project focus label; composer scope integrated inside opaque composer form on field; collapsed Dev tools details drawer with controls hidden and out of tab order until opened.",
+        "[2026-12-21T16:29:32Z] Card body frame smoke: token-derived warm host stylesheet with 16px padding, 13px/20px body, Spice links, headings/list/table/blockquote/code/pre/focus styles, preserved author inline CSS, dark theme via bridge, sandbox=allow-scripts and CSP unchanged.",
+        "[2026-12-21T16:29:32Z] Motion smoke: 120ms/180ms ease-out transitions on controls/overlay, reduced-motion transitions 0s with field rendering; particle unit tests unchanged; Tasks Drones/Evidence flattened; production preview dev drawer absent."
+      ],
+      "notes": "ADR 0014 and ADR 0015; frontend-design-review.md priority issue 5 and supporting shell/layout observations; frontend-direction.md. Keeps ADR 0009 calm native minimal constraints: no gradients/glass, 5px radii, one restrained primary accent, platform system fonts, dark-only. Cards remain global across Projects per ADR 0009.\n[2026-12-21T16:18:46Z] Starting fe-027 visual foundation and field-aware shell"
     },
     {
       "id": "fe-028",

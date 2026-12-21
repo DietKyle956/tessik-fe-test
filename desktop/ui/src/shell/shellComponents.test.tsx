@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { getMessage } from "../generated/messages";
+import { formatMessage, getMessage } from "../generated/messages";
 import ShellHeader from "./ShellHeader";
 import ShellRail from "./ShellRail";
 import ShellStage from "./ShellStage";
@@ -36,6 +36,50 @@ describe("ShellRail", () => {
     expect(html).toContain(getMessage("shell.destination.tasks"));
     expect(html).toContain(getMessage("shell.destination.activity"));
     expect(html).toContain(getMessage("shell.destination.settings"));
+    expect(html).toContain('data-rail-footer=""');
+    expect(html).toMatch(/data-rail-connection="idle"[^>]*>/);
+    expect(html).toContain(getMessage("shell.rail.status.connecting"));
+    expect(html).toMatch(/data-rail-open-count=""[^>]*>/);
+    expect(html).toContain(
+      formatMessage("shell.rail.openCards", { count: 0 }),
+    );
+  });
+
+  test("renders connection status and open card count in the rail footer", () => {
+    const html = renderToStaticMarkup(
+      <ShellRail
+        activeDestination={null}
+        onNavigate={() => {}}
+        connectionStatus="live"
+        openCardCount={3}
+      />,
+    );
+
+    expect(html).toMatch(/data-rail-connection="live"[^>]*>/);
+    expect(html).toContain(getMessage("shell.rail.status.live"));
+    expect(html).toContain(
+      formatMessage("shell.rail.openCards", { count: 3 }),
+    );
+
+    const errorHtml = renderToStaticMarkup(
+      <ShellRail
+        activeDestination={null}
+        onNavigate={() => {}}
+        connectionStatus="error"
+      />,
+    );
+    expect(errorHtml).toContain(getMessage("shell.rail.status.offline"));
+
+    const reconnectingHtml = renderToStaticMarkup(
+      <ShellRail
+        activeDestination={null}
+        onNavigate={() => {}}
+        connectionStatus="reconnecting"
+      />,
+    );
+    expect(reconnectingHtml).toContain(
+      getMessage("shell.rail.status.reconnecting"),
+    );
   });
 
   test("marks only the active destination with aria-current", () => {
@@ -66,6 +110,11 @@ describe("ShellHeader", () => {
     );
 
     expect(html).toContain(getMessage("app.title"));
+    expect(html).toMatch(/class="shell-header-left"/);
+    expect(html).toMatch(
+      /<span class="shell-project-focus-label">[^<]+<\/span>/,
+    );
+    expect(html).not.toContain("shell-visually-hidden");
     expect(html).toContain(getMessage("shell.header.projectFocus"));
     expect(html).toContain(`<option value="">${getMessage("shell.project.all")}</option>`);
     expect(html).toContain('<option value="p1">Alpha</option>');
@@ -154,7 +203,15 @@ describe("ShellStage", () => {
     expect(html).toContain('class="shell-particles"');
     expect(html).toContain('class="particle-stage"');
     expect(html).toContain('data-particle-state="idle"');
-    expect(html).toContain(`<h2 class="shell-stage-heading">${getMessage("shell.destination.cards")}</h2>`);
+    expect(html).not.toContain("shell-stage-visual");
+    expect(html.indexOf('class="shell-particles"')).toBeLessThan(
+      html.indexOf('class="shell-stage-content"'),
+    );
+    expect(html).toMatch(/<header class="shell-stage-header">/);
+    expect(html).toContain(
+      `<h1 class="shell-stage-heading">${getMessage("shell.destination.cards")}</h1>`,
+    );
+    expect(html).toContain('<div class="shell-stage-body">');
     expect(html).toContain(`data-stage-empty="">${getMessage("shell.stage.cards.empty")}</p>`);
     expect(html).not.toContain("data-cards-list");
     expect(html).toContain("data-composer-region");

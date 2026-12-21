@@ -14,7 +14,7 @@ import {
   type Snapshot,
   type TaskSnapshot,
 } from "./contract/generated";
-import { getMessage } from "./generated/messages";
+import { formatMessage, getMessage } from "./generated/messages";
 import type { ShellMenuAction } from "./shell/menuBridge";
 import {
   createShellState,
@@ -90,6 +90,12 @@ describe("App shell", () => {
     ] as const) {
       expect(html).toContain(getMessage(messageId));
     }
+    expect(html).toMatch(/data-rail-footer=""/);
+    expect(html).toMatch(/data-rail-connection="idle"[^>]*>/);
+    expect(html).toContain(getMessage("shell.rail.status.connecting"));
+    expect(html).toContain(
+      formatMessage("shell.rail.openCards", { count: 0 }),
+    );
   });
 
   test("renders the header with project focus and conversation controls", () => {
@@ -136,6 +142,20 @@ describe("App shell", () => {
     expect(form).not.toContain(getMessage("prototype.voiceListening"));
     expect(html).toContain('class="particle-stage"');
     expect(html).toContain('data-particle-state="idle"');
+  });
+
+  test("renders the rail footer open card count and connection status from the view store", () => {
+    const store = createViewStore();
+    store.getState().setStatus("live");
+    store.getState().applySnapshot(seededSnapshot());
+
+    const html = renderApp(store);
+
+    expect(html).toMatch(/data-rail-connection="live"[^>]*>/);
+    expect(html).toContain(getMessage("shell.rail.status.live"));
+    expect(html).toContain(
+      formatMessage("shell.rail.openCards", { count: 2 }),
+    );
   });
 
   test("renders the quiet cards empty state", () => {

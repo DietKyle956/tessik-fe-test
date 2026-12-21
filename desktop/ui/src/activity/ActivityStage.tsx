@@ -83,7 +83,7 @@ export default function ActivityStage({
           className="activity-day"
           data-activity-day={day.dayKey}
         >
-          <h3 className="activity-day-label">{day.label}</h3>
+          <h2 className="activity-day-label">{day.label}</h2>
           <ul className="activity-list">
             {day.items.map((item) => {
               const target = item.target;

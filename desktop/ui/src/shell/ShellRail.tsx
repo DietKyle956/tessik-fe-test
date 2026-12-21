@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 
-import { getMessage, type MessageId } from "../generated/messages";
+import { formatMessage, getMessage, type MessageId } from "../generated/messages";
+import type { ViewConnectionStatus } from "../view/viewStore";
 import { SHELL_DESTINATIONS, type ShellDestination } from "./shellState";
 import {
   ActivityIcon,
@@ -12,6 +13,8 @@ import {
 interface ShellRailProps {
   activeDestination: ShellDestination | null;
   onNavigate: (destination: ShellDestination) => void;
+  connectionStatus?: ViewConnectionStatus;
+  openCardCount?: number;
 }
 
 const DESTINATION_LABELS: Record<ShellDestination, MessageId> = {
@@ -28,9 +31,21 @@ const DESTINATION_ICONS: Record<ShellDestination, ComponentType<{ className?: st
   settings: SettingsIcon,
 };
 
+const CONNECTION_STATUS_LABELS: Record<ViewConnectionStatus, MessageId> = {
+  live: "shell.rail.status.live",
+  reconnecting: "shell.rail.status.reconnecting",
+  resyncing: "shell.rail.status.reconnecting",
+  error: "shell.rail.status.offline",
+  idle: "shell.rail.status.connecting",
+  loading_snapshot: "shell.rail.status.connecting",
+  connecting: "shell.rail.status.connecting",
+};
+
 export default function ShellRail({
   activeDestination,
   onNavigate,
+  connectionStatus = "idle",
+  openCardCount = 0,
 }: ShellRailProps) {
   return (
     <nav className="shell-rail" aria-label={getMessage("shell.rail.label")}>
@@ -52,6 +67,17 @@ export default function ShellRail({
           </button>
         );
       })}
+      <footer className="shell-rail-footer" data-rail-footer="">
+        <span
+          className="shell-rail-connection"
+          data-rail-connection={connectionStatus}
+        >
+          {getMessage(CONNECTION_STATUS_LABELS[connectionStatus])}
+        </span>
+        <span className="shell-rail-open-count" data-rail-open-count="">
+          {formatMessage("shell.rail.openCards", { count: openCardCount })}
+        </span>
+      </footer>
     </nav>
   );
 }

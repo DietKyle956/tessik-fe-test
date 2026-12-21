@@ -32,41 +32,43 @@ export default function ShellHeader({
       className="shell-header"
       data-connection-status={connectionStatus ?? "idle"}
     >
-      <span className="shell-header-identity">
-        <span className="shell-brand">{getMessage("app.title")}</span>
-        {hubName !== null && hubName !== undefined && hubName.length > 0 ? (
-          <span className="shell-hub-name" data-hub-name="">
-            {hubName}
+      <div className="shell-header-left">
+        <span className="shell-header-identity">
+          <span className="shell-brand">{getMessage("app.title")}</span>
+          {hubName !== null && hubName !== undefined && hubName.length > 0 ? (
+            <span className="shell-hub-name" data-hub-name="">
+              {hubName}
+            </span>
+          ) : null}
+        </span>
+        <label className="shell-project-focus">
+          <span className="shell-project-focus-label">
+            {getMessage("shell.header.projectFocus")}
           </span>
-        ) : null}
-      </span>
+          <select
+            className="shell-project-focus-select"
+            data-project-focus=""
+            value={projectFocus ?? ""}
+            onChange={(event) =>
+              onProjectFocusChange(
+                event.target.value === "" ? null : event.target.value,
+              )
+            }
+          >
+            <option value="">{getMessage("shell.project.all")}</option>
+            {projects.map((project) => (
+              <option key={project.id} value={project.id}>
+                {project.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
       {error !== null && error !== undefined ? (
         <div className="shell-view-error" role="alert" data-view-error="">
           {getMessage("view.error.generic")}
         </div>
       ) : null}
-      <label className="shell-project-focus">
-        <span className="shell-visually-hidden">
-          {getMessage("shell.header.projectFocus")}
-        </span>
-        <select
-          className="shell-project-focus-select"
-          data-project-focus=""
-          value={projectFocus ?? ""}
-          onChange={(event) =>
-            onProjectFocusChange(
-              event.target.value === "" ? null : event.target.value,
-            )
-          }
-        >
-          <option value="">{getMessage("shell.project.all")}</option>
-          {projects.map((project) => (
-            <option key={project.id} value={project.id}>
-              {project.name}
-            </option>
-          ))}
-        </select>
-      </label>
       <button
         className="shell-header-conversation"
         type="button"

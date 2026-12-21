@@ -149,6 +149,7 @@ export const MESSAGE_IDS = [
   "demo.shapes.torus",
   "demo.title",
   "prototype.auto",
+  "prototype.drawer",
   "prototype.mindThinking",
   "prototype.state.idle",
   "prototype.state.listening",
@@ -176,6 +177,11 @@ export const MESSAGE_IDS = [
   "shell.palette.placeholder",
   "shell.project.all",
   "shell.rail.label",
+  "shell.rail.openCards",
+  "shell.rail.status.connecting",
+  "shell.rail.status.live",
+  "shell.rail.status.offline",
+  "shell.rail.status.reconnecting",
   "shell.shortcut.conversation",
   "shell.shortcut.destination",
   "shell.shortcut.modMac",
@@ -458,6 +464,7 @@ export type MessageParams = {
   "demo.shapes.torus": Record<never, never>;
   "demo.title": Record<never, never>;
   "prototype.auto": Record<never, never>;
+  "prototype.drawer": Record<never, never>;
   "prototype.mindThinking": Record<never, never>;
   "prototype.state.idle": Record<never, never>;
   "prototype.state.listening": Record<never, never>;
@@ -485,6 +492,11 @@ export type MessageParams = {
   "shell.palette.placeholder": Record<never, never>;
   "shell.project.all": Record<never, never>;
   "shell.rail.label": Record<never, never>;
+  "shell.rail.openCards": { "count": string | number };
+  "shell.rail.status.connecting": Record<never, never>;
+  "shell.rail.status.live": Record<never, never>;
+  "shell.rail.status.offline": Record<never, never>;
+  "shell.rail.status.reconnecting": Record<never, never>;
   "shell.shortcut.conversation": { "mod": string | number };
   "shell.shortcut.destination": { "index": string | number; "mod": string | number };
   "shell.shortcut.modMac": Record<never, never>;
@@ -767,6 +779,7 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "demo.shapes.torus": "Torus",
     "demo.title": "Shape Morpher",
     "prototype.auto": "Auto",
+    "prototype.drawer": "Dev tools",
     "prototype.mindThinking": "Mind is thinking",
     "prototype.state.idle": "Idle",
     "prototype.state.listening": "Listening",
@@ -794,6 +807,11 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "shell.palette.placeholder": "Go to",
     "shell.project.all": "All Projects",
     "shell.rail.label": "Primary navigation",
+    "shell.rail.openCards": "{count} open Cards",
+    "shell.rail.status.connecting": "Connecting",
+    "shell.rail.status.live": "Connected",
+    "shell.rail.status.offline": "Offline",
+    "shell.rail.status.reconnecting": "Reconnecting",
     "shell.shortcut.conversation": "{mod}+Shift+M",
     "shell.shortcut.destination": "{mod}+{index}",
     "shell.shortcut.modMac": "Cmd",

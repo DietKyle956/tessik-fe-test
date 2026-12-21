@@ -324,7 +324,7 @@ function EvidencePictureList({
     side === "before" ? "cards.evidence.before" : "cards.evidence.after";
   return (
     <div className="tasks-picture-group" data-picture-side={side}>
-      <h6 className="tasks-subheading">{getMessage(headingId)}</h6>
+      <h4 className="tasks-subheading">{getMessage(headingId)}</h4>
       {pictures.length > 0 ? (
         <ul className="tasks-picture-list">
           {pictures.map((picture, index) => {
@@ -394,9 +394,9 @@ function DroneEvidence({
 
   return (
     <section className="tasks-evidence" data-task-drone-evidence="">
-      <h5 className="tasks-section-heading">
+      <h3 className="tasks-section-heading">
         {getMessage("cards.evidence.heading")}
-      </h5>
+      </h3>
       <dl className="tasks-evidence-rows">
         {evidenceRows.map((row) => (
           <div
@@ -410,7 +410,7 @@ function DroneEvidence({
         ))}
       </dl>
       <div className="tasks-checks" data-task-drone-checks="">
-        <h6 className="tasks-subheading">{getMessage("cards.checks.heading")}</h6>
+        <h4 className="tasks-subheading">{getMessage("cards.checks.heading")}</h4>
         {evidence.checks.length === 0 ? (
           <p className="tasks-quiet">{getMessage("cards.checks.empty")}</p>
         ) : (
@@ -438,9 +438,9 @@ function DroneEvidence({
         )}
       </div>
       <div className="tasks-pictures" data-task-drone-pictures="">
-        <h6 className="tasks-subheading">
+        <h4 className="tasks-subheading">
           {getMessage("cards.evidence.pictures")}
-        </h6>
+        </h4>
         <EvidencePictureList
           side="before"
           pictures={evidence.pictures.before}
@@ -499,7 +499,6 @@ function TaskOverview({
       data-task-overview=""
       aria-label={getMessage("tasks.overview.region")}
     >
-      <h4 className="tasks-overview-title">{task.title}</h4>
       <dl className="tasks-fields">
         <div className="tasks-field" data-task-field="key">
           <dt className="tasks-field-label">{getMessage("tasks.overview.key")}</dt>
@@ -1039,9 +1038,9 @@ function DroneSection({
       data-drone-status={drone.status}
     >
       <header className="tasks-drone-header">
-        <h4 className="tasks-section-heading">
+        <h3 className="tasks-section-heading">
           {formatMessage("tasks.drones.attempt", { number })}
-        </h4>
+        </h3>
         <span className="tasks-chip" data-drone-status-label="">
           {getMessage(
             DRONE_STATUS_LABEL_IDS[drone.status] ??
@@ -1192,9 +1191,9 @@ function TaskActions({
         </div>
       ) : null}
       <div className="tasks-action-group" data-task-settle="">
-        <h4 className="tasks-section-heading">
+        <h3 className="tasks-section-heading">
           {getMessage("tasks.actions.settleHeading")}
-        </h4>
+        </h3>
         <textarea
           className="tasks-textarea"
           data-task-settle-summary=""
@@ -1226,12 +1225,12 @@ function TaskActions({
       </div>
       {activeDrone !== null ? (
         <div className="tasks-action-group" data-task-drone-actions="">
-          <h4 className="tasks-section-heading">
+          <h3 className="tasks-section-heading">
             {getMessage("tasks.actions.droneHeading")}
-          </h4>
-          <h5 className="tasks-subheading">
+          </h3>
+          <h4 className="tasks-subheading">
             {getMessage("tasks.actions.steerHeading")}
-          </h5>
+          </h4>
           <textarea
             className="tasks-textarea"
             data-task-steer-message=""
@@ -1288,9 +1287,9 @@ function DropConfirmDialog({
         aria-modal="true"
         aria-labelledby="task-drop-confirm-title"
       >
-        <h3 id="task-drop-confirm-title" className="tasks-dialog-title">
+        <h2 id="task-drop-confirm-title" className="tasks-dialog-title">
           {getMessage("tasks.actions.dropConfirmTitle")}
-        </h3>
+        </h2>
         <p className="tasks-dialog-text">
           {getMessage("tasks.actions.dropConfirmConsequences")}
         </p>
@@ -1384,7 +1383,7 @@ export function TaskDetailChrome({
           <span className="tasks-key" data-task-detail-key="">
             {task.key}
           </span>
-          <h3 className="tasks-detail-title">{task.title}</h3>
+          <h2 className="tasks-detail-title">{task.title}</h2>
           <span className="tasks-chip" data-task-detail-status={task.status}>
             {statusLabel(task.status)}
           </span>

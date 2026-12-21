@@ -28,6 +28,7 @@ import {
   type ComposerTurnState,
   type SendMessageCommand,
 } from "./composer/composerState";
+import { CardStatus } from "./contract/generated";
 import { formatMessage, getMessage } from "./generated/messages";
 import { TYPING_AFTERGLOW_MS } from "./particles/inputState";
 import { createParticleStateController } from "./particles/stateController";
@@ -144,6 +145,10 @@ export default function App({
   const viewError = useViewStore(store, (state) => state.error);
   const activityEvents = useViewStore(store, (state) => state.activityEvents);
   const cards = useViewStore(store, (state) => state.cards);
+  const openCardCount = useMemo(
+    () => cards.filter((card) => card.status === CardStatus.Open).length,
+    [cards],
+  );
   const projects = useViewStore(store, (state) => state.projects);
   const tasksRaw = useViewStore(store, (state) => state.tasks);
   const dronesRaw = useViewStore(store, (state) => state.drones);
@@ -631,6 +636,8 @@ export default function App({
       />
       <ShellRail
         activeDestination={getRailActiveDestination(shellState)}
+        connectionStatus={connectionStatus}
+        openCardCount={openCardCount}
         onNavigate={(destination) =>
           dispatchShell({ type: "navigate", destination })
         }

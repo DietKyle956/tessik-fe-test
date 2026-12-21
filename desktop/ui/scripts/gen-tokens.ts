@@ -117,40 +117,359 @@ export function renderTokensCss(tokens: TokensFile): string {
   return out.join("\n");
 }
 
+const HEX_COLOR_PATTERN = /^#([0-9a-f]{6})$/i;
+
+function hexToRgbCss(hex: string, label: string): string {
+  const match = HEX_COLOR_PATTERN.exec(hex.trim());
+  if (!match) {
+    throw new Error(
+      `Frame host stylesheet requires a 6-digit hex color for ${label}, got "${hex}"`,
+    );
+  }
+  const digits = match[1]!;
+  const red = Number.parseInt(digits.slice(0, 2), 16);
+  const green = Number.parseInt(digits.slice(2, 4), 16);
+  const blue = Number.parseInt(digits.slice(4, 6), 16);
+  return `rgb(${red} ${green} ${blue})`;
+}
+
+function resolveFrameColor(
+  tokens: TokensFile,
+  value: string,
+  label: string,
+  seen: Set<string> = new Set(),
+): string {
+  const trimmed = value.trim();
+  if (HEX_COLOR_PATTERN.test(trimmed)) {
+    return hexToRgbCss(trimmed, label);
+  }
+  const reference = /^\{([A-Za-z]+)\.([A-Za-z0-9]+)\}$/.exec(trimmed);
+  if (!reference) {
+    throw new Error(
+      `Unsupported color token "${value}" for ${label}: expected a hex color or token reference`,
+    );
+  }
+  const group = reference[1]!;
+  const key = reference[2]!;
+  const referenceId = `${group}.${key}`;
+  if (seen.has(referenceId)) {
+    throw new Error(`Cyclic token reference "{${referenceId}}" for ${label}`);
+  }
+  seen.add(referenceId);
+
+  let next: string | undefined;
+  if (group === "palette") {
+    next = tokens.palette?.[key];
+  } else if (group === "semantic") {
+    next = tokens.semantic?.[key];
+  } else if (group === "focus") {
+    next = tokens.focus?.[key];
+  }
+  if (next === undefined) {
+    throw new Error(`Dangling token reference "{${referenceId}}" for ${label}`);
+  }
+  return resolveFrameColor(tokens, next, label, seen);
+}
+
+function frameSemanticColor(
+  tokens: TokensFile,
+  semanticKey: string,
+  paletteKey: string,
+): string {
+  const value = tokens.semantic?.[semanticKey] ?? tokens.palette?.[paletteKey];
+  if (value === undefined) {
+    throw new Error(
+      `Missing color token semantic.${semanticKey} or palette.${paletteKey}`,
+    );
+  }
+  return resolveFrameColor(tokens, value, `semantic.${semanticKey}`);
+}
+
+function requiredTokenValue(
+  group: Record<string, string> | undefined,
+  groupName: string,
+  key: string,
+): string {
+  const value = group?.[key];
+  if (value === undefined) {
+    throw new Error(`Missing design token ${groupName}.${key}`);
+  }
+  return value;
+}
+
+function frameTypeScale(
+  tokens: TokensFile,
+  key: string,
+): { size: string; lineHeight: string } {
+  const value = tokens.typography[key];
+  if (typeof value !== "object" || value === null) {
+    throw new Error(`Missing typography scale ${key}`);
+  }
+  if (!("size" in value) || !("lineHeight" in value)) {
+    throw new Error(`Typography scale ${key} needs size and lineHeight`);
+  }
+  return { size: value.size, lineHeight: value.lineHeight };
+}
+
+export function renderFrameHostStylesheet(tokens: TokensFile): string {
+  const canvas = frameSemanticColor(tokens, "surfaceCanvas", "canvas");
+  const panel = frameSemanticColor(tokens, "surfacePanel", "panel");
+  const elevated = frameSemanticColor(tokens, "surfaceElevated", "elevated");
+  const fg = frameSemanticColor(tokens, "textPrimary", "fg");
+  const fgSecondary = frameSemanticColor(tokens, "textSecondary", "fgSecondary");
+  const fgMuted = frameSemanticColor(tokens, "textMuted", "fgMuted");
+  const accent = frameSemanticColor(tokens, "accentPrimary", "spice");
+  const border = frameSemanticColor(tokens, "borderSubtle", "line");
+  const borderStrong = frameSemanticColor(tokens, "borderStrong", "lineStrong");
+  const selectionBackground = frameSemanticColor(
+    tokens,
+    "selectionBackground",
+    "spice",
+  );
+  const selectionForeground = frameSemanticColor(
+    tokens,
+    "selectionForeground",
+    "canvas",
+  );
+
+  const focusColorValue = tokens.focus?.ringColor;
+  if (focusColorValue === undefined) {
+    throw new Error("Missing design token focus.ringColor");
+  }
+  const focusColor = resolveFrameColor(tokens, focusColorValue, "focus.ringColor");
+
+  const fontSans = tokens.typography.fontFamilySans;
+  const fontMono = tokens.typography.fontFamilyMono;
+  const bodyType = frameTypeScale(tokens, "body");
+  const titleType = frameTypeScale(tokens, "title");
+  const metadataType = frameTypeScale(tokens, "metadata");
+
+  const space1 = requiredTokenValue(tokens.spacing, "spacing", "1");
+  const space2 = requiredTokenValue(tokens.spacing, "spacing", "2");
+  const space3 = requiredTokenValue(tokens.spacing, "spacing", "3");
+  const space4 = requiredTokenValue(tokens.spacing, "spacing", "4");
+  const space6 = requiredTokenValue(tokens.spacing, "spacing", "6");
+  const radiusControl = requiredTokenValue(tokens.radius, "radius", "control");
+  const radiusPanel = requiredTokenValue(tokens.radius, "radius", "panel");
+  const borderWidth = requiredTokenValue(tokens.border, "border", "width");
+  const ringWidth = requiredTokenValue(tokens.focus, "focus", "ringWidth");
+  const ringOffset = requiredTokenValue(tokens.focus, "focus", "ringOffset");
+
+  const lines = [
+    ":root { color-scheme: dark; }",
+    "*, *::before, *::after { box-sizing: border-box; }",
+    "html, body { margin: 0; padding: 0; }",
+    "body {",
+    `  padding: ${space4};`,
+    `  font-family: ${fontSans};`,
+    `  font-size: ${bodyType.size};`,
+    `  line-height: ${bodyType.lineHeight};`,
+    `  color: ${fg};`,
+    `  background: ${canvas};`,
+    "}",
+    "img, svg, video, canvas { max-width: 100%; height: auto; }",
+    `a { color: ${accent}; text-decoration: underline; }`,
+    "h1 {",
+    `  margin: 0 0 ${space3};`,
+    `  color: ${fg};`,
+    `  font-size: ${titleType.size};`,
+    `  line-height: ${titleType.lineHeight};`,
+    "  font-weight: 600;",
+    "}",
+    "h2 {",
+    `  margin: ${space6} 0 ${space2};`,
+    `  color: ${fg};`,
+    `  font-size: ${titleType.size};`,
+    `  line-height: ${titleType.lineHeight};`,
+    "  font-weight: 600;",
+    "}",
+    "h3 {",
+    `  margin: ${space4} 0 ${space2};`,
+    `  color: ${fg};`,
+    `  font-size: ${bodyType.size};`,
+    `  line-height: ${bodyType.lineHeight};`,
+    "  font-weight: 600;",
+    "}",
+    "h4 {",
+    `  margin: ${space3} 0 ${space1};`,
+    `  color: ${fgSecondary};`,
+    `  font-size: ${metadataType.size};`,
+    `  line-height: ${metadataType.lineHeight};`,
+    "  font-weight: 600;",
+    "  letter-spacing: 0.04em;",
+    "  text-transform: uppercase;",
+    "}",
+    "p {",
+    `  margin: 0 0 ${space3};`,
+    "}",
+    "ul, ol {",
+    `  margin: 0 0 ${space3};`,
+    `  padding-left: ${space6};`,
+    "}",
+    "li {",
+    `  margin: 0 0 ${space1};`,
+    "}",
+    "li > ul, li > ol {",
+    `  margin-top: ${space1};`,
+    "  margin-bottom: 0;",
+    "}",
+    "blockquote {",
+    `  margin: 0 0 ${space4};`,
+    `  padding: ${space2} ${space4};`,
+    `  border-left: ${ringWidth} solid ${accent};`,
+    `  background: ${panel};`,
+    `  color: ${fgSecondary};`,
+    "}",
+    "blockquote > :last-child { margin-bottom: 0; }",
+    "table {",
+    "  width: 100%;",
+    "  border-collapse: collapse;",
+    `  margin: 0 0 ${space4};`,
+    `  font-size: ${bodyType.size};`,
+    `  line-height: ${bodyType.lineHeight};`,
+    "}",
+    "th, td {",
+    `  border: ${borderWidth} solid ${border};`,
+    `  padding: ${space2} ${space3};`,
+    "  text-align: left;",
+    "  vertical-align: top;",
+    "}",
+    "th {",
+    `  border-bottom: ${borderWidth} solid ${borderStrong};`,
+    `  background: ${panel};`,
+    `  color: ${fg};`,
+    "  font-weight: 600;",
+    "}",
+    "code, pre {",
+    `  font-family: ${fontMono};`,
+    `  font-size: ${metadataType.size};`,
+    `  line-height: ${metadataType.lineHeight};`,
+    `  background: ${elevated};`,
+    `  color: ${fg};`,
+    `  border-radius: ${radiusControl};`,
+    "}",
+    "code {",
+    `  padding: ${space1};`,
+    `  border: ${borderWidth} solid ${border};`,
+    "}",
+    "pre {",
+    `  margin: 0 0 ${space4};`,
+    `  padding: ${space4};`,
+    `  border: ${borderWidth} solid ${border};`,
+    `  border-radius: ${radiusPanel};`,
+    "  overflow-x: auto;",
+    "}",
+    "pre code {",
+    "  padding: 0;",
+    "  border: 0;",
+    "  border-radius: 0;",
+    "  background: none;",
+    "  font-size: inherit;",
+    "  line-height: inherit;",
+    "}",
+    "small {",
+    `  font-size: ${metadataType.size};`,
+    `  line-height: ${metadataType.lineHeight};`,
+    `  color: ${fgMuted};`,
+    "}",
+    "figcaption {",
+    `  margin-top: ${space1};`,
+    `  font-size: ${metadataType.size};`,
+    `  line-height: ${metadataType.lineHeight};`,
+    `  color: ${fgMuted};`,
+    "}",
+    "hr {",
+    "  border: 0;",
+    `  border-top: ${borderWidth} solid ${border};`,
+    `  margin: 0 0 ${space4};`,
+    "}",
+    ":focus-visible {",
+    `  outline: ${ringWidth} solid ${focusColor};`,
+    `  outline-offset: ${ringOffset};`,
+    "}",
+    "::selection {",
+    `  background: ${selectionBackground};`,
+    `  color: ${selectionForeground};`,
+    "}",
+  ];
+
+  return `${lines.join("\n")}\n`;
+}
+
+function escapeTemplateLiteral(value: string): string {
+  return value
+    .replace(/\\/g, "\\\\")
+    .replace(/`/g, "\\`")
+    .replace(/\$\{/g, "\\${");
+}
+
+export function renderFrameHostStylesheetModule(tokens: TokensFile): string {
+  const stylesheet = escapeTemplateLiteral(renderFrameHostStylesheet(tokens));
+  return `${GENERATED_HEADER}
+export const FRAME_HOST_STYLESHEET = \`${stylesheet}\`;
+`;
+}
+
 async function main(): Promise<void> {
   const scriptDir = dirname(fileURLToPath(import.meta.url));
   const repoRoot = resolve(scriptDir, "../../..");
   const sourcePath = resolve(repoRoot, "design/tokens.json");
-  const outputPath = resolve(repoRoot, "desktop/ui/src/generated/tokens.css");
   const check = process.argv.includes("--check");
+
+  const targets = [
+    {
+      outputPath: resolve(repoRoot, "desktop/ui/src/generated/tokens.css"),
+      render: renderTokensCss,
+    },
+    {
+      outputPath: resolve(
+        repoRoot,
+        "desktop/ui/src/generated/frameHostStylesheet.ts",
+      ),
+      render: renderFrameHostStylesheetModule,
+    },
+  ];
 
   const raw = await readFile(sourcePath, "utf8");
   const tokens = JSON.parse(raw) as TokensFile;
-  const expected = renderTokensCss(tokens);
 
   if (check) {
-    let actual: string | null = null;
-    try {
-      actual = await readFile(outputPath, "utf8");
-    } catch {
-      actual = null;
+    let failed = false;
+    for (const target of targets) {
+      const expected = target.render(tokens);
+      let actual: string | null = null;
+      try {
+        actual = await readFile(target.outputPath, "utf8");
+      } catch {
+        actual = null;
+      }
+      if (actual === null) {
+        process.stderr.write(
+          `tokens drift: missing generated file ${target.outputPath}\n`,
+        );
+        failed = true;
+        continue;
+      }
+      if (actual !== expected) {
+        process.stderr.write(
+          `tokens drift: ${target.outputPath} differs from render of ${sourcePath}; run bun run tokens:gen\n`,
+        );
+        failed = true;
+        continue;
+      }
+      process.stdout.write(`tokens up to date: ${target.outputPath}\n`);
     }
-    if (actual === null) {
-      process.stderr.write(`tokens drift: missing generated file ${outputPath}\n`);
+    if (failed) {
       process.exit(1);
     }
-    if (actual !== expected) {
-      process.stderr.write(
-        `tokens drift: ${outputPath} differs from render of ${sourcePath}; run bun run tokens:gen\n`,
-      );
-      process.exit(1);
-    }
-    process.stdout.write(`tokens up to date: ${outputPath}\n`);
     return;
   }
 
-  await mkdir(dirname(outputPath), { recursive: true });
-  await writeFile(outputPath, expected, "utf8");
+  for (const target of targets) {
+    const expected = target.render(tokens);
+    await mkdir(dirname(target.outputPath), { recursive: true });
+    await writeFile(target.outputPath, expected, "utf8");
+  }
 }
 
 if (import.meta.main) {
