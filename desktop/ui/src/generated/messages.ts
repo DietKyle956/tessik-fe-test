@@ -61,6 +61,7 @@ export const MESSAGE_IDS = [
   "cards.detail.error",
   "cards.detail.loading",
   "cards.detail.retry",
+  "cards.error",
   "cards.evidence.after",
   "cards.evidence.before",
   "cards.evidence.heading",
@@ -88,6 +89,7 @@ export const MESSAGE_IDS = [
   "cards.find.open",
   "cards.find.placeholder",
   "cards.find.previous",
+  "cards.globalCue",
   "cards.history.empty",
   "cards.history.hide",
   "cards.history.show",
@@ -96,6 +98,7 @@ export const MESSAGE_IDS = [
   "cards.links.heading",
   "cards.links.open",
   "cards.links.summary",
+  "cards.loading",
   "cards.pager.label",
   "cards.pager.next",
   "cards.pager.position",
@@ -112,9 +115,12 @@ export const MESSAGE_IDS = [
   "cards.replies.submit",
   "cards.replies.summary",
   "cards.replies.summaryEmpty",
+  "cards.retry",
   "cards.scope.conversation",
   "cards.scope.drone",
+  "cards.scope.droneUnknown",
   "cards.scope.task",
+  "cards.scope.taskUnknown",
   "cards.status.answered",
   "cards.status.open",
   "cards.status.withdrawn",
@@ -165,10 +171,21 @@ export const MESSAGE_IDS = [
   "prototype.steering.queuedSteering",
   "prototype.steeringGroup",
   "prototype.voiceListening",
+  "settings.placeholder.description",
+  "settings.placeholder.status",
+  "settings.section.data",
+  "settings.section.devices",
+  "settings.section.general",
+  "settings.section.modelRoles",
+  "settings.section.projects",
+  "settings.section.providers",
   "shell.card.projectChip",
+  "shell.card.projectChipUnknown",
   "shell.composer.region",
   "shell.composer.scope",
   "shell.composer.scopeAll",
+  "shell.connection.label",
+  "shell.connection.retry",
   "shell.destination.activity",
   "shell.destination.cards",
   "shell.destination.conversation",
@@ -237,6 +254,7 @@ export const MESSAGE_IDS = [
   "tasks.drones.transcript.region",
   "tasks.drones.transcript.retry",
   "tasks.drones.transcript.show",
+  "tasks.error",
   "tasks.error.activeDrone",
   "tasks.error.curvedOwned",
   "tasks.error.droneNotActive",
@@ -263,6 +281,7 @@ export const MESSAGE_IDS = [
   "tasks.list.empty",
   "tasks.list.region",
   "tasks.list.selectHint",
+  "tasks.loading",
   "tasks.overview.activeDrone",
   "tasks.overview.children",
   "tasks.overview.curvedReadOnly",
@@ -286,6 +305,7 @@ export const MESSAGE_IDS = [
   "tasks.overview.summary",
   "tasks.overview.waitingOn",
   "tasks.ready",
+  "tasks.retry",
   "tasks.status.active",
   "tasks.status.done",
   "tasks.status.dropped",
@@ -380,6 +400,7 @@ export type MessageParams = {
   "cards.detail.error": Record<never, never>;
   "cards.detail.loading": Record<never, never>;
   "cards.detail.retry": Record<never, never>;
+  "cards.error": Record<never, never>;
   "cards.evidence.after": Record<never, never>;
   "cards.evidence.before": Record<never, never>;
   "cards.evidence.heading": Record<never, never>;
@@ -407,6 +428,7 @@ export type MessageParams = {
   "cards.find.open": Record<never, never>;
   "cards.find.placeholder": Record<never, never>;
   "cards.find.previous": Record<never, never>;
+  "cards.globalCue": Record<never, never>;
   "cards.history.empty": Record<never, never>;
   "cards.history.hide": Record<never, never>;
   "cards.history.show": Record<never, never>;
@@ -415,6 +437,7 @@ export type MessageParams = {
   "cards.links.heading": Record<never, never>;
   "cards.links.open": { "url": string | number };
   "cards.links.summary": { "count": string | number };
+  "cards.loading": Record<never, never>;
   "cards.pager.label": Record<never, never>;
   "cards.pager.next": Record<never, never>;
   "cards.pager.position": { "current": string | number; "total": string | number };
@@ -431,9 +454,12 @@ export type MessageParams = {
   "cards.replies.submit": Record<never, never>;
   "cards.replies.summary": { "count": string | number };
   "cards.replies.summaryEmpty": Record<never, never>;
+  "cards.retry": Record<never, never>;
   "cards.scope.conversation": Record<never, never>;
-  "cards.scope.drone": { "id": string | number };
-  "cards.scope.task": { "id": string | number };
+  "cards.scope.drone": { "task": string | number };
+  "cards.scope.droneUnknown": Record<never, never>;
+  "cards.scope.task": { "task": string | number };
+  "cards.scope.taskUnknown": Record<never, never>;
   "cards.status.answered": Record<never, never>;
   "cards.status.open": Record<never, never>;
   "cards.status.withdrawn": Record<never, never>;
@@ -484,10 +510,21 @@ export type MessageParams = {
   "prototype.steering.queuedSteering": Record<never, never>;
   "prototype.steeringGroup": Record<never, never>;
   "prototype.voiceListening": Record<never, never>;
+  "settings.placeholder.description": Record<never, never>;
+  "settings.placeholder.status": Record<never, never>;
+  "settings.section.data": Record<never, never>;
+  "settings.section.devices": Record<never, never>;
+  "settings.section.general": Record<never, never>;
+  "settings.section.modelRoles": Record<never, never>;
+  "settings.section.projects": Record<never, never>;
+  "settings.section.providers": Record<never, never>;
   "shell.card.projectChip": { "project": string | number };
+  "shell.card.projectChipUnknown": Record<never, never>;
   "shell.composer.region": Record<never, never>;
   "shell.composer.scope": { "project": string | number };
   "shell.composer.scopeAll": Record<never, never>;
+  "shell.connection.label": Record<never, never>;
+  "shell.connection.retry": Record<never, never>;
   "shell.destination.activity": Record<never, never>;
   "shell.destination.cards": Record<never, never>;
   "shell.destination.conversation": Record<never, never>;
@@ -556,6 +593,7 @@ export type MessageParams = {
   "tasks.drones.transcript.region": Record<never, never>;
   "tasks.drones.transcript.retry": Record<never, never>;
   "tasks.drones.transcript.show": Record<never, never>;
+  "tasks.error": Record<never, never>;
   "tasks.error.activeDrone": Record<never, never>;
   "tasks.error.curvedOwned": Record<never, never>;
   "tasks.error.droneNotActive": Record<never, never>;
@@ -582,6 +620,7 @@ export type MessageParams = {
   "tasks.list.empty": Record<never, never>;
   "tasks.list.region": Record<never, never>;
   "tasks.list.selectHint": Record<never, never>;
+  "tasks.loading": Record<never, never>;
   "tasks.overview.activeDrone": Record<never, never>;
   "tasks.overview.children": Record<never, never>;
   "tasks.overview.curvedReadOnly": Record<never, never>;
@@ -605,6 +644,7 @@ export type MessageParams = {
   "tasks.overview.summary": Record<never, never>;
   "tasks.overview.waitingOn": { "task": string | number };
   "tasks.ready": Record<never, never>;
+  "tasks.retry": Record<never, never>;
   "tasks.status.active": Record<never, never>;
   "tasks.status.done": Record<never, never>;
   "tasks.status.dropped": Record<never, never>;
@@ -699,6 +739,7 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "cards.detail.error": "Could not load this Card. Try again.",
     "cards.detail.loading": "Loading Card...",
     "cards.detail.retry": "Try again",
+    "cards.error": "Could not load Cards.",
     "cards.evidence.after": "After",
     "cards.evidence.before": "Before",
     "cards.evidence.heading": "Evidence",
@@ -726,6 +767,7 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "cards.find.open": "Find",
     "cards.find.placeholder": "Find in this Card",
     "cards.find.previous": "Previous match",
+    "cards.globalCue": "Cards stay global: showing Cards from all Projects.",
     "cards.history.empty": "No past Cards yet.",
     "cards.history.hide": "Hide History",
     "cards.history.show": "Show History",
@@ -734,6 +776,7 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "cards.links.heading": "Links",
     "cards.links.open": "Open {url}",
     "cards.links.summary": "Links ({count})",
+    "cards.loading": "Loading Cards...",
     "cards.pager.label": "Card pager",
     "cards.pager.next": "Next Card",
     "cards.pager.position": "{current} of {total}",
@@ -750,9 +793,12 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "cards.replies.submit": "Send reply",
     "cards.replies.summary": "Replies ({count})",
     "cards.replies.summaryEmpty": "Replies (none yet)",
+    "cards.retry": "Try again",
     "cards.scope.conversation": "Conversation",
-    "cards.scope.drone": "Drone: {id}",
-    "cards.scope.task": "Task: {id}",
+    "cards.scope.drone": "Drone: {task}",
+    "cards.scope.droneUnknown": "Drone",
+    "cards.scope.task": "Task: {task}",
+    "cards.scope.taskUnknown": "Task",
     "cards.status.answered": "Answered",
     "cards.status.open": "Open",
     "cards.status.withdrawn": "Withdrawn",
@@ -803,10 +849,21 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "prototype.steering.queuedSteering": "Queued to steer",
     "prototype.steeringGroup": "Simulate delivery state",
     "prototype.voiceListening": "Voice listening",
+    "settings.placeholder.description": "Settings is not built yet. These sections are planned:",
+    "settings.placeholder.status": "Not yet available",
+    "settings.section.data": "Data",
+    "settings.section.devices": "Devices",
+    "settings.section.general": "General",
+    "settings.section.modelRoles": "Model roles",
+    "settings.section.projects": "Projects",
+    "settings.section.providers": "Providers",
     "shell.card.projectChip": "Project: {project}",
+    "shell.card.projectChipUnknown": "Project",
     "shell.composer.region": "Message composer",
     "shell.composer.scope": "Project: {project}",
     "shell.composer.scopeAll": "All Projects",
+    "shell.connection.label": "Hub connection",
+    "shell.connection.retry": "Retry",
     "shell.destination.activity": "Activity",
     "shell.destination.cards": "Cards",
     "shell.destination.conversation": "Conversation",
@@ -875,6 +932,7 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "tasks.drones.transcript.region": "Read-only transcript",
     "tasks.drones.transcript.retry": "Try again",
     "tasks.drones.transcript.show": "Show transcript",
+    "tasks.error": "Could not load Tasks.",
     "tasks.error.activeDrone": "Settle the Task after its active Drone finishes.",
     "tasks.error.curvedOwned": "Curved owns the fields on this Task, so it cannot be changed here.",
     "tasks.error.droneNotActive": "There is no active Drone to act on.",
@@ -901,6 +959,7 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "tasks.list.empty": "No tasks match this filter.",
     "tasks.list.region": "Task list",
     "tasks.list.selectHint": "Select a Task to see its details.",
+    "tasks.loading": "Loading Tasks...",
     "tasks.overview.activeDrone": "A Drone is active.",
     "tasks.overview.children": "Children",
     "tasks.overview.curvedReadOnly": "Curved owns the fields on this Task. They are read-only here.",
@@ -924,6 +983,7 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "tasks.overview.summary": "Summary",
     "tasks.overview.waitingOn": "Waiting on {task}",
     "tasks.ready": "Ready",
+    "tasks.retry": "Try again",
     "tasks.status.active": "Active",
     "tasks.status.done": "Done",
     "tasks.status.dropped": "Dropped",

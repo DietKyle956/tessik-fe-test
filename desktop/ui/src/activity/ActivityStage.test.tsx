@@ -140,9 +140,12 @@ describe("ActivityStage", () => {
     expect(html).toContain('role="region"');
     expect(html).toContain(`aria-label="${getMessage("activity.region")}"`);
     expect(html).toContain("data-activity-loading");
+    expect(html).toContain('role="status"');
+    expect(html).toContain('aria-live="polite"');
     expect(html).toContain(getMessage("activity.loading"));
     expect(html).not.toContain("data-activity-retry");
     expect(html).not.toContain("data-activity-empty");
+    expect(html).not.toContain(getMessage("activity.empty"));
     expect(html).not.toContain("data-activity-day");
   });
 
@@ -155,12 +158,33 @@ describe("ActivityStage", () => {
       />,
     );
 
+    expect(html).toContain('role="alert"');
     expect(html).toContain(getMessage("activity.error"));
     expect(html).toMatch(/<button[^>]*data-activity-retry=""[^>]*>/);
     expect(html).toContain(getMessage("activity.retry"));
     expect(html).toContain('type="button"');
     expect(html).not.toContain("data-activity-loading");
     expect(html).not.toContain("data-activity-empty");
+    expect(html).not.toContain(getMessage("activity.empty"));
+  });
+
+  test("prefers the error state over loading when both are set", () => {
+    const html = renderToStaticMarkup(
+      <ActivityStage
+        {...stageProps([])}
+        loading
+        error
+        onRetry={() => {}}
+      />,
+    );
+
+    expect(html).toContain("data-activity-error");
+    expect(html).toContain('role="alert"');
+    expect(html).not.toContain("data-activity-loading");
+    expect(html).not.toContain('role="status"');
+    expect(html).not.toContain(getMessage("activity.loading"));
+    expect(html).not.toContain("data-activity-empty");
+    expect(html).not.toContain(getMessage("activity.empty"));
   });
 
   test("renders the empty state when there are no visible items", () => {

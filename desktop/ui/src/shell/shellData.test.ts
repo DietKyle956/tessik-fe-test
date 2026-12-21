@@ -151,8 +151,8 @@ describe("getCardProjectChipLabel", () => {
     expect(getCardProjectChipLabel({ id: "c", title: "Card", projectId: "p1" }, projects)).toBe("Alpha");
   });
 
-  test("falls back to raw project id when project is unknown", () => {
-    expect(getCardProjectChipLabel({ id: "c", title: "Card", projectId: "p9" }, projects)).toBe("p9");
+  test("returns null when project is unknown", () => {
+    expect(getCardProjectChipLabel({ id: "c", title: "Card", projectId: "p9" }, projects)).toBeNull();
   });
 });
 

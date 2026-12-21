@@ -115,6 +115,8 @@ class FakeTransport implements HubTransport {
 
   start(): void {}
 
+  retry(): void {}
+
   async stop(): Promise<void> {}
 
   async sendCommand(command: Command): Promise<CommandOutcome> {

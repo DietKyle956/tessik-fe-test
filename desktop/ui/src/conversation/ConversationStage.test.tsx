@@ -63,9 +63,12 @@ describe("ConversationStage", () => {
 
     expect(html).toContain('data-conversation-loading=""');
     expect(html).toContain('class="conversation-quiet"');
+    expect(html).toContain('role="status"');
+    expect(html).toContain('aria-live="polite"');
     expect(html).toContain(getMessage("conversation.loading"));
     expect(html).not.toContain("data-conversation-list");
     expect(html).not.toContain("data-conversation-empty");
+    expect(html).not.toContain(getMessage("conversation.empty"));
     expect(html).not.toContain("data-conversation-error");
   });
 
@@ -86,6 +89,26 @@ describe("ConversationStage", () => {
     expect(html).toContain(getMessage("conversation.retry"));
     expect(html).not.toContain("data-conversation-loading");
     expect(html).not.toContain("data-conversation-empty");
+    expect(html).not.toContain(getMessage("conversation.empty"));
+  });
+
+  test("prefers the error state over loading when both are set", () => {
+    const html = renderToStaticMarkup(
+      <ConversationStage
+        {...stageProps()}
+        loading
+        error
+        onRetry={() => {}}
+      />,
+    );
+
+    expect(html).toContain('data-conversation-error=""');
+    expect(html).toContain('role="alert"');
+    expect(html).not.toContain("data-conversation-loading");
+    expect(html).not.toContain('role="status"');
+    expect(html).not.toContain(getMessage("conversation.loading"));
+    expect(html).not.toContain("data-conversation-empty");
+    expect(html).not.toContain(getMessage("conversation.empty"));
   });
 
   test("renders the error message without a retry button when onRetry is absent", () => {

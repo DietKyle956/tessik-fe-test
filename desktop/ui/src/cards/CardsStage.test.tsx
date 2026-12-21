@@ -9,6 +9,7 @@ import {
 } from "../contract/generated";
 import { formatMessage, getMessage } from "../generated/messages";
 import type { ProjectOption } from "../shell/shellData";
+import type { DroneRecord, TaskRecord } from "../tasks/taskWire";
 import type { CardEvidence, CardMessage } from "./cardWire";
 import {
   findTextRanges,
@@ -33,6 +34,46 @@ function makeCard(
     status: CardStatus.Open,
     currentRevisionId: "rev-1",
     actions: [],
+    createdAt: "2026-12-16T10:00:00.000Z",
+    updatedAt: "2026-12-16T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function makeTask(
+  overrides: Partial<TaskRecord> & { id: string },
+): TaskRecord {
+  return {
+    projectId: "p1",
+    key: "T-1",
+    title: "Fix pipeline",
+    description: "Task description",
+    status: "active",
+    outcome: null,
+    summary: null,
+    parentId: null,
+    repoId: null,
+    repoName: null,
+    links: [],
+    held: false,
+    curvedLinked: false,
+    curvedStatus: null,
+    createdAt: "2026-12-16T10:00:00.000Z",
+    updatedAt: "2026-12-16T10:00:00.000Z",
+    settledAt: null,
+    ...overrides,
+  };
+}
+
+function makeDrone(
+  overrides: Partial<DroneRecord> & { id: string },
+): DroneRecord {
+  return {
+    taskId: "t1",
+    status: "running",
+    modelRole: "worker",
+    report: null,
+    evidence: null,
     createdAt: "2026-12-16T10:00:00.000Z",
     updatedAt: "2026-12-16T10:00:00.000Z",
     ...overrides,
@@ -778,5 +819,189 @@ describe("CardHostChrome find and expand display", () => {
     expect(html).toContain("log-1");
     expect(html).toContain("log output");
     expect(html).toContain(getMessage("cards.file.close"));
+  });
+});
+
+describe("CardsStage loading, error, and global cue states", () => {
+  test("renders the loading state without empty copy or card chrome", () => {
+    const html = renderToStaticMarkup(
+      <CardsStage cards={[]} projects={PROJECTS} isMac={false} loading={true} />,
+    );
+
+    expect(html).toContain('data-cards-stage=""');
+    expect(html).toContain('role="status"');
+    expect(html).toContain('aria-live="polite"');
+    expect(html).toContain('data-cards-loading=""');
+    expect(html).toContain(getMessage("cards.loading"));
+    expect(html).not.toContain("data-stage-empty");
+    expect(html).not.toContain(getMessage("shell.stage.cards.empty"));
+    expect(html).not.toContain("card-host");
+  });
+
+  test("renders the error state with retry and without empty copy", () => {
+    const html = renderToStaticMarkup(
+      <CardsStage
+        cards={[]}
+        projects={PROJECTS}
+        isMac={false}
+        error={true}
+        onRetry={() => {}}
+      />,
+    );
+
+    expect(html).toContain('data-cards-stage=""');
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('data-cards-error=""');
+    expect(html).toContain(getMessage("cards.error"));
+    expect(html).toContain('data-cards-retry=""');
+    expect(html).toContain(getMessage("cards.retry"));
+    expect(html).not.toContain("data-stage-empty");
+    expect(html).not.toContain(getMessage("shell.stage.cards.empty"));
+    expect(html).not.toContain("card-host");
+  });
+
+  test("prefers the error state over loading", () => {
+    const html = renderToStaticMarkup(
+      <CardsStage
+        cards={[]}
+        projects={PROJECTS}
+        isMac={false}
+        loading={true}
+        error={true}
+      />,
+    );
+
+    expect(html).toContain('data-cards-error=""');
+    expect(html).toContain('role="alert"');
+    expect(html).not.toContain("data-cards-loading");
+    expect(html).not.toContain(getMessage("cards.loading"));
+  });
+
+  test("shows the global cue with project focus in active and empty views", () => {
+    const card = makeCard({
+      id: "dec-1",
+      title: "Scoped card",
+      projectId: "p1",
+    });
+    const activeHtml = renderToStaticMarkup(
+      <CardsStage
+        cards={[card]}
+        projects={PROJECTS}
+        isMac={false}
+        projectFocus="p2"
+      />,
+    );
+    const emptyHtml = renderToStaticMarkup(
+      <CardsStage
+        cards={[]}
+        projects={PROJECTS}
+        isMac={false}
+        projectFocus=" p1 "
+      />,
+    );
+
+    expect(activeHtml).toContain('data-cards-global-cue=""');
+    expect(activeHtml).toContain(getMessage("cards.globalCue"));
+    expect(activeHtml).toContain("Scoped card");
+    expect(emptyHtml).toContain('data-cards-global-cue=""');
+    expect(emptyHtml).toContain(getMessage("cards.globalCue"));
+  });
+
+  test("omits the global cue without project focus", () => {
+    const card = makeCard({ id: "dec-1", title: "Global card" });
+    const unsetHtml = renderToStaticMarkup(
+      <CardsStage cards={[card]} projects={PROJECTS} isMac={false} />,
+    );
+    const blankHtml = renderToStaticMarkup(
+      <CardsStage
+        cards={[card]}
+        projects={PROJECTS}
+        isMac={false}
+        projectFocus="   "
+      />,
+    );
+
+    expect(unsetHtml).not.toContain("data-cards-global-cue");
+    expect(unsetHtml).not.toContain(getMessage("cards.globalCue"));
+    expect(blankHtml).not.toContain("data-cards-global-cue");
+  });
+});
+
+describe("CardHostChrome human scope chips", () => {
+  test("renders known project, task, and drone chips as labeled buttons", () => {
+    const card = makeCard({
+      id: "dec-1",
+      title: "Scoped card",
+      projectId: "p1",
+      taskId: "t1",
+      droneId: "d2",
+      sessionId: "s3",
+    });
+    const tasks: readonly TaskRecord[] = [
+      makeTask({ id: "t1", key: "T-1", title: "Fix pipeline" }),
+    ];
+    const drones: readonly DroneRecord[] = [
+      makeDrone({ id: "d2", taskId: "t1" }),
+    ];
+    const html = renderToStaticMarkup(
+      <CardsStage
+        cards={[card]}
+        projects={PROJECTS}
+        isMac={false}
+        tasks={tasks}
+        drones={drones}
+      />,
+    );
+
+    expect(html).toMatch(
+      /<button(?=[^>]*data-project-chip="")(?=[^>]*data-scope-project="p1")[^>]*>/,
+    );
+    expect(html).toContain(
+      formatMessage("shell.card.projectChip", { project: "Alpha" }),
+    );
+    expect(html).toMatch(
+      /<button(?=[^>]*data-scope-task="t1")(?=[^>]*card-scope-button)[^>]*>/,
+    );
+    expect(html).toContain(
+      formatMessage("cards.scope.task", { task: "T-1 Fix pipeline" }),
+    );
+    expect(html).toMatch(
+      /<button(?=[^>]*data-scope-drone="d2")(?=[^>]*card-scope-button)[^>]*>/,
+    );
+    expect(html).toContain(
+      formatMessage("cards.scope.drone", { task: "T-1 Fix pipeline" }),
+    );
+    expect(html).toMatch(
+      /<span(?=[^>]*data-scope-conversation="")[^>]*>[^<]*<\/span>/,
+    );
+  });
+
+  test("uses generic fallbacks for unknown refs and never renders raw ids", () => {
+    const card = makeCard({
+      id: "dec-1",
+      title: "Unknown refs",
+      projectId: "p9",
+      taskId: "t1",
+      droneId: "d2",
+    });
+    const html = renderToStaticMarkup(
+      <CardsStage cards={[card]} projects={PROJECTS} isMac={false} />,
+    );
+
+    expect(html).toMatch(/<button(?=[^>]*data-scope-project="p9")[^>]*>/);
+    expect(html).toMatch(/<button(?=[^>]*data-scope-task="t1")[^>]*>/);
+    expect(html).toMatch(/<button(?=[^>]*data-scope-drone="d2")[^>]*>/);
+    expect(html).toContain(
+      `>${getMessage("shell.card.projectChipUnknown")}</button>`,
+    );
+    expect(html).toContain(
+      `>${getMessage("cards.scope.taskUnknown")}</button>`,
+    );
+    expect(html).toContain(
+      `>${getMessage("cards.scope.droneUnknown")}</button>`,
+    );
+    expect(html).not.toContain("Project: p9");
+    expect(html).not.toContain("Task: t1");
+    expect(html).not.toContain("Drone: d2");
   });
 });

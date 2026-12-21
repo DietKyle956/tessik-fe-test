@@ -89,13 +89,7 @@ export default function ConversationStage({
 }: ConversationStageProps) {
   let content: ReactNode;
 
-  if (loading) {
-    content = (
-      <p className="conversation-quiet" data-conversation-loading="">
-        {getMessage("conversation.loading")}
-      </p>
-    );
-  } else if (error) {
+  if (error) {
     content = (
       <div
         className="conversation-error"
@@ -116,6 +110,17 @@ export default function ConversationStage({
           </button>
         ) : null}
       </div>
+    );
+  } else if (loading) {
+    content = (
+      <p
+        className="conversation-quiet"
+        data-conversation-loading=""
+        role="status"
+        aria-live="polite"
+      >
+        {getMessage("conversation.loading")}
+      </p>
     );
   } else if (items.length === 0 && status === "idle") {
     content = (

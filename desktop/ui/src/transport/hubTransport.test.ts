@@ -721,6 +721,68 @@ describe("hub transport connection lifecycle", () => {
     }
   });
 
+  test("retry breaks a pending reconnect backoff after a failed connect attempt", async () => {
+    const host = new FakeHost();
+    host.readError = new Error("config unavailable");
+    const store = createViewStore();
+    const transport = createHubTransport({
+      host,
+      store,
+      reconnectDelayMs: 5000,
+    });
+
+    try {
+      transport.start();
+      await waitFor(() => store.getState().status === "error");
+      expect(host.configReads).toBe(1);
+      expect(host.sockets).toHaveLength(0);
+
+      host.readError = null;
+      transport.retry();
+
+      await waitForSocket(host, 0);
+      await waitFor(() => store.getState().status !== "error");
+      expect(host.configReads).toBe(2);
+      expect(host.snapshotFetchCount).toBe(1);
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("retry restarts the loop after a fatal stopped state", async () => {
+    const host = new FakeHost();
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5000 });
+
+    try {
+      transport.start();
+      const first = await waitForSocket(host, 0);
+      first.emitFrame(welcomeFrame());
+      await waitForLive(store);
+
+      first.emitFrame({
+        kind: "error",
+        error: {
+          code: "protocol_incompatible",
+          message: "protocol version incompatible",
+          retryable: false,
+        },
+      });
+      await waitFor(() => store.getState().status === "error");
+      expect(host.sockets).toHaveLength(1);
+
+      transport.retry();
+
+      const second = await waitForSocket(host, 1);
+      expect(host.snapshotFetchCount).toBe(2);
+      second.emitFrame(welcomeFrame());
+      await waitForLive(store);
+      expect(store.getState().error).toBeNull();
+    } finally {
+      await transport.stop();
+    }
+  });
+
   test("snapshot HTTP errors are mapped, redacted, and retried", async () => {
     const host = new FakeHost();
     host.snapshotHandler = (index) => {
