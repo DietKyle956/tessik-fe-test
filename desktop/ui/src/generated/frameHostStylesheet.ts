@@ -134,4 +134,7 @@ hr {
   background: rgb(232 176 75);
   color: rgb(21 19 19);
 }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
 `;

@@ -24,6 +24,18 @@ body {
   line-height: var(--line-height-body);
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .app {
   position: relative;
   width: 100%;
@@ -713,6 +725,7 @@ body {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  min-height: var(--space-6);
   color: var(--text-secondary);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-metadata);
@@ -721,8 +734,8 @@ body {
 }
 
 .app-prototype-checkbox {
-  width: var(--icon-size-small);
-  height: var(--icon-size-small);
+  width: var(--space-6);
+  height: var(--space-6);
   accent-color: var(--accent-primary);
   cursor: pointer;
 }
@@ -763,7 +776,7 @@ body {
 
 .shell-palette-input {
   width: 100%;
-  padding: var(--space-2) var(--space-8) var(--space-2) var(--space-3);
+  padding: var(--space-2) calc(var(--space-8) + var(--space-2)) var(--space-2) var(--space-3);
   background: var(--surface-elevated);
   color: var(--text-primary);
   border: var(--border-width) solid var(--border-subtle);
@@ -784,8 +797,8 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: var(--icon-size-medium);
-  height: var(--icon-size-medium);
+  width: calc(var(--icon-size-medium) + var(--space-1));
+  height: calc(var(--icon-size-medium) + var(--space-1));
   padding: 0;
   background: transparent;
   color: var(--text-secondary);
@@ -1268,6 +1281,11 @@ body {
   display: block;
 }
 
+.card-frame-iframe:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: var(--focus-ring-offset);
+}
+
 .card-body-frame[data-frame-surface="cover"] .card-frame-iframe {
   flex: 1 1 auto;
   min-height: 0;
@@ -1300,7 +1318,7 @@ body {
 .card-find-match[data-find-current=""] {
   background: var(--state-live);
   color: var(--text-on-accent);
-  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline: var(--focus-ring-width) solid var(--text-on-accent);
   outline-offset: 0;
 }
 
@@ -1693,6 +1711,12 @@ body {
     transform var(--motion-duration-slow) var(--motion-easing);
 }
 
+.card-overlay-panel[data-withdraw-confirm-dialog] {
+  width: min(100%, calc(var(--space-8) * 14));
+  height: auto;
+  max-height: calc(100% - (2 * var(--space-4)));
+}
+
 .card-overlay-header {
   display: flex;
   flex-wrap: wrap;
@@ -1856,6 +1880,11 @@ body {
   line-height: var(--line-height-metadata);
 }
 
+.tasks-filter:hover .tasks-filter-count,
+.tasks-filter[aria-pressed="true"] .tasks-filter-count {
+  color: var(--text-secondary);
+}
+
 .tasks-list {
   list-style: none;
   display: flex;
@@ -1908,6 +1937,11 @@ body {
   font-size: var(--font-size-metadata);
   line-height: var(--line-height-metadata);
   overflow-wrap: anywhere;
+}
+
+.tasks-list-button:hover .tasks-list-key,
+.tasks-list-button[aria-current="true"] .tasks-list-key {
+  color: var(--text-secondary);
 }
 
 .tasks-list-title {
@@ -2080,7 +2114,7 @@ body {
 }
 
 .tasks-meta {
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-metadata);
   line-height: var(--line-height-metadata);
@@ -2123,6 +2157,7 @@ body {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  min-height: var(--space-6);
   padding: 0;
   background: transparent;
   color: var(--accent-primary);
@@ -3082,7 +3117,6 @@ button.activity-line:hover {
   padding: 0 var(--space-1) 0 0;
 }
 
-.settings-panel:focus-visible,
 .settings-subnav-tab:focus-visible,
 .settings-input:focus-visible,
 .settings-select:focus-visible,
@@ -3110,7 +3144,7 @@ button.activity-line:hover {
 .settings-help,
 .settings-empty {
   margin: 0;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-metadata);
   line-height: var(--line-height-metadata);
@@ -3468,7 +3502,7 @@ button.activity-line:hover {
 }
 
 .settings-relay[data-settings-relay-status="connecting"] .settings-relay-status {
-  color: var(--state-warning);
+  color: var(--accent-primary);
 }
 
 .settings-pairing-invite {
@@ -3506,11 +3540,11 @@ button.activity-line:hover {
 }
 
 .settings-device[data-settings-device-status="revoked"] {
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .settings-device[data-settings-device-status="revoked"] .settings-device-name {
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .settings-dialog-backdrop {

@@ -416,8 +416,57 @@ describe("resolveShellShortcut", () => {
       ).toEqual({ type: "navigate", destination });
     });
 
-    expect(resolveShellShortcut(keyInput({ key: "0", metaKey: true }))).toBeNull();
+    expect(resolveShellShortcut(keyInput({ key: "0", metaKey: true }))).toEqual({
+      type: "zoom",
+      action: "reset",
+    });
     expect(resolveShellShortcut(keyInput({ key: "5", metaKey: true }))).toBeNull();
+  });
+
+  test("maps zoom shortcuts on Mac and elsewhere", () => {
+    for (const isMac of [true, false]) {
+      const mod = isMac ? { metaKey: true } : { ctrlKey: true };
+      expect(resolveShellShortcut(keyInput({ key: "=", isMac, ...mod }))).toEqual({
+        type: "zoom",
+        action: "in",
+      });
+      expect(resolveShellShortcut(keyInput({ key: "+", isMac, ...mod }))).toEqual({
+        type: "zoom",
+        action: "in",
+      });
+      expect(resolveShellShortcut(keyInput({ key: "-", isMac, ...mod }))).toEqual({
+        type: "zoom",
+        action: "out",
+      });
+      expect(resolveShellShortcut(keyInput({ key: "_", isMac, ...mod }))).toEqual({
+        type: "zoom",
+        action: "out",
+      });
+      expect(resolveShellShortcut(keyInput({ key: "0", isMac, ...mod }))).toEqual({
+        type: "zoom",
+        action: "reset",
+      });
+    }
+  });
+
+  test("maps shifted zoom keys and keeps other shifted shortcuts suppressed", () => {
+    expect(
+      resolveShellShortcut(keyInput({ key: "+", metaKey: true, shiftKey: true })),
+    ).toEqual({ type: "zoom", action: "in" });
+    expect(
+      resolveShellShortcut(
+        keyInput({ key: "=", metaKey: true, shiftKey: true }),
+      ),
+    ).toEqual({ type: "zoom", action: "in" });
+    expect(
+      resolveShellShortcut(keyInput({ key: "_", metaKey: true, shiftKey: true })),
+    ).toEqual({ type: "zoom", action: "out" });
+    expect(
+      resolveShellShortcut(keyInput({ key: "-", metaKey: true, shiftKey: true })),
+    ).toEqual({ type: "zoom", action: "out" });
+    expect(
+      resolveShellShortcut(keyInput({ key: "+", metaKey: true, altKey: true })),
+    ).toBeNull();
   });
 
   test("maps mod+, to settings", () => {

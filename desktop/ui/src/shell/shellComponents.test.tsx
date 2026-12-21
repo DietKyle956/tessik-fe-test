@@ -294,14 +294,15 @@ describe("ShellStage", () => {
       <ShellStage {...baseProps} view="cards" />,
     );
 
-    expect(html).toContain('<main class="shell-stage" data-shell-view="cards">');
+    expect(html).toContain('<div class="shell-stage" data-shell-view="cards">');
     expect(html).toContain('class="shell-particles"');
     expect(html).toContain('class="particle-stage"');
     expect(html).toContain('data-particle-state="idle"');
     expect(html).not.toContain("shell-stage-visual");
     expect(html).toContain(
-      '<aside class="shell-content-rail" id="shell-content-rail" data-shell-content-rail="">',
+      '<main class="shell-content-rail" id="shell-content-rail" data-shell-content-rail="" aria-labelledby="shell-stage-heading">',
     );
+    expect(html).not.toContain("<aside");
     expect(html.indexOf('class="shell-particles"')).toBeLessThan(
       html.indexOf('class="shell-stage-content"'),
     );
@@ -310,11 +311,19 @@ describe("ShellStage", () => {
     );
     expect(html).toMatch(/<header class="shell-stage-header">/);
     expect(html).toContain(
-      `<h1 class="shell-stage-heading">${getMessage("shell.destination.cards")}</h1>`,
+      `<h1 class="shell-stage-heading" id="shell-stage-heading" tabindex="-1">${getMessage("shell.destination.cards")}</h1>`,
+    );
+    expect(html).toMatch(
+      /<main(?=[^>]*aria-labelledby="shell-stage-heading")[^>]*>[\s\S]*<h1(?=[^>]*id="shell-stage-heading")[^>]*>/,
     );
     expect(html).toContain('<div class="shell-stage-body">');
     expect(html).toContain(`data-stage-empty="">${getMessage("shell.stage.cards.empty")}</p>`);
     expect(html).not.toContain("data-cards-list");
+    expect(html).toMatch(
+      new RegExp(
+        `<div(?=[^>]*class="shell-composer-region")(?=[^>]*data-composer-region="")(?=[^>]*role="region")(?=[^>]*aria-label="${getMessage("shell.composer.region")}")[^>]*>`,
+      ),
+    );
     expect(html).toContain("data-composer-region");
   });
 

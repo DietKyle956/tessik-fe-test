@@ -45,6 +45,10 @@ describe("ConversationStage", () => {
     expect(html).toContain('class="conversation-stage"');
     expect(html).toContain('data-conversation-stage=""');
     expect(html).toContain('data-conversation-status="idle"');
+    expect(html).toContain('role="region"');
+    expect(html).toContain(
+      `aria-label="${getMessage("conversation.region")}"`,
+    );
     expect(html).toContain('data-conversation-empty=""');
     expect(html).toContain(getMessage("conversation.empty"));
     expect(html).not.toContain("data-conversation-list");

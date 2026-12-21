@@ -487,6 +487,11 @@ describe("frame host stylesheet", () => {
     );
     expect(ruleBlock("::selection")).toContain(`background: ${spiceRgb};`);
     expect(ruleBlock("::selection")).toContain(`color: ${canvasRgb};`);
+    expect(FRAME_HOST_STYLESHEET).toContain(
+      "@media (prefers-reduced-motion: reduce)",
+    );
+    expect(FRAME_HOST_STYLESHEET).toContain("animation: none !important");
+    expect(FRAME_HOST_STYLESHEET).toContain("transition: none !important");
     expect(FRAME_HOST_STYLESHEET).not.toMatch(/url\(|@import|https?:\/\//i);
   });
 

@@ -161,6 +161,8 @@ export default function ConversationStage({
       className="conversation-stage"
       data-conversation-stage=""
       data-conversation-status={status}
+      role="region"
+      aria-label={getMessage("conversation.region")}
     >
       {content}
     </div>

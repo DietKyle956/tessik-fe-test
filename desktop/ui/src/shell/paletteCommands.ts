@@ -70,6 +70,9 @@ export function getPaletteShortcutHint(
   if (command.kind === "conversation") {
     return formatMessage("shell.shortcut.conversation", { mod });
   }
+  if (command.id === "settings") {
+    return formatMessage("shell.shortcut.settings", { mod });
+  }
   const index = SHELL_DESTINATIONS.indexOf(command.id as ShellDestination) + 1;
   return formatMessage("shell.shortcut.destination", {
     mod,

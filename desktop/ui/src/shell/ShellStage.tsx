@@ -1,7 +1,7 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 import type { SettingsSection } from "../cards/cardWire";
-import { getMessage, type MessageId } from "../generated/messages";
+import { getMessage } from "../generated/messages";
 import ParticleStage from "../particles/ParticleStage";
 import type { ParticleState } from "../particles/types";
 import {
@@ -10,7 +10,11 @@ import {
   type ShellActivityItem,
   type ShellTaskItem,
 } from "./shellData";
-import { isComposerVisible, type ShellView } from "./shellState";
+import {
+  isComposerVisible,
+  SHELL_VIEW_HEADING_IDS,
+  type ShellView,
+} from "./shellState";
 
 export interface ShellStageProps {
   view: ShellView;
@@ -27,14 +31,6 @@ export interface ShellStageProps {
   settingsSection?: SettingsSection;
 }
 
-const VIEW_HEADINGS: Record<ShellView, MessageId> = {
-  cards: "shell.destination.cards",
-  tasks: "shell.destination.tasks",
-  activity: "shell.destination.activity",
-  settings: "shell.destination.settings",
-  conversation: "shell.destination.conversation",
-};
-
 export default function ShellStage({
   view,
   projectFocus,
@@ -49,7 +45,17 @@ export default function ShellStage({
   settingsContent,
   settingsSection,
 }: ShellStageProps) {
-  const headingLabel = getMessage(VIEW_HEADINGS[view]);
+  const headingLabel = getMessage(SHELL_VIEW_HEADING_IDS[view]);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const previousViewRef = useRef(view);
+
+  useEffect(() => {
+    if (previousViewRef.current === view) {
+      return;
+    }
+    previousViewRef.current = view;
+    headingRef.current?.focus({ preventScroll: true });
+  }, [view]);
 
   let body: ReactNode = null;
   switch (view) {
@@ -120,7 +126,7 @@ export default function ShellStage({
 
   return (
     <>
-      <main className="shell-stage" data-shell-view={view}>
+      <div className="shell-stage" data-shell-view={view}>
         <div className="shell-particles">
           <ParticleStage state={particleState} />
         </div>
@@ -128,16 +134,18 @@ export default function ShellStage({
           <div
             className="shell-composer-region"
             data-composer-region=""
+            role="region"
             aria-label={getMessage("shell.composer.region")}
           >
             {composer}
           </div>
         ) : null}
-      </main>
-      <aside
+      </div>
+      <main
         className="shell-content-rail"
         id="shell-content-rail"
         data-shell-content-rail=""
+        aria-labelledby="shell-stage-heading"
       >
         <section
           className="shell-stage-content"
@@ -150,11 +158,18 @@ export default function ShellStage({
           aria-label={headingLabel}
         >
           <header className="shell-stage-header">
-            <h1 className="shell-stage-heading">{headingLabel}</h1>
+            <h1
+              className="shell-stage-heading"
+              id="shell-stage-heading"
+              tabIndex={-1}
+              ref={headingRef}
+            >
+              {headingLabel}
+            </h1>
           </header>
           <div className="shell-stage-body">{body}</div>
         </section>
-      </aside>
+      </main>
     </>
   );
 }

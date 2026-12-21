@@ -30,6 +30,7 @@ import {
 } from "./composer/composerState";
 import { CardStatus } from "./contract/generated";
 import { formatMessage, getMessage } from "./generated/messages";
+import { isEditableTarget } from "./lib/keyboard";
 import { createCardNotificationController } from "./notifications/notificationController";
 import type { NotificationHost } from "./notifications/notificationHost";
 import { TYPING_AFTERGLOW_MS } from "./particles/inputState";
@@ -52,6 +53,7 @@ import {
   type ShellActivityItem,
 } from "./shell/shellData";
 import {
+  SHELL_VIEW_HEADING_IDS,
   createShellState,
   detectMacPlatform,
   getRailActiveDestination,
@@ -64,6 +66,12 @@ import {
   type ShellState,
 } from "./shell/shellState";
 import { createTransportTaskDataSource } from "./tasks/taskDataSource";
+import {
+  ZOOM_DEFAULT,
+  applyZoomLevelToDocument,
+  isTauriRuntime,
+  nextZoomLevel,
+} from "./shell/zoom";
 import TasksStage from "./tasks/TasksStage";
 import type { TaskTab } from "./tasks/taskWire";
 import type { HubHost } from "./transport/hubHost";
@@ -381,6 +389,24 @@ export default function App({
   const [contentRailOpen, setContentRailOpen] = useState(false);
   const contentRailOpenRef = useRef(contentRailOpen);
   contentRailOpenRef.current = contentRailOpen;
+  const previousContentRailOpenRef = useRef(contentRailOpen);
+  useEffect(() => {
+    const wasOpen = previousContentRailOpenRef.current;
+    previousContentRailOpenRef.current = contentRailOpen;
+    if (
+      wasOpen &&
+      !contentRailOpen &&
+      isNarrowContentRail() &&
+      typeof document !== "undefined"
+    ) {
+      const toggle = document.querySelector<HTMLElement>(
+        "[data-content-toggle]",
+      );
+      if (toggle !== null && toggle.isConnected) {
+        toggle.focus();
+      }
+    }
+  }, [contentRailOpen]);
   const dispatchShellWithRail = useCallback((action: ShellAction) => {
     if (
       (action.type === "navigate" || action.type === "openConversation") &&
@@ -437,6 +463,74 @@ export default function App({
   const typingTimerRef = useRef<number | null>(null);
   const stateRef = useRef(shellState);
   stateRef.current = shellState;
+  const zoomLevelRef = useRef(ZOOM_DEFAULT);
+
+  const [announcement, setAnnouncement] = useState<{
+    id: number;
+    text: string;
+  } | null>(null);
+  const announceCounterRef = useRef(0);
+  const lastAnnounceRef = useRef<{ text: string; at: number } | null>(null);
+  const announce = useCallback((text: string) => {
+    const now = Date.now();
+    const last = lastAnnounceRef.current;
+    if (last !== null && last.text === text && now - last.at < 1000) {
+      return;
+    }
+    lastAnnounceRef.current = { text, at: now };
+    announceCounterRef.current += 1;
+    setAnnouncement({ id: announceCounterRef.current, text });
+  }, []);
+
+  useEffect(() => {
+    return store
+      .getState()
+      .subscribeNewCard((card) =>
+        announce(formatMessage("a11y.announce.newCard", { title: card.title })),
+      );
+  }, [store, announce]);
+
+  const previousCardStatusesRef = useRef<Map<string, CardStatus> | null>(null);
+  useEffect(() => {
+    const previous = previousCardStatusesRef.current;
+    const next = new Map<string, CardStatus>();
+    for (const card of cards) {
+      next.set(card.id, card.status);
+    }
+    previousCardStatusesRef.current = next;
+    if (previous === null) {
+      return;
+    }
+    for (const card of cards) {
+      const previousStatus = previous.get(card.id);
+      if (previousStatus === undefined || previousStatus === card.status) {
+        continue;
+      }
+      if (card.status === CardStatus.Answered) {
+        announce(
+          formatMessage("a11y.announce.cardAnswered", { title: card.title }),
+        );
+      } else if (card.status === CardStatus.Withdrawn) {
+        announce(
+          formatMessage("a11y.announce.cardWithdrawn", { title: card.title }),
+        );
+      }
+    }
+  }, [cards, announce]);
+
+  const previousViewRef = useRef(shellState.view);
+  useEffect(() => {
+    const previousView = previousViewRef.current;
+    previousViewRef.current = shellState.view;
+    if (previousView === shellState.view) {
+      return;
+    }
+    announce(
+      formatMessage("a11y.announce.view", {
+        view: getMessage(SHELL_VIEW_HEADING_IDS[shellState.view]),
+      }),
+    );
+  }, [shellState.view, announce]);
 
   const applyStreamUpdate = useCallback(
     (update: ComposerStreamUpdate) => {
@@ -517,7 +611,22 @@ export default function App({
       if (shortcut === null) {
         return;
       }
+      if (
+        shortcut.type !== "escape" &&
+        shortcut.type !== "zoom" &&
+        isEditableTarget(event.target)
+      ) {
+        return;
+      }
       switch (shortcut.type) {
+        case "zoom":
+          event.preventDefault();
+          if (!isTauriRuntime()) {
+            const next = nextZoomLevel(zoomLevelRef.current, shortcut.action);
+            zoomLevelRef.current = next;
+            applyZoomLevelToDocument(document, next);
+          }
+          break;
         case "navigate":
           event.preventDefault();
           dispatchShellWithRail({
@@ -748,6 +857,7 @@ export default function App({
   );
 
   return (
+    <>
     <div
       className="app"
       data-content-rail={contentRailOpen ? "open" : "closed"}
@@ -830,6 +940,7 @@ export default function App({
             onCardEffect={handleCardEffect}
             onOpenExternalLink={handleOpenExternalLink}
             onInsertDraft={handleInsertDraft}
+            onAnnounce={announce}
           />
         }
         tasksContent={
@@ -852,6 +963,7 @@ export default function App({
             initialSelectedTaskId={
               openTarget?.kind === "task" ? openTarget.taskId : null
             }
+            onAnnounce={announce}
           />
         }
         conversationContent={
@@ -898,5 +1010,17 @@ export default function App({
         />
       ) : null}
     </div>
+    <div
+      className="sr-only"
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      data-live-announcer=""
+    >
+      {announcement !== null ? (
+        <span key={announcement.id}>{announcement.text}</span>
+      ) : null}
+    </div>
+    </>
   );
 }

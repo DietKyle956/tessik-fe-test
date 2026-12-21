@@ -400,10 +400,11 @@ describe("CardHostChrome evidence rendering", () => {
 
     const titleIndex = html.indexOf('<h2 class="card-title"');
     const sectionIndex = html.indexOf('<h3 class="card-section-heading">');
-    const subheadingIndex = html.indexOf('<h4 class="card-subheading">');
+    const subheadingIndex = html.indexOf('<h3 class="card-subheading">');
     expect(titleIndex).toBeGreaterThan(-1);
     expect(sectionIndex).toBeGreaterThan(titleIndex);
     expect(subheadingIndex).toBeGreaterThan(sectionIndex);
+    expect(html).not.toContain("<h4");
     expect(html).not.toMatch(/<h[156][\s>]/);
     expect(html).toContain(getMessage("cards.evidence.heading"));
     for (const messageId of [
@@ -653,6 +654,13 @@ describe("CardHostChrome find and expand display", () => {
     );
 
     expect(html).toContain('data-card-find=""');
+    const searchTag = html.match(
+      /<div(?=[^>]*role="search")[^>]*>/,
+    )?.[0];
+    expect(searchTag).toBeDefined();
+    expect(searchTag).toContain(
+      `aria-label="${getMessage("cards.find.label")}"`,
+    );
     expect(html).toContain('data-card-find-input=""');
     expect(html).toContain(
       formatMessage("cards.find.count", {
@@ -687,6 +695,22 @@ describe("CardHostChrome find and expand display", () => {
     expect(expandedOverlay).toContain('data-frame-vehicle="srcdoc"');
     expect(expandedOverlay).toContain(getMessage("cards.expanded.title"));
     expect(expandedOverlay).not.toContain(body);
+  });
+
+  test("does not render the withdraw confirmation dialog by default", () => {
+    const card = makeCard({ id: "dec-1", title: "Withdrawable card" });
+    const html = renderToStaticMarkup(
+      <CardHostChrome card={card} revisionId="rev-1" />,
+    );
+
+    expect(html).toContain("data-card-withdraw");
+    expect(html).not.toContain('data-withdraw-confirm-dialog=""');
+    expect(html).not.toContain('data-withdraw-cancel=""');
+    expect(html).not.toContain('data-withdraw-confirm=""');
+    expect(html).not.toContain(
+      getMessage("cards.action.withdrawConfirmTitle"),
+    );
+    expect(html).not.toContain(getMessage("cards.action.withdrawConfirmBody"));
   });
 
   test("orders header, scrolling content, and pinned footer in the host frame", () => {

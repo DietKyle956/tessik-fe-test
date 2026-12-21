@@ -143,7 +143,7 @@ describe("App shell", () => {
 
     expect(html).toMatch(/<div(?=[^>]*class="app")(?=[^>]*data-content-rail="closed")[^>]*>/);
     expect(html).toContain(
-      '<aside class="shell-content-rail" id="shell-content-rail" data-shell-content-rail="">',
+      '<main class="shell-content-rail" id="shell-content-rail" data-shell-content-rail="" aria-labelledby="shell-stage-heading">',
     );
     expect(html).toMatch(
       new RegExp(

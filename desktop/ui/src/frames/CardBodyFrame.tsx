@@ -78,6 +78,7 @@ export interface CardBodyFrameProps {
   textScale?: number;
   findQuery?: string | null;
   expandState?: string;
+  iframeTabIndex?: number;
   readBodyText?: BridgeHostReadBodyText;
   onFrameReady?: () => void;
   onFrameResize?: (info: BridgeHostResizeInfo) => void;
@@ -144,6 +145,7 @@ export function CardBodyFrame({
   textScale,
   findQuery,
   expandState,
+  iframeTabIndex,
   readBodyText,
   onFrameReady,
   onFrameResize,
@@ -574,6 +576,7 @@ export function CardBodyFrame({
         sandbox={FRAME_SANDBOX}
         referrerPolicy="no-referrer"
         title={title}
+        tabIndex={iframeTabIndex}
         style={
           surface === "inline" && inlineHeight > 0
             ? {

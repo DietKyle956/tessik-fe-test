@@ -112,7 +112,7 @@ describe("shortcut hints", () => {
 
   test("formats destination and conversation hints on Mac and non-Mac", () => {
     const destinationCommands = PALETTE_COMMANDS.filter(
-      (command) => command.kind === "destination",
+      (command) => command.kind === "destination" && command.id !== "settings",
     );
     for (const isMac of [true, false]) {
       const mod = getModLabel(isMac);
@@ -124,6 +124,15 @@ describe("shortcut hints", () => {
           }),
         );
       });
+      const settings = PALETTE_COMMANDS.find(
+        (command) => command.id === "settings",
+      );
+      expect(settings).toBeDefined();
+      if (settings !== undefined) {
+        expect(getPaletteShortcutHint(settings, isMac)).toBe(
+          formatMessage("shell.shortcut.settings", { mod }),
+        );
+      }
       const conversation = PALETTE_COMMANDS[4];
       expect(getPaletteShortcutHint(conversation, isMac)).toBe(
         formatMessage("shell.shortcut.conversation", { mod }),
