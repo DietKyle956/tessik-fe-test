@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 import {
   BridgeOpenerKind,
@@ -381,6 +388,49 @@ function PictureList({
   );
 }
 
+type CardDisclosureName = "links" | "evidence" | "checks" | "replies";
+
+interface CardDisclosureProps {
+  name: CardDisclosureName;
+  defaultOpen: boolean;
+  summary: string;
+  children: ReactNode;
+}
+
+function CardDisclosure({
+  name,
+  defaultOpen,
+  summary,
+  children,
+}: CardDisclosureProps) {
+  const [open, setOpen] = useState(defaultOpen);
+  const dataAttribute =
+    name === "links"
+      ? { "data-card-links": "" }
+      : name === "evidence"
+        ? { "data-card-evidence": "" }
+        : name === "checks"
+          ? { "data-card-checks": "" }
+          : { "data-card-replies": "" };
+  return (
+    <details
+      className={`card-section card-disclosure card-${name}`}
+      data-card-disclosure={name}
+      {...dataAttribute}
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary
+        className="card-disclosure-summary"
+        data-disclosure-summary={name}
+      >
+        {summary}
+      </summary>
+      <div className="card-disclosure-body">{children}</div>
+    </details>
+  );
+}
+
 export function CardHostChrome({
   card,
   evidence = null,
@@ -468,8 +518,6 @@ export function CardHostChrome({
 
   const isOpenCard =
     !historyMode && String(card.status) === "open";
-  const showStatusChip =
-    historyMode || String(card.status) !== "open";
   const projectName = cardProjectLabel(card, projects);
   const taskId = nonEmpty(card.taskId);
   const droneId = nonEmpty(card.droneId);
@@ -634,14 +682,12 @@ export function CardHostChrome({
               >
                 {cardKindLabel(resolvedKind)}
               </span>
-              {showStatusChip ? (
-                <span
-                  className="card-chip card-chip-status"
-                  data-card-status={String(card.status)}
-                >
-                  {cardStatusLabel(String(card.status))}
-                </span>
-              ) : null}
+              <span
+                className="card-chip card-chip-status"
+                data-card-status={String(card.status)}
+              >
+                {cardStatusLabel(String(card.status))}
+              </span>
             </div>
             <h2 className="card-title" data-card-title="">
               {card.title}
@@ -706,6 +752,10 @@ export function CardHostChrome({
             </div>
           ) : null}
 
+          <div
+            className="card-content-scroll"
+            data-card-content-scroll=""
+          >
           <section className="card-section card-body-section">
             <div className="card-section-head">
               <h3 className="card-section-heading">
@@ -760,10 +810,14 @@ export function CardHostChrome({
           </section>
 
           {links.length > 0 ? (
-            <section className="card-section card-links">
-              <h3 className="card-section-heading">
-                {getMessage("cards.links.heading")}
-              </h3>
+            <CardDisclosure
+              key={`links:${card.id}:${resolvedRevisionId}`}
+              name="links"
+              defaultOpen={false}
+              summary={formatMessage("cards.links.summary", {
+                count: links.length,
+              })}
+            >
               <ul className="card-link-list">
                 {links.map((url, index) => (
                   <li key={`${url}-${index}`} className="card-link-item">
@@ -779,14 +833,16 @@ export function CardHostChrome({
                   </li>
                 ))}
               </ul>
-            </section>
+            </CardDisclosure>
           ) : null}
 
           {evidence !== null ? (
-            <section className="card-section card-evidence" data-card-evidence="">
-              <h3 className="card-section-heading">
-                {getMessage("cards.evidence.heading")}
-              </h3>
+            <CardDisclosure
+              key={`evidence:${card.id}:${resolvedRevisionId}`}
+              name="evidence"
+              defaultOpen={true}
+              summary={getMessage("cards.evidence.heading")}
+            >
               <dl className="card-evidence-rows">
                 {evidenceRows.map((row) => (
                   <div
@@ -801,62 +857,6 @@ export function CardHostChrome({
                   </div>
                 ))}
               </dl>
-
-              <div className="card-checks" data-card-checks="">
-                <h4 className="card-subheading">
-                  {getMessage("cards.checks.heading")}
-                </h4>
-                {evidence.checks.length === 0 ? (
-                  <p className="card-checks-empty">
-                    {getMessage("cards.checks.empty")}
-                  </p>
-                ) : (
-                  <ul className="card-check-list">
-                    {evidence.checks.map((check, index) => {
-                      const logArtifactId = nonEmpty(check.logArtifactId);
-                      return (
-                        <li
-                          key={`${check.name}-${index}`}
-                          className="card-check-row"
-                          data-check-row=""
-                          data-check-status={check.status}
-                        >
-                          <span className="card-check-name">{check.name}</span>
-                          <span
-                            className={`card-check-status card-check-status-${check.status}`}
-                            data-check-status-label=""
-                          >
-                            {getMessage(
-                              CHECK_STATUS_MESSAGES[check.status] ??
-                                "cards.checks.status.unknown",
-                            )}
-                          </span>
-                          {check.summary !== undefined &&
-                          check.summary.length > 0 ? (
-                            <span className="card-check-summary">
-                              {check.summary}
-                            </span>
-                          ) : null}
-                          {logArtifactId !== null ? (
-                            <button
-                              type="button"
-                              className="card-file-button"
-                              data-artifact-open={logArtifactId}
-                              aria-label={formatMessage(
-                                "cards.checks.openLogLabel",
-                                { name: check.name },
-                              )}
-                              onClick={() => onArtifactOpen?.(logArtifactId)}
-                            >
-                              {getMessage("cards.checks.openLog")}
-                            </button>
-                          ) : null}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </div>
 
               <div className="card-pictures" data-card-pictures="">
                 <h4 className="card-subheading">
@@ -875,13 +875,83 @@ export function CardHostChrome({
                   onArtifactOpen={onArtifactOpen}
                 />
               </div>
-            </section>
+            </CardDisclosure>
           ) : null}
 
-          <section className="card-section card-replies" data-card-replies="">
-            <h3 className="card-section-heading">
-              {getMessage("cards.replies.heading")}
-            </h3>
+          {evidence !== null ? (
+            <CardDisclosure
+              key={`checks:${card.id}:${resolvedRevisionId}`}
+              name="checks"
+              defaultOpen={true}
+              summary={formatMessage("cards.checks.summary", {
+                count: evidence.checks.length,
+              })}
+            >
+              {evidence.checks.length === 0 ? (
+                <p className="card-checks-empty">
+                  {getMessage("cards.checks.empty")}
+                </p>
+              ) : (
+                <ul className="card-check-list">
+                  {evidence.checks.map((check, index) => {
+                    const logArtifactId = nonEmpty(check.logArtifactId);
+                    return (
+                      <li
+                        key={`${check.name}-${index}`}
+                        className="card-check-row"
+                        data-check-row=""
+                        data-check-status={check.status}
+                      >
+                        <span className="card-check-name">{check.name}</span>
+                        <span
+                          className={`card-check-status card-check-status-${check.status}`}
+                          data-check-status-label=""
+                        >
+                          {getMessage(
+                            CHECK_STATUS_MESSAGES[check.status] ??
+                              "cards.checks.status.unknown",
+                          )}
+                        </span>
+                        {check.summary !== undefined &&
+                        check.summary.length > 0 ? (
+                          <span className="card-check-summary">
+                            {check.summary}
+                          </span>
+                        ) : null}
+                        {logArtifactId !== null ? (
+                          <button
+                            type="button"
+                            className="card-file-button"
+                            data-artifact-open={logArtifactId}
+                            aria-label={formatMessage(
+                              "cards.checks.openLogLabel",
+                              { name: check.name },
+                            )}
+                            onClick={() => onArtifactOpen?.(logArtifactId)}
+                          >
+                            {getMessage("cards.checks.openLog")}
+                          </button>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </CardDisclosure>
+          ) : null}
+
+          <CardDisclosure
+            key={`replies:${card.id}:${resolvedRevisionId}`}
+            name="replies"
+            defaultOpen={false}
+            summary={
+              sortedMessages.length > 0
+                ? formatMessage("cards.replies.summary", {
+                    count: sortedMessages.length,
+                  })
+                : getMessage("cards.replies.summaryEmpty")
+            }
+          >
             {sortedMessages.length === 0 ? (
               <p className="card-replies-empty">
                 {getMessage("cards.replies.empty")}
@@ -947,7 +1017,8 @@ export function CardHostChrome({
                 </button>
               </div>
             </form>
-          </section>
+          </CardDisclosure>
+          </div>
 
           {isOpenCard ? (
             <footer className="card-footer">

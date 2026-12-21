@@ -23,6 +23,19 @@ function renderCardBodyFrame(
 }
 
 describe("CardBodyFrame SSR", () => {
+  test("exposes the inline surface on the root frame", () => {
+    const html = renderCardBodyFrame({ surface: "inline" });
+
+    expect(html).toContain('data-frame-surface="inline"');
+    expect(html).not.toContain("<iframe");
+  });
+
+  test("exposes the cover surface on the root frame", () => {
+    const html = renderCardBodyFrame({ surface: "cover" });
+
+    expect(html).toContain('data-frame-surface="cover"');
+  });
+
   test("renders data-only bodies as a pending srcdoc frame", () => {
     const html = renderCardBodyFrame();
 
