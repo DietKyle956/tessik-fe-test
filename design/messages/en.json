@@ -411,6 +411,7 @@
     "shell.composer.scope": "Project: {project}",
     "shell.composer.scopeAll": "All Projects",
     "view.error.generic": "Something went wrong while talking to the Hub. Tessik will try again.",
+    "notifications.decision.title": "New decision Card",
     "activity.region": "Activity feed",
     "activity.loading": "Loading activity...",
     "activity.error": "Could not load Activity.",

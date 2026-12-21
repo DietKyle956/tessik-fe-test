@@ -342,6 +342,34 @@ describe("CardsStage initial card selection", () => {
     );
     expect(html).toContain(getMessage("cards.history.hide"));
   });
+
+  test("accepts initialCardRequestId alongside initialCardId on initial render", () => {
+    const cards: readonly CardSnapshot[] = [
+      makeCard({
+        id: "open-1",
+        title: "First open",
+        createdAt: "2026-12-15T09:00:00.000Z",
+      }),
+      makeCard({
+        id: "open-2",
+        title: "Second open",
+        createdAt: "2026-12-16T09:00:00.000Z",
+      }),
+    ];
+
+    const html = renderToStaticMarkup(
+      <CardsStage
+        cards={cards}
+        projects={PROJECTS}
+        isMac={false}
+        initialCardId="open-2"
+        initialCardRequestId={1}
+      />,
+    );
+
+    expect(html).toContain('data-card-id="open-2"');
+    expect(html).not.toContain("First open");
+  });
 });
 
 describe("CardHostChrome evidence rendering", () => {

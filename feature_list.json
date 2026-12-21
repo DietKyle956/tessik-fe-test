@@ -623,15 +623,19 @@
       "area": "notifications",
       "title": "Add native OS notifications for new decision Cards",
       "user_visible_behavior": "The desktop requests notification permission lazily and shows a native OS notification only when a new decision Card arrives while the app is unfocused. Notes, Activity, and routine progress never notify. Clicking the notification focuses the window and opens that Card.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "With permission undecided, receive the first decision Card and verify the OS permission prompt appears lazily.",
         "Blur the window, create a decision Card, and verify one OS notification appears; create a note, Activity line, or progress event and verify no notification.",
         "Click the notification and confirm the window focuses and the Card opens on the Cards stage.",
         "Deny/revoke permission and confirm the app continues to receive Cards in-app without errors."
       ],
-      "evidence": [],
-      "notes": "ADR 0009 notifications; ADR 0010 notes, Activity lines, and routine progress never alert. OS notifications are owned by the Tauri shell."
+      "evidence": [
+        "[2026-12-21T17:35:07Z] Frontend gates: messages:check, tokens:check, bridge:check, strict tsc --noEmit, 1246 Bun tests pass (0 fail, 58 files), Vite build succeed; cargo check and cargo test 5 pass.",
+        "[2026-12-21T17:35:07Z] Browser smoke (Vite dev 127.0.0.1:5181, injected mock Hub + notification host, 1280x800): 20/20 checks. No prompt before first Card; first decision Card prompts lazily once while focused; blurred decision Card shows exactly one notification with catalog title/card title/cardId; note, hub_name_set, and Activity (card_answered) show none; focused decision shows none; clicking notification focuses window and opens matching Card on Cards stage; revoked permission skips notification without re-prompt while Card still arrives in-app; zero console/page errors.",
+        "[2026-12-21T17:35:07Z] Tauri shell: tauri-plugin-notification 2.8.1 registered, notification:default plus is-focused/show/unminimize/set-focus window capabilities added; lazy Tauri notification host supports permission mapping, id/extra card correlation, tap activation, focus activation, and cleanup."
+      ],
+      "notes": "ADR 0009 notifications; ADR 0010 notes, Activity lines, and routine progress never alert. OS notifications are owned by the Tauri shell.\n[2026-12-21T17:29:19Z] Started native OS notification implementation under orchestrator\n[2026-12-21T17:35:07Z] Completed fe-021 with decision-only lazy-permission notifications, blurred-window gating, click-to-focus/open routing, and denied/revoked graceful behavior."
     },
     {
       "id": "fe-022",

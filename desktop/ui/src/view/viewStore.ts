@@ -111,6 +111,7 @@ export interface ViewStoreState {
     patch: { name?: string; autonomy?: string },
   ): void;
   applyEvent(event: ViewEvent): EventApplyResult;
+  subscribeNewCard(listener: (card: CardSnapshot) => void): () => void;
   applyActivityEvents(records: readonly ActivityEventRecord[]): void;
   applyActivityEvent(record: ActivityEventRecord): EventApplyResult;
   applyConversationHistory(items: readonly ConversationItem[]): void;
@@ -479,6 +480,7 @@ function applyProjectPatchToEntry(
 }
 
 export function createViewStore(): ViewStore {
+  const newCardListeners = new Set<(card: CardSnapshot) => void>();
   return createStore<ViewStoreState>((set, get) => ({
     ...createInitialData(),
 
@@ -618,6 +620,18 @@ export function createViewStore(): ViewStore {
             activityRecord,
           ]),
         });
+        const createdCard = result.data.cards?.find(
+          (card) => card.id === event.event.payload.cardId,
+        );
+        if (createdCard !== undefined) {
+          for (const listener of [...newCardListeners]) {
+            try {
+              listener(createdCard);
+            } catch {
+              // Isolate listener failures from event application.
+            }
+          }
+        }
         return { outcome: "applied", seq };
       }
 
@@ -672,6 +686,13 @@ export function createViewStore(): ViewStore {
       }
 
       return { outcome: "semantic_mismatch", reason: "unknown_event" };
+    },
+
+    subscribeNewCard(listener) {
+      newCardListeners.add(listener);
+      return () => {
+        newCardListeners.delete(listener);
+      };
     },
 
     applyActivityEvents(records) {

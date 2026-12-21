@@ -158,6 +158,7 @@ export const MESSAGE_IDS = [
   "demo.shapes.teapot",
   "demo.shapes.torus",
   "demo.title",
+  "notifications.decision.title",
   "prototype.auto",
   "prototype.drawer",
   "prototype.mindThinking",
@@ -611,6 +612,7 @@ export type MessageParams = {
   "demo.shapes.teapot": Record<never, never>;
   "demo.shapes.torus": Record<never, never>;
   "demo.title": Record<never, never>;
+  "notifications.decision.title": Record<never, never>;
   "prototype.auto": Record<never, never>;
   "prototype.drawer": Record<never, never>;
   "prototype.mindThinking": Record<never, never>;
@@ -1064,6 +1066,7 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "demo.shapes.teapot": "Teapot",
     "demo.shapes.torus": "Torus",
     "demo.title": "Shape Morpher",
+    "notifications.decision.title": "New decision Card",
     "prototype.auto": "Auto",
     "prototype.drawer": "Dev tools",
     "prototype.mindThinking": "Mind is thinking",
