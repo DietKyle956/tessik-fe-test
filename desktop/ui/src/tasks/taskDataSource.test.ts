@@ -26,6 +26,12 @@ import {
   selectTaskRecords,
 } from "../view/viewStore";
 import type { ViewErrorInfo, ViewStore } from "../view/viewStore";
+import type {
+  SettingsCommand,
+  SettingsCommandResult,
+  SettingsOverview,
+  SettingsReadOutcome,
+} from "../settings/settingsWire";
 import { createTransportTaskDataSource } from "./taskDataSource";
 import {
   TaskCommandError,
@@ -291,6 +297,16 @@ class FakeTransport implements HubTransport {
   ): Promise<TaskReadOutcome<CancelDroneResult>> {
     this.cancelCalls.push(command);
     return this.cancelOutcome;
+  }
+
+  async fetchSettingsOverview(): Promise<SettingsReadOutcome<SettingsOverview>> {
+    return { kind: "error", error: transportError("unused", "unused") };
+  }
+
+  async sendSettingsCommand(
+    _command: SettingsCommand,
+  ): Promise<SettingsReadOutcome<SettingsCommandResult>> {
+    return { kind: "error", error: transportError("unused", "unused") };
   }
 }
 

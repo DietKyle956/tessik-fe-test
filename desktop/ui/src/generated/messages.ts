@@ -171,14 +171,127 @@ export const MESSAGE_IDS = [
   "prototype.steering.queuedSteering",
   "prototype.steeringGroup",
   "prototype.voiceListening",
-  "settings.placeholder.description",
-  "settings.placeholder.status",
+  "settings.data.confirmAction",
+  "settings.data.confirmBody",
+  "settings.data.confirmCancel",
+  "settings.data.confirmTitle",
+  "settings.data.description",
+  "settings.data.erase",
+  "settings.data.erased",
+  "settings.data.erasing",
+  "settings.data.error",
+  "settings.devices.allow",
+  "settings.devices.copied",
+  "settings.devices.copyError",
+  "settings.devices.copyLink",
+  "settings.devices.deny",
+  "settings.devices.description",
+  "settings.devices.empty",
+  "settings.devices.lastSeen",
+  "settings.devices.model",
+  "settings.devices.modelUnknown",
+  "settings.devices.pair",
+  "settings.devices.pairError",
+  "settings.devices.pairedAt",
+  "settings.devices.pairing",
+  "settings.devices.pairingAllowed",
+  "settings.devices.pairingDenied",
+  "settings.devices.pairingLinkDescription",
+  "settings.devices.pairingLinkLabel",
+  "settings.devices.pairingResolveError",
+  "settings.devices.pendingDescription",
+  "settings.devices.pendingTitle",
+  "settings.devices.relay.address",
+  "settings.devices.relay.status.connected",
+  "settings.devices.relay.status.connecting",
+  "settings.devices.relay.status.disconnected",
+  "settings.devices.relay.status.error",
+  "settings.devices.relay.status.unconfigured",
+  "settings.devices.relay.unconfigured",
+  "settings.devices.relayHeading",
+  "settings.devices.revoke",
+  "settings.devices.revokeCancel",
+  "settings.devices.revokeConfirmAction",
+  "settings.devices.revokeConfirmBody",
+  "settings.devices.revokeConfirmTitle",
+  "settings.devices.revokeError",
+  "settings.devices.revoked",
+  "settings.devices.status.paired",
+  "settings.devices.status.pending",
+  "settings.devices.status.revoked",
+  "settings.devices.unnamed",
+  "settings.dialog.close",
+  "settings.error.load",
+  "settings.general.description",
+  "settings.general.empty",
+  "settings.general.error",
+  "settings.general.hubName.help",
+  "settings.general.hubName.label",
+  "settings.general.save",
+  "settings.general.saved",
+  "settings.general.saving",
+  "settings.loading",
+  "settings.modelRoles.description",
+  "settings.modelRoles.error",
+  "settings.modelRoles.field.model",
+  "settings.modelRoles.field.provider",
+  "settings.modelRoles.field.thinking",
+  "settings.modelRoles.invalid",
+  "settings.modelRoles.provider.deepseek",
+  "settings.modelRoles.provider.local_jev",
+  "settings.modelRoles.provider.zai",
+  "settings.modelRoles.role.drone",
+  "settings.modelRoles.role.mind",
+  "settings.modelRoles.role.special_circumstances",
+  "settings.modelRoles.role.sub_mind",
+  "settings.modelRoles.save",
+  "settings.modelRoles.saved",
+  "settings.modelRoles.saving",
+  "settings.modelRoles.thinking.high",
+  "settings.modelRoles.thinking.low",
+  "settings.modelRoles.thinking.medium",
+  "settings.projects.autonomy.ask",
+  "settings.projects.autonomy.local-merge",
+  "settings.projects.autonomy.open-pr",
+  "settings.projects.description",
+  "settings.projects.empty",
+  "settings.projects.error",
+  "settings.projects.field.autonomy",
+  "settings.projects.field.curved",
+  "settings.projects.field.defaultRepo",
+  "settings.projects.field.key",
+  "settings.projects.field.kind",
+  "settings.projects.field.name",
+  "settings.projects.invalid",
+  "settings.projects.kind.personal",
+  "settings.projects.kind.standard",
+  "settings.projects.noCurved",
+  "settings.projects.noRepo",
+  "settings.projects.personalLocked",
+  "settings.projects.save",
+  "settings.projects.saved",
+  "settings.projects.saving",
+  "settings.providers.configured",
+  "settings.providers.description",
+  "settings.providers.notConfigured",
+  "settings.providers.provider.deepseek",
+  "settings.providers.provider.zai",
+  "settings.providers.secretNote",
+  "settings.providers.signIn",
+  "settings.providers.signInError",
+  "settings.providers.signInStarted",
+  "settings.providers.signingIn",
+  "settings.providers.verification.rejected",
+  "settings.providers.verification.unverified",
+  "settings.providers.verification.verified",
+  "settings.retry",
   "settings.section.data",
   "settings.section.devices",
   "settings.section.general",
   "settings.section.modelRoles",
   "settings.section.projects",
   "settings.section.providers",
+  "settings.subnav.label",
   "shell.card.projectChip",
   "shell.card.projectChipUnknown",
   "shell.composer.region",
@@ -511,14 +624,127 @@ export type MessageParams = {
   "prototype.steering.queuedSteering": Record<never, never>;
   "prototype.steeringGroup": Record<never, never>;
   "prototype.voiceListening": Record<never, never>;
-  "settings.placeholder.description": Record<never, never>;
-  "settings.placeholder.status": Record<never, never>;
+  "settings.data.confirmAction": Record<never, never>;
+  "settings.data.confirmBody": Record<never, never>;
+  "settings.data.confirmCancel": Record<never, never>;
+  "settings.data.confirmTitle": Record<never, never>;
+  "settings.data.description": Record<never, never>;
+  "settings.data.erase": Record<never, never>;
+  "settings.data.erased": Record<never, never>;
+  "settings.data.erasing": Record<never, never>;
+  "settings.data.error": Record<never, never>;
+  "settings.devices.allow": Record<never, never>;
+  "settings.devices.copied": Record<never, never>;
+  "settings.devices.copyError": Record<never, never>;
+  "settings.devices.copyLink": Record<never, never>;
+  "settings.devices.deny": Record<never, never>;
+  "settings.devices.description": Record<never, never>;
+  "settings.devices.empty": Record<never, never>;
+  "settings.devices.lastSeen": { "time": string | number };
+  "settings.devices.model": { "model": string | number };
+  "settings.devices.modelUnknown": Record<never, never>;
+  "settings.devices.pair": Record<never, never>;
+  "settings.devices.pairError": Record<never, never>;
+  "settings.devices.pairedAt": { "time": string | number };
+  "settings.devices.pairing": Record<never, never>;
+  "settings.devices.pairingAllowed": Record<never, never>;
+  "settings.devices.pairingDenied": Record<never, never>;
+  "settings.devices.pairingLinkDescription": { "time": string | number };
+  "settings.devices.pairingLinkLabel": Record<never, never>;
+  "settings.devices.pairingResolveError": Record<never, never>;
+  "settings.devices.pendingDescription": { "name": string | number };
+  "settings.devices.pendingTitle": Record<never, never>;
+  "settings.devices.relay.address": Record<never, never>;
+  "settings.devices.relay.status.connected": Record<never, never>;
+  "settings.devices.relay.status.connecting": Record<never, never>;
+  "settings.devices.relay.status.disconnected": Record<never, never>;
+  "settings.devices.relay.status.error": Record<never, never>;
+  "settings.devices.relay.status.unconfigured": Record<never, never>;
+  "settings.devices.relay.unconfigured": Record<never, never>;
+  "settings.devices.relayHeading": Record<never, never>;
+  "settings.devices.revoke": Record<never, never>;
+  "settings.devices.revokeCancel": Record<never, never>;
+  "settings.devices.revokeConfirmAction": Record<never, never>;
+  "settings.devices.revokeConfirmBody": Record<never, never>;
+  "settings.devices.revokeConfirmTitle": Record<never, never>;
+  "settings.devices.revokeError": Record<never, never>;
+  "settings.devices.revoked": Record<never, never>;
+  "settings.devices.status.paired": Record<never, never>;
+  "settings.devices.status.pending": Record<never, never>;
+  "settings.devices.status.revoked": Record<never, never>;
+  "settings.devices.unnamed": Record<never, never>;
+  "settings.dialog.close": Record<never, never>;
+  "settings.error.load": Record<never, never>;
+  "settings.general.description": Record<never, never>;
+  "settings.general.empty": Record<never, never>;
+  "settings.general.error": Record<never, never>;
+  "settings.general.hubName.help": Record<never, never>;
+  "settings.general.hubName.label": Record<never, never>;
+  "settings.general.save": Record<never, never>;
+  "settings.general.saved": Record<never, never>;
+  "settings.general.saving": Record<never, never>;
+  "settings.loading": Record<never, never>;
+  "settings.modelRoles.description": Record<never, never>;
+  "settings.modelRoles.error": Record<never, never>;
+  "settings.modelRoles.field.model": Record<never, never>;
+  "settings.modelRoles.field.provider": Record<never, never>;
+  "settings.modelRoles.field.thinking": Record<never, never>;
+  "settings.modelRoles.invalid": Record<never, never>;
+  "settings.modelRoles.provider.deepseek": Record<never, never>;
+  "settings.modelRoles.provider.local_jev": Record<never, never>;
+  "settings.modelRoles.provider.zai": Record<never, never>;
+  "settings.modelRoles.role.drone": Record<never, never>;
+  "settings.modelRoles.role.mind": Record<never, never>;
+  "settings.modelRoles.role.special_circumstances": Record<never, never>;
+  "settings.modelRoles.role.sub_mind": Record<never, never>;
+  "settings.modelRoles.save": Record<never, never>;
+  "settings.modelRoles.saved": Record<never, never>;
+  "settings.modelRoles.saving": Record<never, never>;
+  "settings.modelRoles.thinking.high": Record<never, never>;
+  "settings.modelRoles.thinking.low": Record<never, never>;
+  "settings.modelRoles.thinking.medium": Record<never, never>;
+  "settings.projects.autonomy.ask": Record<never, never>;
+  "settings.projects.autonomy.local-merge": Record<never, never>;
+  "settings.projects.autonomy.open-pr": Record<never, never>;
+  "settings.projects.description": Record<never, never>;
+  "settings.projects.empty": Record<never, never>;
+  "settings.projects.error": Record<never, never>;
+  "settings.projects.field.autonomy": Record<never, never>;
+  "settings.projects.field.curved": Record<never, never>;
+  "settings.projects.field.defaultRepo": Record<never, never>;
+  "settings.projects.field.key": Record<never, never>;
+  "settings.projects.field.kind": Record<never, never>;
+  "settings.projects.field.name": Record<never, never>;
+  "settings.projects.invalid": Record<never, never>;
+  "settings.projects.kind.personal": Record<never, never>;
+  "settings.projects.kind.standard": Record<never, never>;
+  "settings.projects.noCurved": Record<never, never>;
+  "settings.projects.noRepo": Record<never, never>;
+  "settings.projects.personalLocked": Record<never, never>;
+  "settings.projects.save": Record<never, never>;
+  "settings.projects.saved": Record<never, never>;
+  "settings.projects.saving": Record<never, never>;
+  "settings.providers.configured": Record<never, never>;
+  "settings.providers.description": Record<never, never>;
+  "settings.providers.notConfigured": Record<never, never>;
+  "settings.providers.provider.deepseek": Record<never, never>;
+  "settings.providers.provider.zai": Record<never, never>;
+  "settings.providers.secretNote": Record<never, never>;
+  "settings.providers.signIn": Record<never, never>;
+  "settings.providers.signInError": Record<never, never>;
+  "settings.providers.signInStarted": Record<never, never>;
+  "settings.providers.signingIn": Record<never, never>;
+  "settings.providers.verification.rejected": Record<never, never>;
+  "settings.providers.verification.unverified": Record<never, never>;
+  "settings.providers.verification.verified": Record<never, never>;
+  "settings.retry": Record<never, never>;
   "settings.section.data": Record<never, never>;
   "settings.section.devices": Record<never, never>;
   "settings.section.general": Record<never, never>;
   "settings.section.modelRoles": Record<never, never>;
   "settings.section.projects": Record<never, never>;
   "settings.section.providers": Record<never, never>;
+  "settings.subnav.label": Record<never, never>;
   "shell.card.projectChip": { "project": string | number };
   "shell.card.projectChipUnknown": Record<never, never>;
   "shell.composer.region": Record<never, never>;
@@ -851,14 +1077,127 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "prototype.steering.queuedSteering": "Queued to steer",
     "prototype.steeringGroup": "Simulate delivery state",
     "prototype.voiceListening": "Voice listening",
-    "settings.placeholder.description": "Settings is not built yet. These sections are planned:",
-    "settings.placeholder.status": "Not yet available",
+    "settings.data.confirmAction": "Erase everything",
+    "settings.data.confirmBody": "This permanently removes all Projects, Tasks, Cards, history, saved provider keys, relay credentials, and paired devices from this Hub. You cannot undo it.",
+    "settings.data.confirmCancel": "Cancel",
+    "settings.data.confirmTitle": "Erase all data?",
+    "settings.data.description": "Erase all Tessik data on this Hub, including Projects, Tasks, Cards, history, saved provider keys, relay credentials, and paired devices.",
+    "settings.data.erase": "Erase all data",
+    "settings.data.erased": "All data erased.",
+    "settings.data.erasing": "Erasing...",
+    "settings.data.error": "Could not erase all data. Try again.",
+    "settings.devices.allow": "Allow",
+    "settings.devices.copied": "Link copied.",
+    "settings.devices.copyError": "Could not copy the link.",
+    "settings.devices.copyLink": "Copy link",
+    "settings.devices.deny": "Deny",
+    "settings.devices.description": "Pair Neural Lace and manage connected devices.",
+    "settings.devices.empty": "No devices paired yet.",
+    "settings.devices.lastSeen": "Last seen {time}",
+    "settings.devices.model": "Model: {model}",
+    "settings.devices.modelUnknown": "Model unknown",
+    "settings.devices.pair": "Start pairing",
+    "settings.devices.pairError": "Could not start pairing. Try again.",
+    "settings.devices.pairedAt": "Paired {time}",
+    "settings.devices.pairing": "Starting pairing...",
+    "settings.devices.pairingAllowed": "Device allowed.",
+    "settings.devices.pairingDenied": "Pairing denied.",
+    "settings.devices.pairingLinkDescription": "Open this link on the phone to pair. It expires at {time}.",
+    "settings.devices.pairingLinkLabel": "Pairing link",
+    "settings.devices.pairingResolveError": "Could not respond to the pairing request. Try again.",
+    "settings.devices.pendingDescription": "{name} wants to pair.",
+    "settings.devices.pendingTitle": "Waiting for approval",
+    "settings.devices.relay.address": "Relay address",
+    "settings.devices.relay.status.connected": "Connected",
+    "settings.devices.relay.status.connecting": "Connecting",
+    "settings.devices.relay.status.disconnected": "Disconnected",
+    "settings.devices.relay.status.error": "Unavailable",
+    "settings.devices.relay.status.unconfigured": "Not configured",
+    "settings.devices.relay.unconfigured": "No relay configured.",
+    "settings.devices.relayHeading": "Relay",
+    "settings.devices.revoke": "Revoke",
+    "settings.devices.revokeCancel": "Cancel",
+    "settings.devices.revokeConfirmAction": "Revoke device",
+    "settings.devices.revokeConfirmBody": "This device will lose access to this Hub immediately. You can pair it again later.",
+    "settings.devices.revokeConfirmTitle": "Revoke this device?",
+    "settings.devices.revokeError": "Could not revoke this device. Try again.",
+    "settings.devices.revoked": "Device revoked.",
+    "settings.devices.status.paired": "Paired",
+    "settings.devices.status.pending": "Waiting for approval",
+    "settings.devices.status.revoked": "Revoked",
+    "settings.devices.unnamed": "Unnamed device",
+    "settings.dialog.close": "Close",
+    "settings.error.load": "Could not load Settings.",
+    "settings.general.description": "Choose the name shown across this Hub.",
+    "settings.general.empty": "Enter a Hub name.",
+    "settings.general.error": "Could not update the Hub name. Try again.",
+    "settings.general.hubName.help": "The name people see on the Hub and in Neural Lace.",
+    "settings.general.hubName.label": "Hub name",
+    "settings.general.save": "Save hub name",
+    "settings.general.saved": "Hub name updated.",
+    "settings.general.saving": "Saving...",
+    "settings.loading": "Loading Settings...",
+    "settings.modelRoles.description": "Choose the provider and model for each role.",
+    "settings.modelRoles.error": "Could not update this role. Try again.",
+    "settings.modelRoles.field.model": "Model",
+    "settings.modelRoles.field.provider": "Provider",
+    "settings.modelRoles.field.thinking": "Thinking level",
+    "settings.modelRoles.invalid": "Choose a model before saving.",
+    "settings.modelRoles.provider.deepseek": "DeepSeek",
+    "settings.modelRoles.provider.local_jev": "Local JEV",
+    "settings.modelRoles.provider.zai": "z.AI",
+    "settings.modelRoles.role.drone": "Drone",
+    "settings.modelRoles.role.mind": "Mind",
+    "settings.modelRoles.role.special_circumstances": "Special circumstances",
+    "settings.modelRoles.role.sub_mind": "Sub-Mind",
+    "settings.modelRoles.save": "Save role",
+    "settings.modelRoles.saved": "Role updated.",
+    "settings.modelRoles.saving": "Saving...",
+    "settings.modelRoles.thinking.high": "High",
+    "settings.modelRoles.thinking.low": "Low",
+    "settings.modelRoles.thinking.medium": "Medium",
+    "settings.projects.autonomy.ask": "Ask before merging",
+    "settings.projects.autonomy.local-merge": "Merge locally",
+    "settings.projects.autonomy.open-pr": "Open pull requests",
+    "settings.projects.description": "Projects group Tasks and delivery settings.",
+    "settings.projects.empty": "No Projects yet.",
+    "settings.projects.error": "Could not update this Project. Try again.",
+    "settings.projects.field.autonomy": "Autonomy",
+    "settings.projects.field.curved": "Curved Project",
+    "settings.projects.field.defaultRepo": "Default repository",
+    "settings.projects.field.key": "Key",
+    "settings.projects.field.kind": "Kind",
+    "settings.projects.field.name": "Name",
+    "settings.projects.invalid": "Enter a Project name.",
+    "settings.projects.kind.personal": "Personal",
+    "settings.projects.kind.standard": "Standard",
+    "settings.projects.noCurved": "Not linked",
+    "settings.projects.noRepo": "None",
+    "settings.projects.personalLocked": "Personal Projects are managed by Tessik.",
+    "settings.projects.save": "Save Project",
+    "settings.projects.saved": "Project updated.",
+    "settings.projects.saving": "Saving...",
+    "settings.providers.configured": "Configured",
+    "settings.providers.description": "Connect the provider accounts the Mind and Drones use.",
+    "settings.providers.notConfigured": "Not configured",
+    "settings.providers.provider.deepseek": "DeepSeek",
+    "settings.providers.provider.zai": "z.AI",
+    "settings.providers.secretNote": "Saved keys are never shown here.",
+    "settings.providers.signIn": "Sign in",
+    "settings.providers.signInError": "Could not start sign-in. Try again.",
+    "settings.providers.signInStarted": "Sign-in started.",
+    "settings.providers.signingIn": "Signing in...",
+    "settings.providers.verification.rejected": "Rejected",
+    "settings.providers.verification.unverified": "Unverified",
+    "settings.providers.verification.verified": "Verified",
+    "settings.retry": "Try again",
     "settings.section.data": "Data",
     "settings.section.devices": "Devices",
     "settings.section.general": "General",
     "settings.section.modelRoles": "Model roles",
     "settings.section.projects": "Projects",
     "settings.section.providers": "Providers",
+    "settings.subnav.label": "Settings sections",
     "shell.card.projectChip": "Project: {project}",
     "shell.card.projectChipUnknown": "Project",
     "shell.composer.region": "Message composer",

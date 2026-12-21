@@ -1,9 +1,6 @@
 import type { ReactNode } from "react";
 
-import {
-  SETTINGS_SECTIONS,
-  type SettingsSection,
-} from "../cards/cardWire";
+import type { SettingsSection } from "../cards/cardWire";
 import { getMessage, type MessageId } from "../generated/messages";
 import ParticleStage from "../particles/ParticleStage";
 import type { ParticleState } from "../particles/types";
@@ -26,17 +23,9 @@ export interface ShellStageProps {
   tasksContent?: ReactNode;
   activityContent?: ReactNode;
   conversationContent?: ReactNode;
+  settingsContent?: ReactNode;
   settingsSection?: SettingsSection;
 }
-
-const SETTINGS_SECTION_LABELS: Record<SettingsSection, MessageId> = {
-  general: "settings.section.general",
-  modelRoles: "settings.section.modelRoles",
-  providers: "settings.section.providers",
-  projects: "settings.section.projects",
-  devices: "settings.section.devices",
-  data: "settings.section.data",
-};
 
 const VIEW_HEADINGS: Record<ShellView, MessageId> = {
   cards: "shell.destination.cards",
@@ -57,6 +46,7 @@ export default function ShellStage({
   tasksContent,
   activityContent,
   conversationContent,
+  settingsContent,
   settingsSection,
 }: ShellStageProps) {
   const headingLabel = getMessage(VIEW_HEADINGS[view]);
@@ -124,26 +114,7 @@ export default function ShellStage({
         );
       break;
     case "settings":
-      body = (
-        <div className="settings-placeholder" data-settings-placeholder="">
-          <p className="settings-placeholder-description">
-            {getMessage("settings.placeholder.description")}
-          </p>
-          <ol className="settings-placeholder-sections">
-            {SETTINGS_SECTIONS.map((section) => (
-              <li key={section} data-settings-planned={section}>
-                {getMessage(SETTINGS_SECTION_LABELS[section])}
-              </li>
-            ))}
-          </ol>
-          <p
-            className="settings-placeholder-status"
-            data-settings-placeholder-status=""
-          >
-            {getMessage("settings.placeholder.status")}
-          </p>
-        </div>
-      );
+      body = settingsContent ?? null;
       break;
   }
 

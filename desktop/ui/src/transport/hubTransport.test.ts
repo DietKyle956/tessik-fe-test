@@ -15,6 +15,11 @@ import {
 import type { ComposerStreamUpdate } from "../composer/composerState";
 import type { ConversationItem } from "../conversation/conversationWire";
 import type { CardMessage } from "../cards/cardWire";
+import {
+  DEFAULT_MODEL_ROLES,
+  type SettingsCommand,
+  type SettingsCommandResult,
+} from "../settings/settingsWire";
 import type {
   CancelDroneCommand,
   DroneRecord,
@@ -119,6 +124,9 @@ class FakeHost implements HubHost {
   eventsHandler:
     | ((request: HubHttpRequest) => HubHttpResponse | Promise<HubHttpResponse>)
     | null = null;
+  settingsHandler:
+    | ((request: HubHttpRequest) => HubHttpResponse | Promise<HubHttpResponse>)
+    | null = null;
   transcriptHandler:
     | ((request: HubHttpRequest) => HubHttpResponse | Promise<HubHttpResponse>)
     | null = null;
@@ -165,6 +173,12 @@ class FakeHost implements HubHost {
     if (request.url === `${BASE_URL}/api/events`) {
       if (this.eventsHandler !== null) {
         return await this.eventsHandler(request);
+      }
+      return { status: 404, bodyText: "{}" };
+    }
+    if (request.url === `${BASE_URL}/api/settings`) {
+      if (this.settingsHandler !== null) {
+        return await this.settingsHandler(request);
       }
       return { status: 404, bodyText: "{}" };
     }
@@ -3612,6 +3626,432 @@ describe("hub transport conversation", () => {
 
       expect(store.getState().conversationItems).toEqual([]);
       expect(store.getState().resyncCount).toBe(0);
+    } finally {
+      await transport.stop();
+    }
+  });
+});
+
+describe("hub transport settings", () => {
+  test("fetchSettingsOverview GETs /api/settings with auth and parses the overview", async () => {
+    const host = new FakeHost();
+    host.settingsHandler = () => ({
+      status: 200,
+      bodyText: JSON.stringify({
+        providers: [
+          { provider: "deepseek", configured: true, verification: "verified" },
+          { provider: "local_jev", configured: true, verification: "verified" },
+        ],
+        devices: [
+          {
+            id: "device-1",
+            name: "Laptop",
+            status: "paired",
+            pairedAt: "2026-12-16T16:50:20.617Z",
+            secret: "device-secret",
+          },
+        ],
+        relay: { status: "connected", url: "https://relay.example" },
+        secret: "settings-secret",
+      }),
+    });
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      const outcome = await transport.fetchSettingsOverview();
+      expect(outcome.kind).toBe("ok");
+      if (outcome.kind === "ok") {
+        expect(outcome.value.modelRoles).toEqual([...DEFAULT_MODEL_ROLES]);
+        expect(outcome.value.providers).toEqual([
+          {
+            provider: "deepseek",
+            configured: true,
+            verification: "verified",
+          },
+          { provider: "zai", configured: false, verification: "unverified" },
+        ]);
+        expect(outcome.value.devices).toEqual([
+          {
+            id: "device-1",
+            name: "Laptop",
+            model: null,
+            status: "paired",
+            pairedAt: "2026-12-16T16:50:20.617Z",
+            lastSeenAt: null,
+            revokedAt: null,
+          },
+        ]);
+        expect(outcome.value.relay).toEqual({
+          status: "connected",
+          url: "https://relay.example",
+        });
+        expect(JSON.stringify(outcome.value)).not.toContain("device-secret");
+        expect(JSON.stringify(outcome.value)).not.toContain("settings-secret");
+      }
+
+      expect(host.requests).toHaveLength(1);
+      const request = host.requests[0];
+      expect(request?.method).toBe("GET");
+      expect(request?.url).toBe(`${BASE_URL}/api/settings`);
+      expect(request?.url).not.toContain(SECRET);
+      expect(request?.headers).toEqual({
+        Authorization: `Bearer ${SECRET}`,
+        Accept: "application/json",
+      });
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("fetchSettingsOverview maps invalid payloads and HTTP errors with redaction", async () => {
+    const host = new FakeHost();
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      host.settingsHandler = () => ({
+        status: 200,
+        bodyText: JSON.stringify({ modelRoles: {} }),
+      });
+      const invalid = await transport.fetchSettingsOverview();
+      expect(invalid.kind).toBe("error");
+      if (invalid.kind === "error") {
+        expect(invalid.error.code).toBe("invalid_response");
+        expect(invalid.error.retryable).toBe(true);
+        expect(invalid.error.generic).toBe(true);
+        expect(invalid.error.message).toContain("invalid settings response");
+      }
+
+      host.settingsHandler = () => ({
+        status: 200,
+        bodyText: `not-json ${SECRET}`,
+      });
+      const malformed = await transport.fetchSettingsOverview();
+      expect(malformed.kind).toBe("error");
+      if (malformed.kind === "error") {
+        expect(malformed.error.code).toBe("invalid_response");
+        expect(malformed.error.message).not.toContain(SECRET);
+      }
+
+      host.settingsHandler = () => ({
+        status: 403,
+        bodyText: JSON.stringify({
+          error: {
+            code: "forbidden",
+            message: `denied ${SECRET}`,
+            retryable: false,
+          },
+        }),
+      });
+      const denied = await transport.fetchSettingsOverview();
+      expect(denied.kind).toBe("error");
+      if (denied.kind === "error") {
+        expect(denied.error).toEqual({
+          code: "forbidden",
+          message: "denied [redacted]",
+          retryable: false,
+          generic: false,
+        });
+      }
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("sendSettingsCommand posts each command with a UUIDv7 command id and validates results", async () => {
+    const host = new FakeHost();
+    const captured: string[] = [];
+    host.commandHandler = (request) => {
+      const raw = request.body ?? "";
+      captured.push(raw);
+      const parsed = JSON.parse(raw) as {
+        commandId: string;
+        command: SettingsCommand;
+      };
+      const command = parsed.command;
+      let result: SettingsCommandResult;
+      switch (command.type) {
+        case "set_model_role":
+          result = {
+            type: "model_role_set",
+            content: command.content,
+          };
+          break;
+        case "provider_sign_in":
+          result = {
+            type: "provider_sign_in_started",
+            content: {
+              provider: command.content.provider,
+              verification: "unverified",
+              authUrl: "https://auth.example/signin",
+            },
+          };
+          break;
+        case "start_device_pairing":
+          result = {
+            type: "device_pairing_started",
+            content: {
+              link: "tessik://pair?code=abc",
+              expiresAt: "2026-12-21T00:05:00.000Z",
+            },
+          };
+          break;
+        case "respond_device_pairing":
+          result = {
+            type: "device_pairing_resolved",
+            content: {
+              pairingId: command.content.pairingId,
+              approved: command.content.approve,
+            },
+          };
+          break;
+        case "revoke_device":
+          result = {
+            type: "device_revoked",
+            content: { deviceId: command.content.deviceId },
+          };
+          break;
+        case "update_project":
+          result = {
+            type: "project_updated",
+            content: {
+              project: {
+                id: command.content.projectId,
+                key: "CORE",
+                name: command.content.name,
+                autonomy: command.content.autonomy,
+              },
+            },
+          };
+          break;
+        case "erase_all_data":
+          result = { type: "data_erased", content: {} };
+          break;
+        default:
+          throw new Error("unexpected settings command in test");
+      }
+      return {
+        status: 200,
+        bodyText: JSON.stringify({ commandId: parsed.commandId, result }),
+      };
+    };
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+    const commands: SettingsCommand[] = [
+      {
+        type: "set_model_role",
+        content: {
+          role: "mind",
+          provider: "deepseek",
+          modelId: "deepseek-v4-flash",
+          thinkingLevel: "high",
+        },
+      },
+      { type: "provider_sign_in", content: { provider: "zai" } },
+      { type: "start_device_pairing", content: {} },
+      {
+        type: "respond_device_pairing",
+        content: { pairingId: "pair-1", approve: false },
+      },
+      { type: "revoke_device", content: { deviceId: "device-1" } },
+      {
+        type: "update_project",
+        content: { projectId: "proj-1", name: "Core", autonomy: "ask" },
+      },
+      { type: "erase_all_data", content: {} },
+    ];
+
+    try {
+      for (const command of commands) {
+        const outcome = await transport.sendSettingsCommand(command);
+        expect(outcome.kind).toBe("ok");
+      }
+
+      expect(captured).toHaveLength(commands.length);
+      for (let index = 0; index < commands.length; index += 1) {
+        const raw = captured[index] ?? "";
+        expect(raw.endsWith("\n")).toBe(true);
+        const parsed = JSON.parse(raw) as {
+          commandId: string;
+          command: unknown;
+        };
+        expect(parsed.command).toEqual(commands[index]);
+        expect(parsed.commandId).toMatch(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+        );
+        expect(host.requests[index]?.method).toBe("POST");
+        expect(host.requests[index]?.url).toBe(`${BASE_URL}/api/commands`);
+        expect(host.requests[index]?.headers).toEqual({
+          Authorization: `Bearer ${SECRET}`,
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        });
+      }
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("sendSettingsCommand rejects mismatched results and maps HTTP and network errors", async () => {
+    const host = new FakeHost();
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+    const revoke: SettingsCommand = {
+      type: "revoke_device",
+      content: { deviceId: "device-1" },
+    };
+
+    try {
+      host.commandHandler = () => ({
+        status: 200,
+        bodyText: JSON.stringify({
+          commandId: "00000000-0000-7000-8000-000000000000",
+          result: {
+            type: "device_revoked",
+            content: { deviceId: "device-1" },
+          },
+        }),
+      });
+      const wrongId = await transport.sendSettingsCommand(revoke);
+      expect(wrongId.kind).toBe("error");
+      if (wrongId.kind === "error") {
+        expect(wrongId.error.code).toBe("invalid_response");
+        expect(wrongId.error.message).toContain("id mismatch");
+      }
+
+      host.commandHandler = (request) => {
+        const parsed = JSON.parse(request.body ?? "") as {
+          commandId: string;
+        };
+        return {
+          status: 200,
+          bodyText: JSON.stringify({
+            commandId: parsed.commandId,
+            result: { type: "data_erased", content: {} },
+          }),
+        };
+      };
+      const wrongType = await transport.sendSettingsCommand(revoke);
+      expect(wrongType.kind).toBe("error");
+      if (wrongType.kind === "error") {
+        expect(wrongType.error.code).toBe("invalid_response");
+      }
+
+      const respond: SettingsCommand = {
+        type: "respond_device_pairing",
+        content: { pairingId: "pair-1", approve: true },
+      };
+      host.commandHandler = (request) => {
+        const parsed = JSON.parse(request.body ?? "") as {
+          commandId: string;
+        };
+        return {
+          status: 200,
+          bodyText: JSON.stringify({
+            commandId: parsed.commandId,
+            result: {
+              type: "device_pairing_resolved",
+              content: { pairingId: "pair-2", approved: true },
+            },
+          }),
+        };
+      };
+      const mismatch = await transport.sendSettingsCommand(respond);
+      expect(mismatch.kind).toBe("error");
+      if (mismatch.kind === "error") {
+        expect(mismatch.error.code).toBe("invalid_response");
+      }
+
+      host.commandHandler = () => ({
+        status: 409,
+        bodyText: JSON.stringify({
+          error: {
+            code: "conflict",
+            message: `token ${SECRET} conflict`,
+            retryable: false,
+          },
+        }),
+      });
+      const conflict = await transport.sendSettingsCommand(revoke);
+      expect(conflict.kind).toBe("error");
+      if (conflict.kind === "error") {
+        expect(conflict.error).toEqual({
+          code: "conflict",
+          message: "token [redacted] conflict",
+          retryable: false,
+          generic: false,
+        });
+        expect(JSON.stringify(conflict.error)).not.toContain(SECRET);
+      }
+
+      host.commandHandler = () => {
+        throw new Error(`network failed for ${SECRET}`);
+      };
+      const network = await transport.sendSettingsCommand(revoke);
+      expect(network.kind).toBe("error");
+      if (network.kind === "error") {
+        expect(network.error).toEqual({
+          code: "network_error",
+          message: "network failed for [redacted]",
+          retryable: true,
+          generic: true,
+        });
+      }
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("sendSettingsCommand validates command structure before loading config", async () => {
+    const host = new FakeHost();
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      const outcome = await transport.sendSettingsCommand({
+        type: "unknown_command",
+        content: {},
+      } as unknown as SettingsCommand);
+      expect(outcome.kind).toBe("error");
+      if (outcome.kind === "error") {
+        expect(outcome.error).toEqual({
+          code: "invalid_command",
+          message: "unknown settings command type",
+          retryable: false,
+          generic: false,
+        });
+      }
+      expect(host.configReads).toBe(0);
+      expect(host.requests).toHaveLength(0);
+    } finally {
+      await transport.stop();
+    }
+  });
+
+  test("snapshot passes the raw devices array into the view store", async () => {
+    const rawDevice = {
+      id: "device-1",
+      name: "Laptop",
+      status: "paired",
+      secret: "device-secret",
+    };
+    const host = new FakeHost();
+    host.snapshotHandler = () => ({
+      status: 200,
+      bodyText: JSON.stringify({
+        ...makeSnapshot(),
+        devices: [rawDevice],
+      }),
+    });
+    const store = createViewStore();
+    const transport = createHubTransport({ host, store, reconnectDelayMs: 5 });
+
+    try {
+      transport.start();
+      await waitFor(() => store.getState().devices.length === 1);
+
+      expect(store.getState().devices[0]).toEqual(rawDevice);
     } finally {
       await transport.stop();
     }

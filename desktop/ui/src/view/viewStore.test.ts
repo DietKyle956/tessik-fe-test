@@ -1375,3 +1375,137 @@ describe("viewStore conversation", () => {
     expect(store.getState().conversationStatus).toBe("idle");
   });
 });
+
+describe("viewStore settings actions", () => {
+  test("applySnapshot uses raw devices from entities when provided", () => {
+    const store = createViewStore();
+    const rawDevices: readonly unknown[] = [
+      { id: "device-1", name: "Laptop", secret: "device-secret" },
+    ];
+
+    store.getState().applySnapshot(
+      { ...snapshotFixture, devices: [{}] },
+      { devices: rawDevices },
+    );
+
+    expect(store.getState().devices).toEqual(rawDevices as never);
+    expect(store.getState().devices[0]).toBe(rawDevices[0] as never);
+  });
+
+  test("applyHubName updates hubName and snapshot without changing seq", () => {
+    const store = createViewStore();
+    store.getState().applyHubName("Studio");
+    expect(store.getState().hubName).toBe("Studio");
+    expect(store.getState().snapshot).toBeNull();
+    expect(store.getState().seq).toBe(0);
+
+    const unchanged = store.getState();
+    unchanged.applyHubName("Studio");
+    expect(store.getState()).toBe(unchanged);
+  });
+
+  test("applyHubName updates snapshot hubName and settings hubName", () => {
+    const store = createViewStore();
+    store.getState().applySnapshot({
+      ...snapshotFixture,
+      seq: 5,
+      hubName: "Old",
+      settings: { hubName: "Old" },
+    });
+    const before = store.getState();
+
+    store.getState().applyHubName("New");
+
+    const state = store.getState();
+    expect(state.hubName).toBe("New");
+    expect(state.snapshot?.hubName).toBe("New");
+    expect(state.snapshot?.settings.hubName).toBe("New");
+    expect(state.seq).toBe(5);
+    expect(state.snapshot?.seq).toBe(5);
+    expect(state.cards).toBe(before.cards);
+  });
+
+  test("applyProjectSettings merges the patch into state and snapshot raw projects", () => {
+    const store = createViewStore();
+    const rawProjects = [
+      {
+        id: "proj-1",
+        key: "CORE",
+        name: "Old",
+        autonomy: "open-pr",
+        defaultRepoName: "core-repo",
+        extra: "keep",
+      },
+      { id: "proj-2", key: "OTHER", name: "Other", autonomy: "ask" },
+    ];
+    store.getState().applySnapshot({
+      ...snapshotFixture,
+      seq: 4,
+      projects: rawProjects as never,
+    });
+
+    store.getState().applyProjectSettings("proj-1", {
+      name: "Updated",
+      autonomy: "ask",
+    });
+
+    const state = store.getState();
+    expect(state.seq).toBe(4);
+    expect(state.projects[0]).toEqual({
+      id: "proj-1",
+      key: "CORE",
+      name: "Updated",
+      autonomy: "ask",
+      defaultRepoName: "core-repo",
+      extra: "keep",
+    });
+    expect(state.projects[1]).toBe(rawProjects[1] as never);
+    expect(state.snapshot?.projects[0]).toEqual({
+      id: "proj-1",
+      key: "CORE",
+      name: "Updated",
+      autonomy: "ask",
+      defaultRepoName: "core-repo",
+      extra: "keep",
+    });
+    expect(state.snapshot?.seq).toBe(4);
+
+    const unchanged = store.getState();
+    unchanged.applyProjectSettings("proj-1", {
+      name: "Updated",
+      autonomy: "ask",
+    });
+    expect(store.getState()).toBe(unchanged);
+
+    unchanged.applyProjectSettings("missing", { name: "Ignored" });
+    expect(store.getState()).toBe(unchanged);
+
+    unchanged.applyProjectSettings("proj-1", {});
+    expect(store.getState()).toBe(unchanged);
+  });
+
+  test("applyProjectSettings with a name-only patch preserves autonomy", () => {
+    const store = createViewStore();
+    store.getState().applySnapshot({
+      ...snapshotFixture,
+      projects: [
+        { id: "proj-1", key: "CORE", name: "Old", autonomy: "open-pr" },
+      ] as never,
+    });
+
+    store.getState().applyProjectSettings("proj-1", { name: "Renamed" });
+
+    expect(store.getState().projects[0]).toEqual({
+      id: "proj-1",
+      key: "CORE",
+      name: "Renamed",
+      autonomy: "open-pr",
+    });
+    expect(store.getState().snapshot?.projects[0]).toEqual({
+      id: "proj-1",
+      key: "CORE",
+      name: "Renamed",
+      autonomy: "open-pr",
+    });
+  });
+});

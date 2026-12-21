@@ -33,6 +33,9 @@ import { formatMessage, getMessage } from "./generated/messages";
 import { TYPING_AFTERGLOW_MS } from "./particles/inputState";
 import { createParticleStateController } from "./particles/stateController";
 import PrototypeDriver from "./PrototypeDriver";
+import SettingsStage from "./settings/SettingsStage";
+import { createTransportSettingsDataSource } from "./settings/settingsDataSource";
+import { parseSettingsProjectRecords } from "./settings/settingsModel";
 import CommandPalette from "./shell/CommandPalette";
 import ShellHeader from "./shell/ShellHeader";
 import ShellRail from "./shell/ShellRail";
@@ -180,6 +183,10 @@ export default function App({
     () => mapProjectSnapshotsToOptions(projects),
     [projects],
   );
+  const settingsProjects = useMemo(
+    () => parseSettingsProjectRecords(projects as readonly unknown[]),
+    [projects],
+  );
   const shellTasks = useMemo(
     () => mapTaskSnapshotsToShellItems(tasksRaw),
     [tasksRaw],
@@ -255,6 +262,13 @@ export default function App({
       transport === null
         ? null
         : createTransportConversationDataSource(transport, store),
+    [transport, store],
+  );
+  const settingsDataSource = useMemo(
+    () =>
+      transport === null
+        ? null
+        : createTransportSettingsDataSource(transport, store),
     [transport, store],
   );
   const [activityLoading, setActivityLoading] = useState(false);
@@ -810,6 +824,25 @@ export default function App({
                 void loadConversation();
               }
             }}
+          />
+        }
+        settingsContent={
+          <SettingsStage
+            section={shellState.settingsSection}
+            hubName={hubName}
+            projects={settingsProjects}
+            dataSource={settingsDataSource}
+            loading={stageLoading}
+            error={stageError}
+            onRetry={handleRetryConnection}
+            onSectionChange={(section) =>
+              dispatchShell({
+                type: "navigate",
+                destination: "settings",
+                settingsSection: section,
+              })
+            }
+            onOpenExternalLink={handleOpenExternalLink}
           />
         }
         settingsSection={shellState.settingsSection}
