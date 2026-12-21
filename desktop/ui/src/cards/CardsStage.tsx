@@ -72,6 +72,7 @@ export interface CardsStageProps {
   isMac: boolean;
   dataSource?: CardDataSource | null;
   initialCardId?: string | null;
+  initialCardRequestId?: number;
   onOpenExternalLink?: (url: string) => void;
   onCardEffect?: (intent: CardEffectIntent) => void;
   onCardDetail?: (card: CardSnapshot) => void;
@@ -1297,6 +1298,7 @@ export default function CardsStage({
   isMac,
   dataSource = null,
   initialCardId = null,
+  initialCardRequestId,
   onOpenExternalLink,
   onCardEffect,
   onCardDetail,
@@ -1352,6 +1354,27 @@ export default function CardsStage({
       reconcileCardSelection(previousIds, current, historyIds),
     );
   }, [historyIds]);
+
+  const initialCardTokenRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (initialCardId === null) {
+      initialCardTokenRef.current = null;
+      return;
+    }
+    const token = `${initialCardId}::${initialCardRequestId ?? ""}`;
+    if (initialCardTokenRef.current === token) {
+      return;
+    }
+    if (openIds.includes(initialCardId)) {
+      setHistoryMode(false);
+      setOpenSelectedId(initialCardId);
+      initialCardTokenRef.current = token;
+    } else if (historyIds.includes(initialCardId)) {
+      setHistoryMode(true);
+      setHistorySelectedId(initialCardId);
+      initialCardTokenRef.current = token;
+    }
+  }, [initialCardId, initialCardRequestId, openIds, historyIds]);
 
   const queue = historyMode ? historyCards : openCards;
   const queueIds = historyMode ? historyIds : openIds;

@@ -36,6 +36,7 @@ import {
   selectShellTasks,
   selectTaskRecords,
   useViewStore,
+  type EventApplyResult,
   type ViewErrorInfo,
   type ViewEvent,
   type ViewStoreState,
@@ -635,6 +636,119 @@ describe("viewStore events", () => {
       reason: `card_withdrawn_missing_card:${missingId}`,
     });
     expect(store.getState()).toBe(before);
+  });
+});
+
+describe("viewStore new-card subscription", () => {
+  test("applySnapshot and other events do not notify new-card listeners", () => {
+    const store = createViewStore();
+    const received: CardSnapshot[] = [];
+    store.getState().subscribeNewCard((card) => received.push(card));
+
+    store.getState().applySnapshot(snapshotFixture);
+    expect(received).toEqual([]);
+
+    store.getState().applyEvent(cardCreatedEvent(cardCreatedFixture));
+    expect(received).toHaveLength(1);
+
+    store.getState().applyEvent(
+      cardAnsweredEvent({ ...cardAnsweredFixture, seq: 2 }),
+    );
+    store.getState().applyEvent(
+      cardRevisedEvent({ ...cardRevisedFixture, seq: 3 }),
+    );
+    store.getState().applyEvent(
+      cardWithdrawnEvent({ ...cardWithdrawnFixture, seq: 4 }),
+    );
+    expect(received).toHaveLength(1);
+  });
+
+  test("card_created notifies once with the created card", () => {
+    const store = createViewStore();
+    store.getState().applySnapshot(snapshotFixture);
+    const received: CardSnapshot[] = [];
+    store.getState().subscribeNewCard((card) => received.push(card));
+
+    const result = store.getState().applyEvent(
+      cardCreatedEvent(cardCreatedFixture),
+    );
+
+    expect(result).toEqual({ outcome: "applied", seq: 1 });
+    expect(received).toHaveLength(1);
+    expect(received[0]).toBe(store.getState().cards[0]);
+    expect(received[0].id).toBe(cardCreatedFixture.payload.cardId);
+    expect(received[0].title).toBe(cardCreatedFixture.payload.title);
+    expect(received[0].status).toBe(CardStatus.Open);
+  });
+
+  test("duplicate, gap, and semantic mismatch card_created events do not notify", () => {
+    const store = createViewStore();
+    store.getState().applySnapshot(snapshotFixture);
+    const received: CardSnapshot[] = [];
+    store.getState().subscribeNewCard((card) => received.push(card));
+
+    store.getState().applyEvent(cardCreatedEvent(cardCreatedFixture));
+    expect(received).toHaveLength(1);
+
+    const duplicate = store.getState().applyEvent(
+      cardCreatedEvent(cardCreatedFixture),
+    );
+    expect(duplicate.outcome).toBe("duplicate");
+
+    const gap = store.getState().applyEvent(
+      cardCreatedEvent({ ...cardCreatedFixture, seq: 3 }),
+    );
+    expect(gap.outcome).toBe("gap");
+
+    const mismatch = store.getState().applyEvent(
+      cardCreatedEvent({ ...cardCreatedFixture, seq: 2 }),
+    );
+    expect(mismatch).toEqual({
+      outcome: "semantic_mismatch",
+      reason: `card_created_duplicate:${cardCreatedFixture.payload.cardId}`,
+    });
+
+    expect(received).toHaveLength(1);
+    expect(store.getState().cards).toHaveLength(1);
+  });
+
+  test("unsubscribe is idempotent and stops future notifications", () => {
+    const store = createViewStore();
+    store.getState().applySnapshot(snapshotFixture);
+    const received: CardSnapshot[] = [];
+    const unsubscribe = store.getState().subscribeNewCard((card) =>
+      received.push(card),
+    );
+
+    unsubscribe();
+    unsubscribe();
+    store.getState().applyEvent(cardCreatedEvent(cardCreatedFixture));
+
+    expect(received).toEqual([]);
+    expect(store.getState().cards).toHaveLength(1);
+  });
+
+  test("a throwing listener does not break event application or other listeners", () => {
+    const store = createViewStore();
+    store.getState().applySnapshot(snapshotFixture);
+    const received: CardSnapshot[] = [];
+    store.getState().subscribeNewCard(() => {
+      throw new Error("listener boom");
+    });
+    store.getState().subscribeNewCard((card) => received.push(card));
+
+    let result: EventApplyResult | undefined;
+    expect(() => {
+      result = store.getState().applyEvent(
+        cardCreatedEvent(cardCreatedFixture),
+      );
+    }).not.toThrow();
+
+    expect(result).toEqual({ outcome: "applied", seq: 1 });
+    expect(store.getState().cards).toHaveLength(1);
+    expect(store.getState().seq).toBe(1);
+    expect(received).toHaveLength(1);
+    expect(received[0].id).toBe(cardCreatedFixture.payload.cardId);
   });
 });
 

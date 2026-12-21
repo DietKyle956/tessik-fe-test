@@ -706,6 +706,7 @@ fn main() {
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_websocket::init())
+        .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![read_hub_config])
         .setup(|app| {
             let menu = build_menu(app)?;

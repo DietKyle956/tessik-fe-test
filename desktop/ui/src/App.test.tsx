@@ -16,6 +16,7 @@ import {
   type TaskSnapshot,
 } from "./contract/generated";
 import { formatMessage, getMessage } from "./generated/messages";
+import type { NotificationHost } from "./notifications/notificationHost";
 import type { ShellMenuAction } from "./shell/menuBridge";
 import {
   SHELL_PREFERENCES_KEY,
@@ -532,6 +533,36 @@ describe("App shell", () => {
     expect(html).toMatch(
       /<button(?=[^>]*class="shell-rail-item")(?=[^>]*data-shell-destination="settings")(?=[^>]*aria-current="page")[^>]*>/,
     );
+  });
+
+  test("renders with an injected notification host without touching Tauri", () => {
+    let activationListener: ((cardId: string) => void) | null = null;
+    const notificationHost: NotificationHost = {
+      async permissionState() {
+        return "default";
+      },
+      async requestPermission() {
+        return "default";
+      },
+      async show() {},
+      onActivate(listener) {
+        activationListener = listener;
+        return () => {
+          activationListener = null;
+        };
+      },
+      async isWindowFocused() {
+        return true;
+      },
+      async focusWindow() {},
+    };
+
+    const html = renderToStaticMarkup(
+      <App notificationHost={notificationHost} />,
+    );
+
+    expect(html).toContain('data-shell-view="cards"');
+    expect(activationListener).toBeNull();
   });
 });
 

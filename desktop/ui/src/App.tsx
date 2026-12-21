@@ -30,6 +30,8 @@ import {
 } from "./composer/composerState";
 import { CardStatus } from "./contract/generated";
 import { formatMessage, getMessage } from "./generated/messages";
+import { createCardNotificationController } from "./notifications/notificationController";
+import type { NotificationHost } from "./notifications/notificationHost";
 import { TYPING_AFTERGLOW_MS } from "./particles/inputState";
 import { createParticleStateController } from "./particles/stateController";
 import PrototypeDriver from "./PrototypeDriver";
@@ -138,6 +140,7 @@ export interface AppProps {
     listener: (update: ComposerStreamUpdate) => void,
   ) => () => void;
   hubHost?: HubHost;
+  notificationHost?: NotificationHost;
   viewStore?: ViewStore;
   menuSubscriber?: ShellMenuSubscriber;
   onCardEffect?: (intent: CardEffectIntent) => void;
@@ -148,6 +151,7 @@ export default function App({
   onSendMessage,
   subscribeStream,
   hubHost,
+  notificationHost,
   viewStore,
   menuSubscriber = subscribeShellMenu,
   onCardEffect,
@@ -363,6 +367,7 @@ export default function App({
     | { kind: "card"; cardId: string }
     | null
   >(null);
+  const [cardOpenRequestId, setCardOpenRequestId] = useState(0);
   const snapshot = useSyncExternalStore(
     controller.subscribe,
     controller.getSnapshot,
@@ -385,6 +390,37 @@ export default function App({
     }
     dispatchShell(action);
   }, []);
+  const openCard = useCallback(
+    (cardId: string) => {
+      setCardOpenRequestId((requestId) => requestId + 1);
+      setOpenTarget({ kind: "card", cardId });
+      dispatchShellWithRail({ type: "navigate", destination: "cards" });
+    },
+    [dispatchShellWithRail],
+  );
+  useEffect(() => {
+    if (notificationHost === undefined || cardDataSource === null) {
+      return;
+    }
+    const notificationController = createCardNotificationController({
+      host: notificationHost,
+      fetchCardDetail: (cardId) => cardDataSource.fetchCardDetail(cardId),
+    });
+    const unsubscribeNewCard = store
+      .getState()
+      .subscribeNewCard((card) => {
+        void notificationController.handleNewCard(card);
+      });
+    const unsubscribeActivate = notificationHost.onActivate((cardId) => {
+      void notificationHost.focusWindow().catch(() => {});
+      openCard(cardId);
+    });
+    return () => {
+      unsubscribeNewCard();
+      unsubscribeActivate();
+      notificationController.dispose();
+    };
+  }, [notificationHost, cardDataSource, store, openCard]);
   useEffect(() => {
     setOpenTarget(null);
   }, [shellState.view]);
@@ -625,10 +661,14 @@ export default function App({
   }
 
   function handleOpenActivityTarget(target: ActivityTarget) {
+    if (target.kind === "card") {
+      openCard(target.cardId);
+      return;
+    }
     setOpenTarget(target);
     dispatchShellWithRail({
       type: "navigate",
-      destination: target.kind === "task" ? "tasks" : "cards",
+      destination: "tasks",
     });
   }
 
@@ -773,6 +813,9 @@ export default function App({
             dataSource={cardDataSource}
             initialCardId={
               openTarget?.kind === "card" ? openTarget.cardId : null
+            }
+            initialCardRequestId={
+              openTarget?.kind === "card" ? cardOpenRequestId : undefined
             }
             projectFocus={shellState.projectFocus}
             loading={stageLoading}
