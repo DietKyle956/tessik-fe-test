@@ -201,3 +201,11 @@ A quality snapshot for each product domain and architectural layer. Both agents 
 - Domoted: none.
 - New gaps identified: Card body iframes remain isolated documents; expanded modal iframe is excluded from the Tab cycle so focus cannot escape the dialog, while inline iframe host shortcuts are limited by frame document isolation; contract mirror drift and unused `demo.*` copy remain.
 - Gaps closed: fe-022 2px spice focus ring, full keyboard operability and reachability, accessible dialogs/focus traps/inert/restoration, baseline shortcuts and palette/menu hint parity, live announcements, destructive confirmations, AA contrast, landmarks/heading order, hit targets, and reduced-motion coverage complete; 121/121 browser smoke checks with axe zero critical/serious/color-contrast violations and 1259 Bun tests pass.
+
+### 2026-12-21 (fe-023)
+
+- Changes: Added local contract mirror drift gate (`desktop/ui/scripts/check-contract-mirror.ts` + `contract/mirror.sha256.json`, 80 files); Playwright 1.66.0 + axe-core 4.13.0; `desktop/ui/browser-tests/` with shared checker/seed/types, production-build fake-Tauri/IPC + seeded-Hub fixture, WebGL particle probe, axe/keyboard/dialog accessibility suite, notification decision-only suite, containment/bridge suite over a separately built Vite harness, and orchestration runner (`run.ts`); package scripts `verify:drift`, `test:browser`, `verify`, `browser:install`; `init.sh` now runs `bun run verify`; CI workflow `.github/workflows/verify.yml` installs Playwright Chromium and runs `./init.sh`.
+- Domains promoted: none (existing domains remain B); verification gates are now durable and wired into the standard path.
+- Domoted: none.
+- New gaps identified: fixture mocks reflect current Tauri plugin IPC wire shapes; Playwright local runs prefer system Chromium while CI installs bundled Chromium; `contract:check` sibling parity remains optional; Vite extensionless-import warnings remain.
+- Gaps closed: fe-023 durable gates for token/message/bridge/contract-mirror drift, contract fixture round-trips, particle behaviors/transitions, Card containment, bridge protocol, keyboard traversal, axe contrast/accessibility, notification decision-only behavior, and built-UI browser smoke; deliberate drift checks confirmed failures.

@@ -1,0 +1,1717 @@
+import type { Page } from "playwright";
+
+import { createChecker } from "../lib/checks";
+import { SEED_IDS, SEED_TEXT } from "../lib/seed";
+import type {
+  AppPageHandle,
+  BrowserSuite,
+  BrowserSuiteContext,
+  Checker,
+  SuiteReport,
+} from "../lib/types";
+
+type ViewName = "cards" | "tasks" | "activity" | "conversation" | "settings";
+
+const VIEW_HEADINGS: Record<ViewName, string> = {
+  cards: "Cards",
+  tasks: "Tasks",
+  activity: "Activity",
+  conversation: "Conversation",
+  settings: "Settings",
+};
+
+const RAIL_DESTINATIONS = ["cards", "tasks", "activity", "settings"] as const;
+
+const SETTINGS_SECTIONS = [
+  "general",
+  "modelRoles",
+  "providers",
+  "projects",
+  "devices",
+  "data",
+] as const;
+
+const AXE_TAGS = [
+  "wcag2a",
+  "wcag2aa",
+  "wcag21a",
+  "wcag21aa",
+  "wcag22aa",
+] as const;
+
+const STAGE_SELECTORS: Record<ViewName, string> = {
+  cards: "[data-cards-stage]",
+  tasks: "[data-tasks-stage]",
+  activity: "[data-activity-stage]",
+  conversation: "[data-conversation-stage]",
+  settings: "[data-settings-stage]",
+};
+
+const STAGE_LOADING_SELECTORS: Record<ViewName, readonly string[]> = {
+  cards: ["[data-cards-loading]", "[data-card-loading]"],
+  tasks: ["[data-tasks-loading]"],
+  activity: ["[data-activity-loading]"],
+  conversation: ["[data-conversation-loading]"],
+  settings: ["[data-settings-loading]"],
+};
+
+interface ActiveElementInfo {
+  tag: string;
+  focusId: number;
+  shellDestination: string | null;
+  projectFocus: boolean;
+  openConversation: boolean;
+  composerInput: boolean;
+  composerSend: boolean;
+  cardFindOpen: boolean;
+  cardFindInput: boolean;
+  historyToggle: boolean;
+  pagerPrev: boolean;
+  cardWithdraw: boolean;
+  cardAction: boolean;
+  cardId: string | null;
+  taskFilter: string | null;
+  taskId: string | null;
+  taskTab: string | null;
+  activityLine: boolean;
+  settingsTab: string | null;
+  settingsHubInput: boolean;
+  settingsErase: boolean;
+  heading: boolean;
+  hasVisibleFocusRing: boolean;
+  inDialog: boolean;
+}
+
+interface TabTraversal {
+  entries: ActiveElementInfo[];
+  cycleDetected: boolean;
+}
+
+interface Requirement {
+  label: string;
+  predicate: (entry: ActiveElementInfo) => boolean;
+}
+
+interface AxeViolationSummary {
+  id: string;
+  impact: string | null;
+  help: string;
+  nodes: Array<{ target: string; failureSummary: string }>;
+}
+
+async function waitForCondition<T>(
+  page: Page,
+  condition: () => Promise<T | null | undefined | false>,
+  timeoutMs = 5000,
+  intervalMs = 40,
+): Promise<T | null> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const result = await condition();
+      if (result !== null && result !== undefined && result !== false) {
+        return result;
+      }
+    } catch {
+      // Retry until the deadline; callers treat null as a timeout.
+    }
+    await page.waitForTimeout(intervalMs);
+  }
+  return null;
+}
+
+async function waitForVisible(
+  page: Page,
+  selector: string,
+  timeoutMs = 10000,
+): Promise<boolean> {
+  try {
+    await page
+      .locator(selector)
+      .first()
+      .waitFor({ state: "visible", timeout: timeoutMs });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function waitForDetached(
+  page: Page,
+  selector: string,
+  timeoutMs = 5000,
+): Promise<boolean> {
+  try {
+    await page
+      .locator(selector)
+      .first()
+      .waitFor({ state: "detached", timeout: timeoutMs });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function waitForNoSelector(
+  page: Page,
+  selector: string,
+  timeoutMs = 8000,
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if ((await page.locator(selector).count()) === 0) {
+      return true;
+    }
+    await page.waitForTimeout(60);
+  }
+  return (await page.locator(selector).count()) === 0;
+}
+
+async function waitForStageReady(
+  page: Page,
+  view: ViewName,
+): Promise<boolean> {
+  const sectionReady = await waitForVisible(
+    page,
+    `section[data-shell-destination="${view}"]`,
+    10000,
+  );
+  if (!sectionReady) {
+    return false;
+  }
+  const stageReady = await waitForVisible(
+    page,
+    STAGE_SELECTORS[view],
+    10000,
+  );
+  if (!stageReady) {
+    return false;
+  }
+  for (const selector of STAGE_LOADING_SELECTORS[view]) {
+    await waitForNoSelector(page, selector, 8000);
+  }
+  await page.waitForTimeout(60);
+  return true;
+}
+
+async function navigateViaRail(page: Page, view: ViewName): Promise<boolean> {
+  if (view === "conversation") {
+    await page.locator("button[data-open-conversation]").first().click();
+  } else {
+    await page
+      .locator(`button[data-shell-destination="${view}"]`)
+      .first()
+      .click();
+  }
+  return await waitForStageReady(page, view);
+}
+
+async function waitForSettingsReady(page: Page): Promise<boolean> {
+  const stageVisible = await waitForVisible(page, "[data-settings-stage]", 10000);
+  if (!stageVisible) {
+    return false;
+  }
+  await waitForNoSelector(page, "[data-settings-loading]", 8000);
+  if ((await page.locator("[data-settings-error]").count()) > 0) {
+    return false;
+  }
+  const tabCount = await page.locator("[data-settings-tab]").count();
+  return tabCount === SETTINGS_SECTIONS.length;
+}
+
+async function openSettingsSection(
+  page: Page,
+  section: (typeof SETTINGS_SECTIONS)[number],
+): Promise<boolean> {
+  const tab = page.locator(`[data-settings-tab="${section}"]`).first();
+  if ((await tab.count()) === 0) {
+    return false;
+  }
+  await tab.click();
+  const opened = await waitForCondition(page, async () => {
+    const panel = page.locator(`[data-settings-panel="${section}"]`).first();
+    const content = page
+      .locator(`[data-settings-section-content="${section}"]`)
+      .first();
+    if ((await panel.count()) === 0 || (await content.count()) === 0) {
+      return false;
+    }
+    return (await panel.isVisible()) && (await content.isVisible());
+  }, 8000);
+  await page.waitForTimeout(80);
+  return opened === true;
+}
+
+async function activeElementInfo(page: Page): Promise<ActiveElementInfo> {
+  return await page.evaluate(() => {
+    const el = document.activeElement;
+    if (!(el instanceof HTMLElement)) {
+      return {
+        tag: "none",
+        focusId: 0,
+        shellDestination: null,
+        projectFocus: false,
+        openConversation: false,
+        composerInput: false,
+        composerSend: false,
+        cardFindOpen: false,
+        cardFindInput: false,
+        historyToggle: false,
+        pagerPrev: false,
+        cardWithdraw: false,
+        cardAction: false,
+        cardId: null,
+        taskFilter: null,
+        taskId: null,
+        taskTab: null,
+        activityLine: false,
+        settingsTab: null,
+        settingsHubInput: false,
+        settingsErase: false,
+        heading: false,
+        hasVisibleFocusRing: false,
+        inDialog: false,
+      };
+    }
+    const scope = window as unknown as {
+      __tessikA11yFocusMap?: WeakMap<Element, number>;
+      __tessikA11yFocusSeq?: number;
+    };
+    const focusMap =
+      scope.__tessikA11yFocusMap ?? new WeakMap<Element, number>();
+    scope.__tessikA11yFocusMap = focusMap;
+    let focusId = focusMap.get(el);
+    if (focusId === undefined) {
+      scope.__tessikA11yFocusSeq = (scope.__tessikA11yFocusSeq ?? 0) + 1;
+      focusId = scope.__tessikA11yFocusSeq;
+      focusMap.set(el, focusId);
+    }
+    const style = getComputedStyle(el);
+    const outlineWidth = Number.parseFloat(style.outlineWidth);
+    const outlineOk =
+      style.outlineStyle !== "none" &&
+      !Number.isNaN(outlineWidth) &&
+      outlineWidth >= 2;
+    const shadowOk =
+      style.boxShadow !== "none" && style.boxShadow.trim().length > 0;
+    const card = el.closest("[data-card-id]");
+    return {
+      tag: el.tagName.toLowerCase(),
+      focusId,
+      shellDestination: el.getAttribute("data-shell-destination"),
+      projectFocus: el.matches("select[data-project-focus]"),
+      openConversation: el.matches("button[data-open-conversation]"),
+      composerInput: el.matches("textarea[data-composer-input]"),
+      composerSend: el.matches("button.app-composer-send"),
+      cardFindOpen: el.matches("[data-card-find-open]"),
+      cardFindInput: el.matches("[data-card-find-input]"),
+      historyToggle: el.matches("[data-history-toggle]"),
+      pagerPrev: el.matches("[data-pager-prev]"),
+      cardWithdraw: el.matches("[data-card-withdraw]"),
+      cardAction: el.matches("[data-card-action]"),
+      cardId: card === null ? null : card.getAttribute("data-card-id"),
+      taskFilter: el.getAttribute("data-task-filter"),
+      taskId: el.getAttribute("data-task-id"),
+      taskTab: el.getAttribute("data-task-tab"),
+      activityLine: el.matches("button[data-activity-line]"),
+      settingsTab: el.getAttribute("data-settings-tab"),
+      settingsHubInput: el.matches("[data-settings-hub-name-input]"),
+      settingsErase: el.matches("[data-settings-erase]"),
+      heading:
+        el.tagName.toLowerCase() === "h1" && el.id === "shell-stage-heading",
+      hasVisibleFocusRing: outlineOk || shadowOk,
+      inDialog: el.closest('[role="dialog"]') !== null,
+    };
+  });
+}
+
+async function resetFocusToStart(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement) {
+      active.blur();
+    }
+  });
+  try {
+    await page.locator(".shell-brand").first().click({
+      position: { x: 2, y: 2 },
+      timeout: 2000,
+    });
+  } catch {
+    await page.evaluate(() => {
+      document.body.focus();
+    });
+  }
+}
+
+async function collectTabTraversal(
+  page: Page,
+  maxSteps = 160,
+): Promise<TabTraversal> {
+  const entries: ActiveElementInfo[] = [];
+  let firstFocusId: number | null = null;
+  let cycleDetected = false;
+  for (let step = 0; step < maxSteps; step += 1) {
+    await page.keyboard.press("Tab");
+    const info = await activeElementInfo(page);
+    if (info.tag === "body" || info.tag === "html" || info.tag === "none") {
+      continue;
+    }
+    if (firstFocusId === null) {
+      firstFocusId = info.focusId;
+    } else if (info.focusId === firstFocusId && entries.length > 2) {
+      cycleDetected = true;
+      break;
+    }
+    entries.push(info);
+  }
+  return { entries, cycleDetected };
+}
+
+function validateTraversal(
+  checker: Checker,
+  view: ViewName,
+  traversal: TabTraversal,
+  required: readonly Requirement[],
+): void {
+  const missing: string[] = [];
+  const missingRing: string[] = [];
+  for (const requirement of required) {
+    const match = traversal.entries.find(requirement.predicate);
+    if (match === undefined) {
+      missing.push(requirement.label);
+    } else if (!match.hasVisibleFocusRing) {
+      missingRing.push(requirement.label);
+    }
+  }
+  checker.check(
+    `${view}: Tab traversal reaches required controls`,
+    missing.length === 0,
+    missing.length === 0 ? undefined : `not reached: ${missing.join(", ")}`,
+  );
+  checker.check(
+    `${view}: keyboard-focused required controls show a visible focus ring`,
+    missingRing.length === 0,
+    missingRing.length === 0
+      ? undefined
+      : `missing 2px outline/box-shadow on: ${missingRing.join(", ")}`,
+  );
+  checker.check(
+    `${view}: Tab order cycles across normal surfaces without a keyboard trap`,
+    traversal.cycleDetected && traversal.entries.length > 2,
+    traversal.cycleDetected
+      ? `visited ${traversal.entries.length} focuses before wrapping`
+      : `no wrap detected after ${traversal.entries.length} Tab presses`,
+  );
+}
+
+async function waitForAnnouncement(
+  page: Page,
+  previous: string,
+  expectedSubstring: string,
+  timeoutMs = 3000,
+): Promise<string | null> {
+  return await waitForCondition(page, async () => {
+    const node = page.locator("[data-live-announcer]").first();
+    if ((await node.count()) === 0) {
+      return null;
+    }
+    const text = (await node.innerText()).trim();
+    if (
+      text.length > 0 &&
+      text !== previous &&
+      text.includes(expectedSubstring)
+    ) {
+      return text;
+    }
+    return null;
+  }, timeoutMs);
+}
+
+async function installAxe(
+  context: BrowserSuiteContext,
+  page: Page,
+  checker: Checker,
+): Promise<boolean> {
+  try {
+    await page.addScriptTag({ content: context.axeSource });
+  } catch (error) {
+    checker.fail("axe injection", `addScriptTag failed: ${String(error)}`);
+    return false;
+  }
+  const available = await waitForCondition(
+    page,
+    async () =>
+      await page.evaluate(() => {
+        if (!("axe" in window)) {
+          return false;
+        }
+        const candidate: unknown = window.axe;
+        return (
+          typeof candidate === "object" &&
+          candidate !== null &&
+          "run" in candidate &&
+          typeof candidate.run === "function"
+        );
+      }),
+    2000,
+  );
+  if (available !== true) {
+    checker.fail(
+      "axe injection",
+      "window.axe.run was not available after injecting axeSource",
+    );
+    return false;
+  }
+  checker.check("axe-core is injected and runnable", true);
+  return true;
+}
+
+async function runAxeScan(
+  context: BrowserSuiteContext,
+  page: Page,
+  checker: Checker,
+  label: string,
+): Promise<void> {
+  await page.waitForTimeout(100);
+  let violations: AxeViolationSummary[];
+  try {
+    violations = await page.evaluate(async (tags: string[]) => {
+      function targetToString(target: unknown): string {
+        if (typeof target === "string") {
+          return target;
+        }
+        if (Array.isArray(target)) {
+          return target
+            .map((part: unknown) => targetToString(part))
+            .join(" ");
+        }
+        return String(target);
+      }
+      if (!("axe" in window)) {
+        throw new Error("axe-core is not loaded on the page");
+      }
+      const candidate: unknown = window.axe;
+      if (
+        typeof candidate !== "object" ||
+        candidate === null ||
+        !("run" in candidate) ||
+        typeof candidate.run !== "function"
+      ) {
+        throw new Error("axe-core is not loaded on the page");
+      }
+      // Runtime guard verifies run(); axe-core exposes no global TS type.
+      interface AxeRunner {
+        run: (
+          root: Document,
+          options: Record<string, unknown>,
+        ) => Promise<{
+          violations: Array<{
+            id: string;
+            impact: string | null;
+            help: string;
+            nodes: Array<{
+              target: unknown;
+              failureSummary?: string;
+            }>;
+          }>;
+        }>;
+      }
+      const axe = candidate as AxeRunner;
+      const results = await axe.run(document, {
+        runOnly: { type: "tag", values: tags },
+        iframes: false,
+      });
+      return results.violations.map((violation) => ({
+        id: violation.id,
+        impact: violation.impact ?? null,
+        help: violation.help,
+        nodes: violation.nodes.map((node) => ({
+          target: targetToString(node.target),
+          failureSummary: node.failureSummary ?? "",
+        })),
+      }));
+    }, [...AXE_TAGS]);
+  } catch (error) {
+    checker.fail(`axe scan ${label}`, `axe run failed: ${String(error)}`);
+    return;
+  }
+  const failing = violations.filter(
+    (violation) =>
+      violation.impact === "serious" ||
+      violation.impact === "critical" ||
+      violation.id === "color-contrast",
+  );
+  if (failing.length === 0) {
+    checker.check(
+      `axe ${label}: no serious/critical/color-contrast violations`,
+      true,
+    );
+    context.log(
+      `accessibility axe ${label}: clean (${violations.length} lower-impact violation(s) ignored)`,
+    );
+    return;
+  }
+  const detail = failing
+    .map((violation) => {
+      const nodes = violation.nodes
+        .slice(0, 4)
+        .map((node) => {
+          const summary = node.failureSummary.replace(/\s+/g, " ").trim();
+          return summary.length > 0
+            ? `${node.target} => ${summary}`
+            : node.target;
+        })
+        .join(" | ");
+      const more =
+        violation.nodes.length > 4
+          ? ` | +${violation.nodes.length - 4} more node(s)`
+          : "";
+      return `${violation.id} (${violation.impact ?? "unknown"}): ${
+        violation.help
+      } :: ${nodes}${more}`;
+    })
+    .join(" ;; ");
+  checker.check(
+    `axe ${label}: no serious/critical/color-contrast violations`,
+    false,
+    detail,
+  );
+  context.log(
+    `accessibility axe ${label}: ${failing.length} failing violation(s): ${detail}`,
+  );
+}
+
+function isToleratedSandboxFrameNoise(message: string): boolean {
+  if (!/SecurityError/i.test(message)) {
+    return false;
+  }
+  return /(sandbox|iframe|frame|cross-origin|opaque origin)/i.test(message);
+}
+
+function checkHandleErrors(
+  handle: AppPageHandle,
+  checker: Checker,
+  context: BrowserSuiteContext,
+  label: string,
+): void {
+  const pageErrors = handle.pageErrors;
+  const consoleErrors = handle.consoleErrors;
+  const toleratedPage = pageErrors.filter(isToleratedSandboxFrameNoise);
+  const toleratedConsole = consoleErrors.filter(isToleratedSandboxFrameNoise);
+  const unexpectedPage = pageErrors.filter(
+    (message) => !isToleratedSandboxFrameNoise(message),
+  );
+  const unexpectedConsole = consoleErrors.filter(
+    (message) => !isToleratedSandboxFrameNoise(message),
+  );
+  if (toleratedPage.length > 0 || toleratedConsole.length > 0) {
+    context.log(
+      `accessibility ${label}: tolerated sandbox-iframe SecurityError noise; pageErrors=${JSON.stringify(
+        toleratedPage,
+      )} consoleErrors=${JSON.stringify(toleratedConsole)}`,
+    );
+  }
+  context.log(
+    `accessibility ${label}: error counts pageErrors=${pageErrors.length} consoleErrors=${consoleErrors.length} tolerated=${toleratedPage.length + toleratedConsole.length}`,
+  );
+  checker.check(
+    `${label}: no unexpected page errors`,
+    unexpectedPage.length === 0,
+    unexpectedPage.slice(0, 5).join(" | "),
+  );
+  checker.check(
+    `${label}: no unexpected console errors`,
+    unexpectedConsole.length === 0,
+    unexpectedConsole.slice(0, 5).join(" | "),
+  );
+}
+
+async function runAxeChecks(
+  context: BrowserSuiteContext,
+  checker: Checker,
+): Promise<void> {
+  const handle = await context.openApp({
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: "reduce",
+  });
+  const { page } = handle;
+  try {
+    const axeReady = await installAxe(context, page, checker);
+    const cardsReady = await waitForStageReady(page, "cards");
+    checker.check("axe setup: Cards stage loaded", cardsReady);
+    if (!cardsReady) {
+      return;
+    }
+    const cardsText = await page
+      .locator("[data-cards-stage]")
+      .first()
+      .innerText()
+      .catch(() => "");
+    checker.check(
+      "seeded Cards render a known seed Card",
+      cardsText.includes(SEED_TEXT.cardDecisionTitle) ||
+        cardsText.includes(SEED_TEXT.cardNoteTitle),
+      `stage text: ${cardsText.slice(0, 180)}`,
+    );
+    if (axeReady) {
+      await runAxeScan(context, page, checker, "Cards");
+    }
+
+    const tasksReady = await navigateViaRail(page, "tasks");
+    checker.check("axe setup: Tasks stage loaded", tasksReady);
+    if (tasksReady) {
+      const taskRows = await page
+        .locator("button[data-task-id]:visible")
+        .count();
+      const tasksText = await page
+        .locator("[data-tasks-stage]")
+        .first()
+        .innerText()
+        .catch(() => "");
+      checker.check(
+        "seeded Tasks render a known seed Task",
+        taskRows > 0 &&
+          (tasksText.includes(SEED_TEXT.taskBuildTitle) ||
+            tasksText.includes(SEED_TEXT.taskBlockedTitle)),
+        `rows=${taskRows} stage text: ${tasksText.slice(0, 180)}`,
+      );
+      if (axeReady) {
+        await runAxeScan(context, page, checker, "Tasks");
+      }
+    }
+
+    const activityReady = await navigateViaRail(page, "activity");
+    checker.check("axe setup: Activity stage loaded", activityReady);
+    if (activityReady && axeReady) {
+      await runAxeScan(context, page, checker, "Activity");
+    }
+
+    const conversationReady = await navigateViaRail(page, "conversation");
+    checker.check("axe setup: Conversation stage loaded", conversationReady);
+    if (conversationReady && axeReady) {
+      await runAxeScan(context, page, checker, "Conversation");
+    }
+
+    const settingsReady = await navigateViaRail(page, "settings");
+    const settingsPanelReady =
+      settingsReady && (await waitForSettingsReady(page));
+    checker.check("axe setup: Settings stage loaded", settingsPanelReady);
+    if (settingsPanelReady) {
+      for (const section of SETTINGS_SECTIONS) {
+        const sectionOpened = await openSettingsSection(page, section);
+        checker.check(
+          `axe setup: Settings ${section} section loaded`,
+          sectionOpened,
+        );
+        if (!sectionOpened) {
+          continue;
+        }
+        if (section === "devices") {
+          const deviceRow = page.locator(
+            `[data-settings-device="${SEED_IDS.devicePaired}"]`,
+          );
+          const deviceCount = await deviceRow.count();
+          const deviceText =
+            deviceCount > 0
+              ? await deviceRow.first().innerText().catch(() => "")
+              : "";
+          checker.check(
+            "Devices section shows the seeded paired device",
+            deviceCount > 0 &&
+              deviceText.includes(SEED_TEXT.devicePairedName),
+            `count=${deviceCount} text=${deviceText.slice(0, 120)}`,
+          );
+        }
+        if (axeReady) {
+          await runAxeScan(
+            context,
+            page,
+            checker,
+            `Settings ${section}`,
+          );
+        }
+      }
+    }
+
+    await page.evaluate(() => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement) {
+        active.blur();
+      }
+    });
+    await page.keyboard.press("Control+K");
+    const paletteOpen = await waitForVisible(
+      page,
+      "[data-command-palette] [role='dialog']",
+      3000,
+    );
+    checker.check("axe setup: CommandPalette opened", paletteOpen);
+    if (paletteOpen && axeReady) {
+      await runAxeScan(context, page, checker, "CommandPalette");
+    }
+    if (paletteOpen) {
+      await page.keyboard.press("Escape");
+      await waitForDetached(page, "[data-command-palette]", 3000);
+    }
+  } catch (error) {
+    checker.fail("axe suite unexpected error", String(error));
+  } finally {
+    checkHandleErrors(handle, checker, context, "axe handle");
+    await handle.close().catch(() => undefined);
+  }
+}
+
+async function runBehaviorChecks(
+  context: BrowserSuiteContext,
+  checker: Checker,
+): Promise<void> {
+  const handle = await context.openApp({
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: "reduce",
+  });
+  const { page } = handle;
+  try {
+    const initialReady = await waitForStageReady(page, "cards");
+    checker.check("behavior setup: app opens on Cards", initialReady);
+    if (!initialReady) {
+      return;
+    }
+
+    const landmarks = await page.evaluate(() => {
+      const main = document.querySelector("main[data-shell-content-rail]");
+      const nav = document.querySelector("nav.shell-rail");
+      const header = document.querySelector("header.shell-header");
+      return {
+        mainPresent: main !== null,
+        mainLabelledBy: main?.getAttribute("aria-labelledby") ?? "",
+        navPresent: nav !== null,
+        navLabel: (nav?.getAttribute("aria-label") ?? "").trim(),
+        headerPresent: header !== null,
+      };
+    });
+    checker.check(
+      "landmarks: header, labelled nav rail, and labelled main region are present",
+      landmarks.headerPresent &&
+        landmarks.navPresent &&
+        landmarks.navLabel.length > 0 &&
+        landmarks.mainPresent &&
+        landmarks.mainLabelledBy === "shell-stage-heading",
+      JSON.stringify(landmarks),
+    );
+
+    let currentView: ViewName = "cards";
+    for (const view of [
+      "cards",
+      "tasks",
+      "activity",
+      "conversation",
+      "settings",
+    ] as const) {
+      if (view !== currentView) {
+        const navigated = await navigateViaRail(page, view);
+        checker.check(`${view}: navigation displays destination`, navigated);
+        if (!navigated) {
+          continue;
+        }
+        currentView = view;
+        const headingFocused = await waitForCondition(
+          page,
+          async () =>
+            await page.evaluate(
+              () => document.activeElement?.id === "shell-stage-heading",
+            ),
+          1500,
+        );
+        checker.check(
+          `${view}: view change moves focus to the stage heading`,
+          headingFocused === true,
+        );
+      }
+
+      const landmarkInfo = await page.evaluate((expectedView: string) => {
+        const heading = document.querySelector("#shell-stage-heading");
+        const main = document.querySelector("main[data-shell-content-rail]");
+        const section = document.querySelector(
+          `section[data-shell-destination="${expectedView}"]`,
+        );
+        const headingRect =
+          heading instanceof HTMLElement ? heading.getBoundingClientRect() : null;
+        const mainRect =
+          main instanceof HTMLElement ? main.getBoundingClientRect() : null;
+        return {
+          headingText:
+            heading instanceof HTMLElement
+              ? (heading.textContent ?? "").trim()
+              : "",
+          headingVisible:
+            headingRect !== null && headingRect.width > 0 && headingRect.height > 0,
+          headingTag:
+            heading instanceof HTMLElement
+              ? heading.tagName.toLowerCase()
+              : "",
+          mainVisible:
+            mainRect !== null && mainRect.width > 0 && mainRect.height > 0,
+          sectionPresent: section !== null,
+        };
+      }, view);
+      checker.check(
+        `${view}: main region and h1 heading are visible`,
+        landmarkInfo.mainVisible &&
+          landmarkInfo.headingVisible &&
+          landmarkInfo.headingTag === "h1" &&
+          landmarkInfo.headingText === VIEW_HEADINGS[view] &&
+          landmarkInfo.sectionPresent,
+        JSON.stringify(landmarkInfo),
+      );
+
+      await resetFocusToStart(page);
+      const traversal = await collectTabTraversal(page);
+
+      const required: Requirement[] = [
+        { label: "project focus select", predicate: (entry) => entry.projectFocus },
+        {
+          label: "conversation button",
+          predicate: (entry) => entry.openConversation,
+        },
+        ...RAIL_DESTINATIONS.map((destination) => ({
+          label: `rail ${destination} button`,
+          predicate: (entry: ActiveElementInfo) =>
+            entry.tag === "button" && entry.shellDestination === destination,
+        })),
+      ];
+
+      if (view !== "settings") {
+        required.push({
+          label: "composer textarea",
+          predicate: (entry) => entry.composerInput,
+        });
+      } else {
+        const composerCount = await page
+          .locator("[data-composer-input]")
+          .count();
+        checker.check(
+          "settings: composer is hidden",
+          composerCount === 0,
+          `found ${composerCount} composer textarea(s)`,
+        );
+      }
+
+      if (view === "cards") {
+        required.push({
+          label: "card find button",
+          predicate: (entry) => entry.cardFindOpen,
+        });
+        required.push({
+          label: "card history toggle",
+          predicate: (entry) => entry.historyToggle,
+        });
+        const withdrawVisible = await page
+          .locator("[data-card-withdraw]:visible")
+          .count();
+        if (withdrawVisible > 0) {
+          required.push({
+            label: "card withdraw button",
+            predicate: (entry) => entry.cardWithdraw,
+          });
+        }
+      } else if (view === "tasks") {
+        required.push({
+          label: "task filter control",
+          predicate: (entry) => entry.taskFilter !== null,
+        });
+        const taskRows = await page
+          .locator("button[data-task-id]:visible")
+          .count();
+        checker.check(
+          "tasks: seeded task rows are visible",
+          taskRows > 0,
+          `found ${taskRows} task row(s)`,
+        );
+        if (taskRows > 0) {
+          required.push({
+            label: "task row button",
+            predicate: (entry) => entry.taskId !== null,
+          });
+        }
+      } else if (view === "activity") {
+        const activityButtons = await page
+          .locator("button[data-activity-line]:visible")
+          .count();
+        if (activityButtons > 0) {
+          required.push({
+            label: "activity line button",
+            predicate: (entry) => entry.activityLine,
+          });
+        } else {
+          const stageCount = await page.locator("[data-activity-stage]").count();
+          checker.check(
+            "activity: stage region is present",
+            stageCount > 0,
+            "missing [data-activity-stage]",
+          );
+        }
+      } else if (view === "conversation") {
+        const stageCount = await page
+          .locator("[data-conversation-stage]")
+          .count();
+        checker.check(
+          "conversation: stage region is present",
+          stageCount > 0,
+          "missing [data-conversation-stage]",
+        );
+      } else if (view === "settings") {
+        required.push({
+          label: "settings tab",
+          predicate: (entry) => entry.settingsTab !== null,
+        });
+        required.push({
+          label: "settings general hub name input",
+          predicate: (entry) => entry.settingsHubInput,
+        });
+      }
+
+      validateTraversal(checker, view, traversal, required);
+
+      if (view !== "settings") {
+        const input = page.locator("[data-composer-input]").first();
+        await input.focus();
+        await page.keyboard.type("x");
+        const sendEnabled = await waitForCondition(
+          page,
+          async () => {
+            const send = page.locator("button.app-composer-send").first();
+            return (
+              (await send.count()) > 0 && (await send.isEnabled()) === true
+            );
+          },
+          1500,
+        );
+        await page.keyboard.press("Tab");
+        const sendInfo = await activeElementInfo(page);
+        checker.check(
+          `${view}: Tab from composer textarea reaches enabled Send button`,
+          sendEnabled === true && sendInfo.composerSend,
+          `sendEnabled=${String(sendEnabled)} active=${JSON.stringify(sendInfo)}`,
+        );
+        checker.check(
+          `${view}: composer Send button shows a visible focus ring`,
+          sendInfo.composerSend && sendInfo.hasVisibleFocusRing,
+          `active=${JSON.stringify(sendInfo)}`,
+        );
+        await input.fill("");
+        await page.evaluate(() => {
+          const active = document.activeElement;
+          if (active instanceof HTMLElement) {
+            active.blur();
+          }
+        });
+      }
+
+      if (view === "settings") {
+        await page.locator('[data-settings-tab="general"]').first().focus();
+        await page.keyboard.press("ArrowDown");
+        const afterDown = await activeElementInfo(page);
+        const modelPanelShown =
+          (await waitForVisible(
+            page,
+            '[data-settings-panel="modelRoles"]',
+            1500,
+          )) === true;
+        checker.check(
+          "settings: ArrowDown moves focus between roving tabs",
+          afterDown.settingsTab === "modelRoles",
+          `active tab=${String(afterDown.settingsTab)}`,
+        );
+        checker.check(
+          "settings: ArrowDown switches the active panel",
+          modelPanelShown,
+          "modelRoles panel was not rendered",
+        );
+        await page.keyboard.press("ArrowUp");
+        const afterUp = await activeElementInfo(page);
+        const generalPanelShown =
+          (await waitForVisible(
+            page,
+            '[data-settings-panel="general"]',
+            1500,
+          )) === true;
+        checker.check(
+          "settings: ArrowUp returns focus and panel to the previous tab",
+          afterUp.settingsTab === "general" && generalPanelShown,
+          `active tab=${String(afterUp.settingsTab)} generalPanel=${generalPanelShown}`,
+        );
+      }
+    }
+
+    const announcerAttrs = await page.evaluate(() => {
+      const node = document.querySelector("[data-live-announcer]");
+      if (!(node instanceof HTMLElement)) {
+        return null;
+      }
+      return {
+        role: node.getAttribute("role"),
+        live: node.getAttribute("aria-live"),
+        atomic: node.getAttribute("aria-atomic"),
+      };
+    });
+    checker.check(
+      "live announcer region exposes polite status semantics",
+      announcerAttrs !== null &&
+        announcerAttrs.role === "status" &&
+        announcerAttrs.live === "polite",
+      JSON.stringify(announcerAttrs),
+    );
+
+    let previousAnnouncement = (
+      await page
+        .locator("[data-live-announcer]")
+        .first()
+        .innerText()
+        .catch(() => "")
+    ).trim();
+    for (const target of [
+      { view: "cards", label: VIEW_HEADINGS.cards },
+      { view: "tasks", label: VIEW_HEADINGS.tasks },
+      { view: "activity", label: VIEW_HEADINGS.activity },
+      { view: "conversation", label: VIEW_HEADINGS.conversation },
+      { view: "settings", label: VIEW_HEADINGS.settings },
+    ] as const) {
+      const navigated = await navigateViaRail(page, target.view);
+      if (!navigated) {
+        checker.check(
+          `live announcer: navigation to ${target.label} succeeded`,
+          false,
+        );
+        continue;
+      }
+      const announced = await waitForAnnouncement(
+        page,
+        previousAnnouncement,
+        target.label,
+      );
+      checker.check(
+        `live announcer announces ${target.label} on view change`,
+        announced !== null && announced.includes(target.label),
+        `previous="${previousAnnouncement}"`,
+      );
+      if (announced !== null) {
+        previousAnnouncement = announced;
+      }
+    }
+
+    const cardsRailButton = page
+      .locator('button[data-shell-destination="cards"]')
+      .first();
+    await cardsRailButton.focus();
+    await page.keyboard.press("Control+K");
+    const paletteOpen = await waitForVisible(
+      page,
+      "[data-command-palette] [role='dialog']",
+      3000,
+    );
+    const paletteRole = paletteOpen
+      ? await page
+          .locator("[data-command-palette] [role='dialog']")
+          .first()
+          .getAttribute("role")
+      : null;
+    const paletteInputFocused =
+      (await waitForCondition(
+        page,
+        async () =>
+          await page.evaluate(
+            () => document.activeElement?.matches(".shell-palette-input") ?? false,
+          ),
+        1500,
+      )) === true;
+    checker.check(
+      "Ctrl+K opens the command palette dialog",
+      paletteOpen && paletteRole === "dialog",
+      `open=${paletteOpen} role=${String(paletteRole)}`,
+    );
+    checker.check(
+      "command palette moves focus to its search input",
+      paletteInputFocused,
+    );
+    await page.keyboard.press("Escape");
+    const paletteClosed = await waitForDetached(
+      page,
+      "[data-command-palette]",
+      3000,
+    );
+    const focusRestored =
+      (await waitForCondition(
+        page,
+        async () =>
+          await page.evaluate(
+            () =>
+              document.activeElement?.getAttribute("data-shell-destination") ===
+              "cards",
+          ),
+        1500,
+      )) === true;
+    checker.check(
+      "Escape closes the command palette and restores focus to its opener",
+      paletteClosed && focusRestored,
+      `closed=${paletteClosed} restored=${focusRestored}`,
+    );
+
+    await page.keyboard.press("Control+K");
+    const paletteReopened = await waitForVisible(
+      page,
+      "[data-command-palette] [role='dialog']",
+      3000,
+    );
+    checker.check("Ctrl+K reopens the command palette", paletteReopened);
+    if (paletteReopened) {
+      await page.locator(".shell-palette-close").first().focus();
+      await page.keyboard.press("Control+K");
+      const paletteToggledClosed = await waitForDetached(
+        page,
+        "[data-command-palette]",
+        3000,
+      );
+      checker.check(
+        "Ctrl+K toggles the open command palette closed",
+        paletteToggledClosed,
+      );
+    }
+
+    for (const shortcut of [
+      { key: "Control+1", view: "cards", label: VIEW_HEADINGS.cards },
+      { key: "Control+2", view: "tasks", label: VIEW_HEADINGS.tasks },
+      { key: "Control+3", view: "activity", label: VIEW_HEADINGS.activity },
+      { key: "Control+4", view: "settings", label: VIEW_HEADINGS.settings },
+    ] as const) {
+      await page.evaluate(() => {
+        const active = document.activeElement;
+        if (active instanceof HTMLElement) {
+          active.blur();
+        }
+      });
+      await page.keyboard.press(shortcut.key);
+      const ready = await waitForStageReady(page, shortcut.view);
+      const headingText = (
+        await page.locator("#shell-stage-heading").first().innerText().catch(() => "")
+      ).trim();
+      const railCurrent = await page.evaluate((view: string) => {
+        const button = document.querySelector(
+          `button[data-shell-destination="${view}"]`,
+        );
+        return button?.getAttribute("aria-current") === "page";
+      }, shortcut.view);
+      checker.check(
+        `${shortcut.key} navigates to ${shortcut.label}`,
+        ready && headingText === shortcut.label && railCurrent,
+        `ready=${ready} heading="${headingText}" ariaCurrent=${railCurrent}`,
+      );
+    }
+
+    await page.keyboard.press("Control+Shift+M");
+    const conversationShortcutReady = await waitForStageReady(
+      page,
+      "conversation",
+    );
+    const conversationPressed = await page.evaluate(() =>
+      document
+        .querySelector("button[data-open-conversation]")
+        ?.getAttribute("aria-pressed"),
+    );
+    checker.check(
+      "Ctrl+Shift+M opens Conversation",
+      conversationShortcutReady && conversationPressed === "true",
+      `ready=${conversationShortcutReady} aria-pressed=${String(conversationPressed)}`,
+    );
+
+    await page.keyboard.press("Control+,");
+    const settingsShortcutReady = await waitForStageReady(page, "settings");
+    const settingsHeading = (
+      await page.locator("#shell-stage-heading").first().innerText().catch(() => "")
+    ).trim();
+    checker.check(
+      "Ctrl+, opens Settings",
+      settingsShortcutReady && settingsHeading === VIEW_HEADINGS.settings,
+      `ready=${settingsShortcutReady} heading="${settingsHeading}"`,
+    );
+
+    await page.keyboard.press("Control+1");
+    const cardsShortcutReady = await waitForStageReady(page, "cards");
+    const findCountBefore = await page.locator("[data-card-find-input]").count();
+    await page.keyboard.press("Control+F");
+    const findOpen = await waitForVisible(page, "[data-card-find-input]", 3000);
+    const findFocused =
+      (await waitForCondition(
+        page,
+        async () =>
+          await page.evaluate(
+            () =>
+              document.activeElement?.matches("[data-card-find-input]") ?? false,
+          ),
+        1500,
+      )) === true;
+    checker.check(
+      "Ctrl+F opens Card find on Cards",
+      cardsShortcutReady && findCountBefore === 0 && findOpen,
+      `ready=${cardsShortcutReady} before=${findCountBefore} open=${findOpen}`,
+    );
+    checker.check("Card find focuses its input", findFocused);
+    await page.keyboard.press("Escape");
+    const findClosed = await waitForDetached(
+      page,
+      "[data-card-find-input]",
+      2000,
+    );
+    const findTriggerFocused =
+      (await waitForCondition(
+        page,
+        async () =>
+          await page.evaluate(
+            () =>
+              document.activeElement?.matches("[data-card-find-open]") ?? false,
+          ),
+        1500,
+      )) === true;
+    checker.check(
+      "Escape closes Card find and restores focus to its trigger",
+      findClosed && findTriggerFocused,
+      `closed=${findClosed} restored=${findTriggerFocused}`,
+    );
+
+    const composerInput = page.locator("[data-composer-input]").first();
+    await composerInput.focus();
+    await page.keyboard.type("12");
+    const paletteBeforeSuppressed = await page
+      .locator("[data-command-palette]")
+      .count();
+    await page.keyboard.press("Control+K");
+    await page.waitForTimeout(120);
+    checker.check(
+      "Ctrl+K is suppressed while typing in the composer",
+      paletteBeforeSuppressed === 0 &&
+        (await page.locator("[data-command-palette]").count()) === 0,
+    );
+    await page.keyboard.press("Control+2");
+    await page.waitForTimeout(120);
+    const stillCardsAfter2 = await page
+      .locator('section[data-shell-destination="cards"]')
+      .count();
+    checker.check(
+      "Ctrl+2 is suppressed while typing in the composer",
+      stillCardsAfter2 === 1,
+    );
+    await page.keyboard.press("Control+,");
+    await page.waitForTimeout(120);
+    const stillCardsAfterComma = await page
+      .locator('section[data-shell-destination="cards"]')
+      .count();
+    checker.check(
+      "Ctrl+, is suppressed while typing in the composer",
+      stillCardsAfterComma === 1,
+    );
+    await page.keyboard.press("Control+Shift+M");
+    await page.waitForTimeout(120);
+    const stillCardsAfterM = await page
+      .locator('section[data-shell-destination="cards"]')
+      .count();
+    checker.check(
+      "Ctrl+Shift+M is suppressed while typing in the composer",
+      stillCardsAfterM === 1,
+    );
+
+    await composerInput.fill("");
+    await page.evaluate(() => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement) {
+        active.blur();
+      }
+    });
+    await page.keyboard.press("Control+Shift+M");
+    const conversationForEscapeReady = await waitForStageReady(
+      page,
+      "conversation",
+    );
+    const conversationComposer = page
+      .locator("[data-composer-input]")
+      .first();
+    await conversationComposer.focus();
+    await page.keyboard.type("draft");
+    await page.keyboard.press("Escape");
+    const returnedToCards = await waitForStageReady(page, "cards");
+    checker.check(
+      "Escape still exits Conversation while typing in the composer",
+      conversationForEscapeReady && returnedToCards,
+      `conversation=${conversationForEscapeReady} returned=${returnedToCards}`,
+    );
+    await page.locator("[data-composer-input]").first().fill("");
+    await page.evaluate(() => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement) {
+        active.blur();
+      }
+    });
+
+    const sendCommandsBefore = (await handle.getCommandRequests()).length;
+    const composeInput = page.locator("[data-composer-input]").first();
+    await composeInput.fill("");
+    const sendButton = page.locator("button.app-composer-send").first();
+    const blankDisabled = await sendButton.isDisabled();
+    await composeInput.focus();
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(120);
+    const afterBlankCount = (await handle.getCommandRequests()).length;
+    const afterBlankValue = await composeInput.inputValue();
+    checker.check(
+      "Enter on a blank composer draft does not send",
+      blankDisabled &&
+        afterBlankCount === sendCommandsBefore &&
+        afterBlankValue === "",
+      `disabled=${blankDisabled} commands=${afterBlankCount} value="${afterBlankValue}"`,
+    );
+
+    await page.keyboard.type("line one");
+    await page.keyboard.press("Shift+Enter");
+    await page.keyboard.type("line two");
+    await page.waitForTimeout(80);
+    const multilineValue = await composeInput.inputValue();
+    const afterShiftEnterCount = (await handle.getCommandRequests()).length;
+    checker.check(
+      "Shift+Enter inserts a newline without sending",
+      multilineValue === "line one\nline two" &&
+        afterShiftEnterCount === sendCommandsBefore,
+      `value=${JSON.stringify(multilineValue)} count=${afterShiftEnterCount}`,
+    );
+
+    await page.keyboard.press("Enter");
+    const sendCompleted = await waitForCondition(
+      page,
+      async () =>
+        (await handle.getCommandRequests()).length > sendCommandsBefore,
+      3000,
+    );
+    const requestsAfterSend = await handle.getCommandRequests();
+    const newRequests = requestsAfterSend.slice(sendCommandsBefore);
+    const sendCommand = newRequests.find(
+      (request) => request.command.type === "send_message",
+    );
+    const draftAfterSend = await composeInput
+      .inputValue()
+      .catch(() => "");
+    checker.check(
+      "Enter sends the composer draft as a send_message command",
+      sendCompleted === true &&
+        sendCommand !== undefined &&
+        draftAfterSend === "",
+      `new=${newRequests.length} types=${newRequests
+        .map((request) => request.command.type)
+        .join(",")} draft=${JSON.stringify(draftAfterSend)}`,
+    );
+
+    const cardTriggerCount = await page
+      .locator("[data-card-withdraw]:visible")
+      .count();
+    if (cardTriggerCount === 0) {
+      checker.fail(
+        "Cards: open Card with actions is available",
+        "no visible [data-card-withdraw] control",
+      );
+    } else {
+      const cardTrigger = page
+        .locator("[data-card-withdraw]:visible")
+        .first();
+      await cardTrigger.focus();
+      const focusedInCard = await page.evaluate(() => {
+        const active = document.activeElement;
+        return (
+          active instanceof HTMLElement &&
+          active.closest("[data-card-id]") !== null
+        );
+      });
+      checker.check(
+        "Card control receives focus inside the Card region",
+        focusedInCard,
+      );
+      const countBeforeDigits = (await handle.getCommandRequests()).length;
+      await page.keyboard.press("1");
+      await page.keyboard.press("2");
+      await page.keyboard.press("3");
+      await page.waitForTimeout(150);
+      const requestsAfterDigits = await handle.getCommandRequests();
+      const newDigitRequests = requestsAfterDigits.slice(countBeforeDigits);
+      checker.check(
+        "digit keys on a focused Card do not send answer_card",
+        newDigitRequests.length === 0 &&
+          !requestsAfterDigits.some(
+            (request) => request.command.type === "answer_card",
+          ),
+        `new=${newDigitRequests.length} types=${newDigitRequests
+          .map((request) => request.command.type)
+          .join(",")}`,
+      );
+      checker.check(
+        "digit keys on a focused Card do not open the withdraw dialog",
+        (await page.locator("[data-withdraw-confirm-dialog]").count()) === 0,
+      );
+
+      await cardTrigger.focus();
+      await page.keyboard.press("Enter");
+      const withdrawVisible = await waitForVisible(
+        page,
+        "[data-withdraw-confirm-dialog]",
+        3000,
+      );
+      const withdrawDialog = await page.evaluate(() => {
+        const dialog = document.querySelector(
+          "[data-withdraw-confirm-dialog]",
+        );
+        if (!(dialog instanceof HTMLElement)) {
+          return null;
+        }
+        const active = document.activeElement;
+        const header = document.querySelector("header.shell-header");
+        const announcer = document.querySelector("[data-live-announcer]");
+        return {
+          role: dialog.getAttribute("role"),
+          ariaModal: dialog.getAttribute("aria-modal"),
+          focusInside: active !== null && dialog.contains(active),
+          dialogInert:
+            dialog.hasAttribute("inert") ||
+            dialog.closest("[inert]") !== null,
+          inertCount: document.querySelectorAll("[inert]").length,
+          headerInert:
+            header !== null &&
+            (header.hasAttribute("inert") ||
+              header.closest("[inert]") !== null),
+          announcerInert:
+            announcer !== null && announcer.closest("[inert]") !== null,
+        };
+      });
+      checker.check(
+        "Card Withdraw opens a role=dialog confirmation",
+        withdrawVisible &&
+          withdrawDialog !== null &&
+          withdrawDialog.role === "dialog" &&
+          withdrawDialog.ariaModal === "true",
+        JSON.stringify(withdrawDialog),
+      );
+      checker.check(
+        "Card Withdraw dialog receives focus inside the dialog",
+        withdrawDialog !== null && withdrawDialog.focusInside,
+        JSON.stringify(withdrawDialog),
+      );
+      checker.check(
+        "Card Withdraw dialog marks background content inert",
+        withdrawDialog !== null &&
+          withdrawDialog.inertCount > 0 &&
+          withdrawDialog.headerInert &&
+          !withdrawDialog.dialogInert &&
+          !withdrawDialog.announcerInert,
+        JSON.stringify(withdrawDialog),
+      );
+      let withdrawTrapOk = true;
+      for (let index = 0; index < 4; index += 1) {
+        await page.keyboard.press("Tab");
+        const inside = await page.evaluate(() => {
+          const dialog = document.querySelector(
+            "[data-withdraw-confirm-dialog]",
+          );
+          return (
+            dialog instanceof HTMLElement &&
+            document.activeElement !== null &&
+            dialog.contains(document.activeElement)
+          );
+        });
+        if (!inside) {
+          withdrawTrapOk = false;
+        }
+      }
+      for (let index = 0; index < 2; index += 1) {
+        await page.keyboard.press("Shift+Tab");
+        const inside = await page.evaluate(() => {
+          const dialog = document.querySelector(
+            "[data-withdraw-confirm-dialog]",
+          );
+          return (
+            dialog instanceof HTMLElement &&
+            document.activeElement !== null &&
+            dialog.contains(document.activeElement)
+          );
+        });
+        if (!inside) {
+          withdrawTrapOk = false;
+        }
+      }
+      checker.check(
+        "Card Withdraw dialog traps Tab and Shift+Tab inside",
+        withdrawTrapOk,
+      );
+      await page.keyboard.press("Escape");
+      const withdrawClosed = await waitForDetached(
+        page,
+        "[data-withdraw-confirm-dialog]",
+        3000,
+      );
+      const withdrawRestore = await page.evaluate(() => {
+        const active = document.activeElement;
+        return {
+          restored:
+            active instanceof HTMLElement &&
+            active.matches("[data-card-withdraw]"),
+          inertCount: document.querySelectorAll("[inert]").length,
+        };
+      });
+      checker.check(
+        "Escape closes Card Withdraw and restores focus to its trigger",
+        withdrawClosed && withdrawRestore.restored,
+        JSON.stringify(withdrawRestore),
+      );
+      checker.check(
+        "Card Withdraw modal cleanup removes inert from the background",
+        withdrawRestore.inertCount === 0,
+        `remaining inert=${withdrawRestore.inertCount}`,
+      );
+    }
+
+    const settingsDialogReady = await navigateViaRail(page, "settings");
+    const settingsForDialog =
+      settingsDialogReady && (await waitForSettingsReady(page));
+    checker.check(
+      "settings available for confirmation dialog test",
+      settingsForDialog,
+    );
+    if (settingsForDialog) {
+      const dataOpened = await openSettingsSection(page, "data");
+      checker.check("Settings Data section opens", dataOpened);
+      if (dataOpened) {
+        const eraseTrigger = page.locator("[data-settings-erase]").first();
+        await eraseTrigger.focus();
+        await page.keyboard.press("Enter");
+        const eraseVisible = await waitForVisible(
+          page,
+          "[data-settings-erase-dialog]",
+          3000,
+        );
+        const eraseDialog = await page.evaluate(() => {
+          const dialog = document.querySelector("[data-settings-erase-dialog]");
+          if (!(dialog instanceof HTMLElement)) {
+            return null;
+          }
+          const active = document.activeElement;
+          const header = document.querySelector("header.shell-header");
+          const announcer = document.querySelector("[data-live-announcer]");
+          return {
+            role: dialog.getAttribute("role"),
+            ariaModal: dialog.getAttribute("aria-modal"),
+            focusInside: active !== null && dialog.contains(active),
+            dialogInert:
+              dialog.hasAttribute("inert") ||
+              dialog.closest("[inert]") !== null,
+            inertCount: document.querySelectorAll("[inert]").length,
+            headerInert:
+              header !== null &&
+              (header.hasAttribute("inert") ||
+                header.closest("[inert]") !== null),
+            announcerInert:
+              announcer !== null && announcer.closest("[inert]") !== null,
+          };
+        });
+        checker.check(
+          "Settings erase opens a role=dialog confirmation with focus inside",
+          eraseVisible &&
+            eraseDialog !== null &&
+            eraseDialog.role === "dialog" &&
+            eraseDialog.ariaModal === "true" &&
+            eraseDialog.focusInside,
+          JSON.stringify(eraseDialog),
+        );
+        checker.check(
+          "Settings erase dialog marks background content inert",
+          eraseDialog !== null &&
+            eraseDialog.inertCount > 0 &&
+            eraseDialog.headerInert &&
+            !eraseDialog.dialogInert &&
+            !eraseDialog.announcerInert,
+          JSON.stringify(eraseDialog),
+        );
+        let eraseTrapOk = true;
+        for (let index = 0; index < 3; index += 1) {
+          await page.keyboard.press("Tab");
+          const inside = await page.evaluate(() => {
+            const dialog = document.querySelector(
+              "[data-settings-erase-dialog]",
+            );
+            return (
+              dialog instanceof HTMLElement &&
+              document.activeElement !== null &&
+              dialog.contains(document.activeElement)
+            );
+          });
+          if (!inside) {
+            eraseTrapOk = false;
+          }
+        }
+        await page.keyboard.press("Shift+Tab");
+        const insideAfterShiftTab = await page.evaluate(() => {
+          const dialog = document.querySelector("[data-settings-erase-dialog]");
+          return (
+            dialog instanceof HTMLElement &&
+            document.activeElement !== null &&
+            dialog.contains(document.activeElement)
+          );
+        });
+        if (!insideAfterShiftTab) {
+          eraseTrapOk = false;
+        }
+        checker.check(
+          "Settings erase dialog traps Tab and Shift+Tab inside",
+          eraseTrapOk,
+        );
+        await page.keyboard.press("Escape");
+        const eraseClosed = await waitForDetached(
+          page,
+          "[data-settings-erase-dialog]",
+          3000,
+        );
+        const eraseRestore = await page.evaluate(() => {
+          const active = document.activeElement;
+          return {
+            restored:
+              active instanceof HTMLElement &&
+              active.matches("[data-settings-erase]"),
+            inertCount: document.querySelectorAll("[inert]").length,
+          };
+        });
+        checker.check(
+          "Escape closes the Settings erase dialog and restores focus",
+          eraseClosed && eraseRestore.restored,
+          JSON.stringify(eraseRestore),
+        );
+        checker.check(
+          "Settings erase modal cleanup removes inert from the background",
+          eraseRestore.inertCount === 0,
+          `remaining inert=${eraseRestore.inertCount}`,
+        );
+      }
+    }
+  } catch (error) {
+    checker.fail("behavior suite unexpected error", String(error));
+  } finally {
+    checkHandleErrors(handle, checker, context, "behavior handle");
+    await handle.close().catch(() => undefined);
+  }
+}
+
+export const accessibilitySuite: BrowserSuite = {
+  name: "accessibility",
+  async run(context: BrowserSuiteContext): Promise<SuiteReport> {
+    const checker = createChecker("accessibility");
+    context.log("accessibility: running axe scans across shells and settings");
+    await runAxeChecks(context, checker);
+    context.log("accessibility: running keyboard, dialog, and announcement checks");
+    await runBehaviorChecks(context, checker);
+    context.log(
+      `accessibility: ${checker.report.passed}/${checker.report.checks} checks passed`,
+    );
+    return checker.report;
+  },
+};
