@@ -39,6 +39,9 @@ feature work on top of a broken starting state.
   narrow supporting fix.
 - Do not silently change verification rules during implementation.
 - Prefer durable repo artifacts over chat summaries.
+- After completing a task from `feature_list.json`, always commit the work
+  (including `feature-events.jsonl` for any state change) and push it to the
+  remote repository (`git push`). Do not leave completed task work only local.
 
 ## Required Artifacts
 
@@ -58,6 +61,7 @@ A feature is done only when all of the following are true:
 - the required verification actually ran
 - evidence is recorded in `feature_list.json` or `claude-progress.md`
 - the repository remains restartable from the standard startup path
+- the commit is pushed to the remote repository
 
 ## End Of Session
 
@@ -67,5 +71,6 @@ Before ending a session:
 2. Update `feature_list.json`.
 3. Record any unresolved risk or blocker.
 4. Commit with a descriptive message once the work is in a safe state.
-5. Leave the repo clean enough for the next session to run `./init.sh`
+5. Push the commit to the remote repository (`git push`).
+6. Leave the repo clean enough for the next session to run `./init.sh`
    immediately.
