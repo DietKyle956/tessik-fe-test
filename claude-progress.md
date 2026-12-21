@@ -18,8 +18,8 @@ agents do not update it automatically.
 - Repository root: /home/dietkyle/projects/tessik-fe-test
 - Standard startup path: `./init.sh`
 - Standard verification path: `./init.sh` (runs `verify-state.py`, `bun install --frozen-lockfile`, `bun run typecheck`, `bun test`, `bun run build` in `desktop/ui`)
-- Current highest-priority unfinished feature: fe-024 Fix blocky particle rendering in Listening and Thinking states
-- Next three queued features: fe-024 particle blockiness, fe-025 3D shape in Listening/Thinking, fe-026 particle field size and density
+- Current highest-priority unfinished feature: fe-025 Preserve 3D volume in Listening and Thinking states
+- Next three queued features: fe-025 3D shape in Listening/Thinking, fe-026 particle field size and density, fe-020 Settings page
 - Current blocker: none
 
 ## Session Log
@@ -299,3 +299,15 @@ agents do not update it automatically.
 - Files or artifacts updated: feature_list.json; claude-progress.md
 - Known risk or unresolved issue: fe-024 notes candidate causes for dense-state blockiness (additive overdraw saturation, sprite footprint/filtering, per-particle opacity, near/far shell overlap) but the root cause has not been diagnosed yet; fe-025 notes current `targetLoosenessForState` returns 0 for Listening and Thinking so all particles sit on exact radius 1.5, likely contributing to the flat read.
 - Next best step: Start fe-024 (Fix blocky particle rendering in Listening and Thinking states).
+
+### Session 024
+
+- Date: 2026-12-21
+- Goal: Complete fe-024 - fix blocky particle rendering in Listening and Thinking states without changing Idle's look or state timing/color/motion logic.
+- Completed: Replaced the 64px radial CanvasTexture point sprite in `desktop/ui/src/particles/engine.ts` with an analytic circular fragment alpha (`SOFT_PARTICLE_FRAGMENT` replacing `#include <map_particle_fragment>`, throwing on Three shader drift, cache key `tessik-soft-particle-v1`); removed `PARTICLE_TEXTURE_SIZE`, `createSoftParticleTexture`, `particleTexture`, `map`, and texture disposal. Added `desktop/ui/src/particles/particleAppearance.ts` + `particleAppearance.test.ts` (`PARTICLE_IDLE_OPACITY=0.9`, `PARTICLE_DENSE_OPACITY=0.2`, `particleMaterialOpacity` convex mapping) and wired `applyMaterialOpacity` into `writeReducedFrame`, `writeNormalFrame`, and `tick` after `advanceStateTransition`. Dense opacity left at 0.2 because dense/pulse/ripple/DPR/reduced frames measured zero clipped pixels.
+- Verification run: `cd desktop/ui && bun run typecheck && bun test && bun run build`; `./init.sh`; Chromium 155.0.8059.84 headless driven through CDP against Vite dev `http://127.0.0.1:5173/` at 1280x800 (DPR 1/2, normal and `prefers-reduced-motion: reduce`), forcing states through `[data-prototype-state]` controls; Python pixel probe/crop analysis under `/tmp/fe024-smoke` (not committed).
+- Evidence captured: strict `tsc --noEmit` exit 0; 1094 Bun tests pass / 0 fail across 52 files (277,447 expect calls; +4 particleAppearance tests, existing pulse/ripple/state tests green); Vite build succeeds (86 modules); `./init.sh` and `verify-state.py` pass. Chromium smoke zero app console/page errors (only browser favicon.ico 404 excluded as in prior smokes). Canvas particle-only captures (`.shell-stage-content` hidden to isolate the canvas from UI overlay text): Listening settled at 0/2.5/5s clipped fraction 0.000000 (0 px >=254 in central 0.8 field disc), Thinking settled at 0/0.75/1.5/2.25/3s 0.000000, Listening->Thinking transition 150/300/450ms 0.000000, reduced-motion Listening/Thinking frames 0.000000 and two captures 300ms apart pixel-identical, DPR1/2 Listening/Thinking both 0.000000 with field CSS footprint 286.00x286.00 vs 286.00x286.00 (listening 0.00%) and 290.00x290.00 vs 286.00x286.00 (thinking 1.38%, under 2%). Pulse mean RGB red changes 67.34 (trough) -> 82.49 (peak) -> 70.76 (trough) with 0 clipped; ripple frame mean abs diffs 1.11-1.81 with 0 clipped and smooth mean RGB variation. Radial ring-sector luminance deviation <2% on dense frames; 4x limb zooms show smooth circular fringe with no square halos/quad edges.
+- Commits: (recorded in this session commit)
+- Files or artifacts updated: desktop/ui/src/particles/engine.ts; desktop/ui/src/particles/particleAppearance.ts; desktop/ui/src/particles/particleAppearance.test.ts; claude-progress.md; feature_list.json; feature-events.jsonl
+- Known risk or unresolved issue: Idle keeps its mandated 0.9 opacity and pre-existing additive red-channel saturation in the central disc (~19.9% of pixels with a channel >=254 in the Idle settled frame), so Idle-weight-dominated transition frames (Idle->Listening at ~150ms 6.9%; Thinking->Idle at ~150/300/450ms 1.4%/17.0%/20.0%) inherit that unchanged Idle look; these are not dense-state clipping and cannot be removed without changing Idle's look. Dense Listening/Thinking frames and dense-to-dense transitions are entirely clip-free at 0.2, so the 0.16/0.12 fallback was not applied. Canvas crops/limb zooms were inspected programmatically (radial symmetry, clipping, ASCII luminance) rather than by human visual review.
+- Next best step: Start fe-025 (Preserve 3D volume in Listening and Thinking instead of flattening to 2D).

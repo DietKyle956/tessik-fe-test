@@ -8,6 +8,7 @@ import {
   createIdleMotionParams,
   writeIdlePositions,
 } from "./idleMotion";
+import { particleMaterialOpacity } from "./particleAppearance";
 import {
   targetLoosenessForState,
   writeParticleStateColors,
@@ -32,38 +33,12 @@ import type {
 import type { ParticleState, ParticleStageController } from "./types";
 
 const MAX_FRAME_DELTA_SECONDS = 0.1;
-const PARTICLE_TEXTURE_SIZE = 64;
-
-function createSoftParticleTexture(doc: Document): THREE.CanvasTexture {
-  const canvas = doc.createElement("canvas");
-  canvas.width = PARTICLE_TEXTURE_SIZE;
-  canvas.height = PARTICLE_TEXTURE_SIZE;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) {
-    throw new Error("Unable to create 2D context for particle texture");
-  }
-
-  const radius = PARTICLE_TEXTURE_SIZE / 2;
-  const gradient = ctx.createRadialGradient(
-    radius,
-    radius,
-    0,
-    radius,
-    radius,
-    radius,
-  );
-  gradient.addColorStop(0, "rgba(255, 255, 255, 1)");
-  gradient.addColorStop(0.45, "rgba(255, 255, 255, 0.65)");
-  gradient.addColorStop(1, "rgba(255, 255, 255, 0)");
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, PARTICLE_TEXTURE_SIZE, PARTICLE_TEXTURE_SIZE);
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.generateMipmaps = false;
-  texture.minFilter = THREE.LinearFilter;
-  return texture;
-}
+const SOFT_PARTICLE_FRAGMENT = `
+float particleRadius = length(gl_PointCoord - vec2(0.5));
+diffuseColor.a *= 1.0 - smoothstep(0.18, 0.5, particleRadius);
+`;
+const MAP_PARTICLE_FRAGMENT_INCLUDE = "#include <map_particle_fragment>";
+const SOFT_PARTICLE_CACHE_KEY = "tessik-soft-particle-v1";
 
 function parseStateColor(hex: string): ParticleRgb {
   const color = new THREE.Color(hex);
@@ -120,10 +95,8 @@ export function createParticleStage(
   colorAttribute.setUsage(THREE.DynamicDrawUsage);
   geometry.setAttribute("color", colorAttribute);
 
-  const particleTexture = createSoftParticleTexture(doc);
   const material = new THREE.PointsMaterial({
     size: tokens.particleSize,
-    map: particleTexture,
     vertexColors: true,
     sizeAttenuation: true,
     transparent: true,
@@ -131,6 +104,18 @@ export function createParticleStage(
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
+  material.onBeforeCompile = (shader) => {
+    if (!shader.fragmentShader.includes(MAP_PARTICLE_FRAGMENT_INCLUDE)) {
+      throw new Error(
+        "PointsMaterial fragment shader is missing map_particle_fragment",
+      );
+    }
+    shader.fragmentShader = shader.fragmentShader.replace(
+      MAP_PARTICLE_FRAGMENT_INCLUDE,
+      SOFT_PARTICLE_FRAGMENT,
+    );
+  };
+  material.customProgramCacheKey = () => SOFT_PARTICLE_CACHE_KEY;
 
   const points = new THREE.Points(geometry, material);
   scene.add(points);
@@ -160,6 +145,10 @@ export function createParticleStage(
     lastWrittenIdle = weights.idle;
     lastWrittenListening = weights.listening;
     lastWrittenThinking = weights.thinking;
+  };
+
+  const applyMaterialOpacity = (weights: ParticleStateWeights): void => {
+    material.opacity = particleMaterialOpacity(weights);
   };
 
   const writePositions = (weights: ParticleStateWeights): void => {
@@ -210,6 +199,7 @@ export function createParticleStage(
       colorArray,
     );
     colorAttribute.needsUpdate = true;
+    applyMaterialOpacity(transition.weights);
     recordWrittenWeights(transition.weights);
   };
 
@@ -217,6 +207,7 @@ export function createParticleStage(
     const weights = transition.weights;
     writePositions(weights);
     writeColors(weights);
+    applyMaterialOpacity(weights);
     recordWrittenWeights(weights);
   };
 
@@ -289,6 +280,7 @@ export function createParticleStage(
     elapsedSeconds += delta;
     listeningElapsedSeconds += delta;
     const weights = advanceStateTransition(transition, delta);
+    applyMaterialOpacity(weights);
     const weightsChanged =
       lastWrittenIdle === null ||
       lastWrittenListening === null ||
@@ -397,7 +389,6 @@ export function createParticleStage(
     scene.remove(points);
     geometry.dispose();
     material.dispose();
-    particleTexture.dispose();
     renderer.dispose();
     if (typeof renderer.forceContextLoss === "function") {
       renderer.forceContextLoss();
