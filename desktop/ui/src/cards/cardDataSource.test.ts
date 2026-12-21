@@ -40,6 +40,12 @@ import type {
   SteerDroneResult,
   TaskTimelineEntry,
 } from "../tasks/taskWire";
+import type {
+  SettingsCommand,
+  SettingsCommandResult,
+  SettingsOverview,
+  SettingsReadOutcome,
+} from "../settings/settingsWire";
 import { createTransportCardDataSource } from "./cardDataSource";
 
 async function readFixture(name: string): Promise<unknown> {
@@ -257,6 +263,16 @@ class FakeTransport implements HubTransport {
   async cancelDrone(
     _command: CancelDroneCommand,
   ): Promise<CardReadOutcome<CancelDroneResult>> {
+    return { kind: "error", error: TRANSPORT_ERROR };
+  }
+
+  async fetchSettingsOverview(): Promise<SettingsReadOutcome<SettingsOverview>> {
+    return { kind: "error", error: TRANSPORT_ERROR };
+  }
+
+  async sendSettingsCommand(
+    _command: SettingsCommand,
+  ): Promise<SettingsReadOutcome<SettingsCommandResult>> {
     return { kind: "error", error: TRANSPORT_ERROR };
   }
 }

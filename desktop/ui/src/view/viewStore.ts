@@ -79,6 +79,7 @@ export interface SnapshotEntities {
   tasks?: readonly unknown[];
   drones?: readonly unknown[];
   sessions?: readonly unknown[];
+  devices?: readonly unknown[];
 }
 
 export interface ViewStoreState {
@@ -104,6 +105,11 @@ export interface ViewStoreState {
   reconnectCount: number;
   setStatus(status: ViewConnectionStatus): void;
   applySnapshot(snapshot: Snapshot, entities?: SnapshotEntities): void;
+  applyHubName(hubName: string): void;
+  applyProjectSettings(
+    projectId: string,
+    patch: { name?: string; autonomy?: string },
+  ): void;
   applyEvent(event: ViewEvent): EventApplyResult;
   applyActivityEvents(records: readonly ActivityEventRecord[]): void;
   applyActivityEvent(record: ActivityEventRecord): EventApplyResult;
@@ -441,6 +447,37 @@ function isSameCardDetail(
   return true;
 }
 
+interface ProjectSettingsPatch {
+  name?: string;
+  autonomy?: string;
+}
+
+function applyProjectPatchToEntry(
+  entry: unknown,
+  projectId: string,
+  patch: ProjectSettingsPatch,
+): { matched: boolean; changed: boolean; value: unknown } {
+  if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+    return { matched: false, changed: false, value: entry };
+  }
+  const parsed = parseProjectRecord(entry);
+  if (parsed === null || parsed.id !== projectId) {
+    return { matched: false, changed: false, value: entry };
+  }
+  const record = entry as Record<string, unknown>;
+  let changed = false;
+  const next: Record<string, unknown> = { ...record };
+  if (patch.name !== undefined && record.name !== patch.name) {
+    next.name = patch.name;
+    changed = true;
+  }
+  if (patch.autonomy !== undefined && record.autonomy !== patch.autonomy) {
+    next.autonomy = patch.autonomy;
+    changed = true;
+  }
+  return { matched: true, changed, value: changed ? next : entry };
+}
+
 export function createViewStore(): ViewStore {
   return createStore<ViewStoreState>((set, get) => ({
     ...createInitialData(),
@@ -457,6 +494,7 @@ export function createViewStore(): ViewStore {
       const tasks = entities?.tasks ?? snapshot.tasks;
       const drones = entities?.drones ?? snapshot.drones;
       const sessions = entities?.sessions ?? snapshot.sessions;
+      const devices = entities?.devices ?? snapshot.devices;
       set({
         hubName: snapshot.hubName,
         protocolVersion: snapshot.protocolVersion,
@@ -468,12 +506,75 @@ export function createViewStore(): ViewStore {
         tasks: [...tasks] as unknown as TaskSnapshot[],
         drones: [...drones] as unknown as DroneSnapshot[],
         sessions: [...sessions] as unknown as SessionSnapshot[],
-        devices: [...snapshot.devices],
+        devices: [...devices] as unknown as DeviceSnapshot[],
         standingDirections: [...snapshot.standingDirections],
         activityEvents: [],
         conversationItems: [],
         conversationStatus: "idle",
         error: null,
+      });
+    },
+
+    applyHubName(hubName) {
+      const state = get();
+      if (state.hubName === hubName) {
+        return;
+      }
+      const snapshot =
+        state.snapshot === null
+          ? null
+          : {
+              ...state.snapshot,
+              hubName,
+              settings: { ...state.snapshot.settings, hubName },
+            };
+      set({ hubName, snapshot });
+    },
+
+    applyProjectSettings(projectId, patch) {
+      if (patch.name === undefined && patch.autonomy === undefined) {
+        return;
+      }
+      const state = get();
+      let found = false;
+      let projectsChanged = false;
+      const projects = state.projects.map((entry) => {
+        const result = applyProjectPatchToEntry(entry, projectId, patch);
+        if (!result.matched) {
+          return entry;
+        }
+        found = true;
+        if (result.changed) {
+          projectsChanged = true;
+        }
+        return result.value as ProjectSnapshot;
+      });
+      if (!found) {
+        return;
+      }
+      let snapshot = state.snapshot;
+      let snapshotChanged = false;
+      if (snapshot !== null) {
+        const snapshotProjects = snapshot.projects.map((entry) => {
+          const result = applyProjectPatchToEntry(entry, projectId, patch);
+          if (!result.matched) {
+            return entry;
+          }
+          if (result.changed) {
+            snapshotChanged = true;
+          }
+          return result.value as ProjectSnapshot;
+        });
+        if (snapshotChanged) {
+          snapshot = { ...snapshot, projects: snapshotProjects };
+        }
+      }
+      if (!projectsChanged && !snapshotChanged) {
+        return;
+      }
+      set({
+        ...(projectsChanged ? { projects } : {}),
+        ...(snapshotChanged ? { snapshot } : {}),
       });
     },
 

@@ -69,6 +69,16 @@ import type {
   SendMessageCommand,
 } from "../composer/composerState";
 import {
+  parseSettingsCommandResult,
+  parseSettingsOverview,
+} from "../settings/settingsModel";
+import type {
+  SettingsCommand,
+  SettingsCommandResult,
+  SettingsOverview,
+  SettingsReadOutcome,
+} from "../settings/settingsWire";
+import {
   parseConversationStreamEvent,
   parseConversationTranscript,
 } from "../conversation/conversationModel";
@@ -149,6 +159,10 @@ export interface HubTransport {
   sendMessage(
     command: SendMessageCommand,
   ): Promise<CardReadOutcome<SendMessageResult>>;
+  fetchSettingsOverview(): Promise<SettingsReadOutcome<SettingsOverview>>;
+  sendSettingsCommand(
+    command: SettingsCommand,
+  ): Promise<SettingsReadOutcome<SettingsCommandResult>>;
 }
 
 export interface HubTransportOptions {
@@ -178,6 +192,15 @@ interface ActiveSession {
 }
 
 const FATAL_CLOSE_CODES: ReadonlySet<number> = new Set([4400, 4401, 4403]);
+const SETTINGS_COMMAND_TYPES: Readonly<Record<string, true>> = {
+  set_model_role: true,
+  provider_sign_in: true,
+  start_device_pairing: true,
+  respond_device_pairing: true,
+  revoke_device: true,
+  update_project: true,
+  erase_all_data: true,
+};
 const GENERATED_ACTIVITY_EVENT_TYPES: Readonly<Record<string, true>> = {
   card_created: true,
   card_answered: true,
@@ -194,6 +217,22 @@ function isObjectRecord(value: unknown): value is Record<string, unknown> {
 
 function invalidResponseMessage(label: string, reason: string): string {
   return `invalid ${label} response: ${reason}`;
+}
+
+function validateSettingsCommand(command: unknown): string | null {
+  if (!isObjectRecord(command)) {
+    return "command is not an object";
+  }
+  if (
+    typeof command["type"] !== "string" ||
+    SETTINGS_COMMAND_TYPES[command["type"]] !== true
+  ) {
+    return "unknown settings command type";
+  }
+  if (!isObjectRecord(command["content"])) {
+    return "command content is not an object";
+  }
+  return null;
 }
 
 function invalidResponseError(
@@ -721,6 +760,7 @@ export function createHubTransport(
             tasks: readArray("tasks"),
             drones: readArray("drones"),
             sessions: readArray("sessions"),
+            devices: readArray("devices"),
           },
         };
       } catch (error) {
@@ -1617,6 +1657,128 @@ export function createHubTransport(
     }
   }
 
+  async function fetchSettingsOverview(): Promise<
+    SettingsReadOutcome<SettingsOverview>
+  > {
+    return await fetchCardResource(
+      "/api/settings",
+      parseSettingsOverview,
+      "settings",
+    );
+  }
+
+  async function sendSettingsCommand(
+    command: SettingsCommand,
+  ): Promise<SettingsReadOutcome<SettingsCommandResult>> {
+    const validationError = validateSettingsCommand(command as unknown);
+    if (validationError !== null) {
+      return {
+        kind: "error",
+        error: {
+          code: "invalid_command",
+          message: validationError,
+          retryable: false,
+          generic: false,
+        },
+      };
+    }
+
+    let configValue: HubConnectionConfig;
+    try {
+      configValue = await loadConfig();
+    } catch (error) {
+      return {
+        kind: "error",
+        error: mapException(error, config?.token ?? ""),
+      };
+    }
+
+    const commandId = generateCommandId();
+    const requestBody = `${JSON.stringify({ commandId, command })}\n`;
+
+    try {
+      const response = await host.fetch({
+        method: "POST",
+        url: buildHttpUrl(configValue, "/api/commands"),
+        headers: {
+          Authorization: `Bearer ${configValue.token}`,
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: requestBody,
+      });
+      if (response.status !== 200) {
+        return {
+          kind: "error",
+          error: mapHttpError(response.bodyText, configValue.token),
+        };
+      }
+
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(response.bodyText);
+      } catch (error) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            "settings command",
+            errorMessage(error),
+            configValue.token,
+          ),
+        };
+      }
+      if (!isObjectRecord(parsed)) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            "settings command",
+            "response is not an object",
+            configValue.token,
+          ),
+        };
+      }
+      if (parsed["commandId"] !== commandId) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            "settings command",
+            "command response id mismatch",
+            configValue.token,
+          ),
+        };
+      }
+      const result = parsed["result"];
+      if (!isObjectRecord(result)) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            "settings command",
+            "result is not an object",
+            configValue.token,
+          ),
+        };
+      }
+      try {
+        const validated = parseSettingsCommandResult(command, result);
+        return { kind: "ok", value: validated };
+      } catch (error) {
+        return {
+          kind: "error",
+          error: invalidResponseError(
+            "settings command",
+            errorMessage(error),
+            configValue.token,
+          ),
+        };
+      }
+    } catch (error) {
+      return {
+        kind: "error",
+        error: mapException(error, configValue.token),
+      };
+    }
+  }
+
   async function fetchTaskTimeline(
     taskId: string,
   ): Promise<TaskReadOutcome<readonly TaskTimelineEntry[]>> {
@@ -2274,5 +2436,7 @@ export function createHubTransport(
     fetchConversationTranscript,
     setConversationSession,
     sendMessage,
+    fetchSettingsOverview,
+    sendSettingsCommand,
   };
 }

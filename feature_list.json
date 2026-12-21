@@ -602,7 +602,7 @@
       "area": "settings",
       "title": "Build the Settings page with sub-navigation",
       "user_visible_behavior": "Settings is one keyboard-navigable page with sub-navigation for General (Hub name), Model roles, Providers (status and sign-in), Projects, Devices (Neural Lace pairing and revocation, relay status), and Data (confirmed erase all data). There is no Appearance section. Secret handling and provider detail stay owned by the backend, Device flow by TES-16, and Project detail by TES-17. Destructive actions require explicit confirmation dialogs with plain-language consequences, and open_provider_settings deep-links to the matching section.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Open Settings and verify all six sub-navigation sections render and are keyboard navigable, with no Appearance section.",
         "Change Hub name in General and confirm the update reflects in the UI through the contract.",
@@ -610,8 +610,12 @@
         "Verify Devices pairing/revocation and relay status, Projects fields, and Data erase all data confirmation before sending the command.",
         "Verify an open_provider_settings Card effect opens Settings on the matching provider section."
       ],
-      "evidence": [],
-      "notes": "ADR 0009 Settings, composer, and notifications; ADR 0010 pairing and revocation UI; ADR 0011 secrets; ADR 0012 Projects and credential status. Appearance is absent because V1 is locked dark; View menu zoom covers text scaling."
+      "evidence": [
+        "[2026-12-21T17:16:16Z] tokens:check/messages:check up to date; strict tsc --noEmit exit 0; 1203 Bun tests pass / 0 fail across 56 files (361,959 expect calls; +48 settings tests); Vite build succeeds (93 modules; 75.28 kB CSS / 1052.53 kB main); ./init.sh verify-state passes.",
+        "[2026-12-21T17:16:16Z] Headless Chromium mock-Hub smoke on Vite dev (1440x900): six tabs in order no Appearance with ARIA tablist and Arrow/Home/End navigation; composer hidden; Bearer GET /api/settings; General Hub name saved via contract set_hub_name and reflected in header; four model roles with sub_mind locked local_jev and set_model_role; Providers configured/verification with secrets never rendered, provider_sign_in opens auth flow; Projects fields and update_project reflected in header focus; Devices relay status, pairing link+expiry, pending Allow/Deny, revoke confirmation then command, revoked state; Data erase confirmation with no command until confirm and single erase_all_data; open_provider_settings Card action posts answer_card and opens Settings Providers; zero app console errors.",
+        "[2026-12-21T17:16:16Z] Geometry: content rail 461px, Settings stage 428x760 inside rail, six tabs 128x38, single active panel, no horizontal overflow; feature state verified."
+      ],
+      "notes": "ADR 0009 Settings, composer, and notifications; ADR 0010 pairing and revocation UI; ADR 0011 secrets; ADR 0012 Projects and credential status. Appearance is absent because V1 is locked dark; View menu zoom covers text scaling.\n[2026-12-21T17:07:02Z] Session 034: implementing Settings page with sub-navigation and settings flows."
     },
     {
       "id": "fe-021",

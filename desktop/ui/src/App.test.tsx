@@ -18,6 +18,7 @@ import {
 import { formatMessage, getMessage } from "./generated/messages";
 import type { ShellMenuAction } from "./shell/menuBridge";
 import {
+  SHELL_PREFERENCES_KEY,
   createShellState,
   getRailActiveDestination,
   isComposerVisible,
@@ -51,6 +52,29 @@ function seededSnapshot(): Snapshot {
 
 function renderApp(store?: ViewStore): string {
   return renderToStaticMarkup(<App viewStore={store} />);
+}
+
+function withStoredDestination<T>(destination: string, run: () => T): T {
+  const globalScope = globalThis as { window?: unknown };
+  const previousWindow = globalScope.window;
+  globalScope.window = {
+    localStorage: {
+      getItem: (key: string) =>
+        key === SHELL_PREFERENCES_KEY
+          ? JSON.stringify({ destination, projectFocus: null })
+          : null,
+      setItem: () => undefined,
+    },
+  };
+  try {
+    return run();
+  } finally {
+    if (previousWindow === undefined) {
+      delete globalScope.window;
+    } else {
+      globalScope.window = previousWindow;
+    }
+  }
 }
 
 function composerForm(html: string): string {
@@ -482,6 +506,32 @@ describe("App shell", () => {
     expect(html).toContain("data-cards-stage");
     expect(html).toContain(decisionCardFixture.title);
     expect(html).not.toContain("data-activity-error");
+  });
+
+  test("renders SettingsStage in the shell when Settings is the stored destination", () => {
+    const store = createViewStore();
+    store.getState().setStatus("live");
+    store.getState().applySnapshot({
+      ...snapshotFixture,
+      cards: [],
+      projects: [],
+      tasks: [],
+      drones: [],
+      sessions: [],
+    });
+
+    const html = withStoredDestination("settings", () => renderApp(store));
+
+    expect(html).toContain('data-shell-view="settings"');
+    expect(html).toContain('data-settings-section="general"');
+    expect(html).not.toContain("data-settings-placeholder");
+    expect(html).not.toContain("data-composer");
+    expect(html).not.toContain("data-cards-stage");
+    expect(html).toContain(getMessage("settings.subnav.label"));
+    expect(html).toContain(getMessage("settings.section.general"));
+    expect(html).toMatch(
+      /<button(?=[^>]*class="shell-rail-item")(?=[^>]*data-shell-destination="settings")(?=[^>]*aria-current="page")[^>]*>/,
+    );
   });
 });
 

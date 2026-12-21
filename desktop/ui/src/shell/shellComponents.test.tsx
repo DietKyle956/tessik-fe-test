@@ -359,45 +359,39 @@ describe("ShellStage", () => {
     expect(focusedHtml).not.toContain("data-stage-empty");
   });
 
-  test("renders an honest settings placeholder with all planned sections in order", () => {
+  test("renders supplied settings content inside the settings destination panel", () => {
+    const html = renderToStaticMarkup(
+      <ShellStage
+        {...baseProps}
+        view="settings"
+        settingsSection="modelRoles"
+        settingsContent={<div data-test-settings="">settings content</div>}
+      />,
+    );
+
+    expect(html).toContain("data-test-settings");
+    expect(html).toContain(getMessage("shell.destination.settings"));
+    expect(html).toContain('data-settings-section="modelRoles"');
+    expect(html).toMatch(
+      /<section(?=[^>]*class="shell-stage-content")(?=[^>]*data-shell-destination="settings")[^>]*>/,
+    );
+    expect(html.indexOf('class="shell-stage-body"')).toBeLessThan(
+      html.indexOf("data-test-settings"),
+    );
+    expect(html).not.toContain("data-settings-placeholder");
+    expect(html).not.toContain("data-settings-planned");
+    expect(html.toLowerCase()).not.toContain("appearance");
+    expect(html).not.toContain("data-composer-region");
+    expect(html).not.toContain("data-stage-empty");
+  });
+
+  test("renders no placeholder when settings content is not supplied", () => {
     const html = renderToStaticMarkup(
       <ShellStage {...baseProps} view="settings" />,
     );
 
-    expect(html).toContain('data-settings-placeholder=""');
-    expect(html).toContain(getMessage("settings.placeholder.description"));
-    expect(html).toContain("data-settings-placeholder-status");
-    expect(html).toContain(getMessage("settings.placeholder.status"));
-
-    const planned = [...html.matchAll(/data-settings-planned="([^"]+)"/g)].map(
-      (match) => match[1],
-    );
-    expect(planned).toEqual([
-      "general",
-      "modelRoles",
-      "providers",
-      "projects",
-      "devices",
-      "data",
-    ]);
-
-    const labels = [
-      getMessage("settings.section.general"),
-      getMessage("settings.section.modelRoles"),
-      getMessage("settings.section.providers"),
-      getMessage("settings.section.projects"),
-      getMessage("settings.section.devices"),
-      getMessage("settings.section.data"),
-    ];
-    const positions = labels.map((label) => html.indexOf(label));
-    for (const position of positions) {
-      expect(position).toBeGreaterThan(-1);
-    }
-    for (let index = 1; index < positions.length; index += 1) {
-      expect(positions[index]!).toBeGreaterThan(positions[index - 1]!);
-    }
-
-    expect(html).not.toContain("data-composer-region");
+    expect(html).not.toContain("data-settings-placeholder");
+    expect(html).not.toContain("data-settings-planned");
     expect(html).not.toContain("data-stage-empty");
   });
 
