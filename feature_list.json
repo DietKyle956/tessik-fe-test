@@ -666,15 +666,20 @@
       "area": "quality",
       "title": "Add frontend verification gates for contract, containment, accessibility, and browser smoke",
       "user_visible_behavior": "The standard verification path runs Bun unit/component tests plus a browser test suite covering contract fixture round-trips, token and message drift, particle state behaviors and transitions, Card containment, bridge protocol, keyboard traversal, contrast and accessibility, notification decision-only behavior, and generated-artifact drift so regressions fail CI.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "From a clean install, run the standard frontend test command and confirm all suites pass.",
         "Introduce deliberate token, message, or contract drift and confirm the gate fails.",
         "Run the particle state, containment, and accessibility browser tests against the built UI and confirm they pass.",
         "Run ./init.sh after tests and confirm the repository remains restartable."
       ],
-      "evidence": [],
-      "notes": "ADR 0009 Interfaces and consequences test list; docs/architecture/workspace.md CI runs cargo xtask check-gen plus bun install --frozen-lockfile and bun test for desktop/ui. This repo's existing desktop/ui package uses bun test; docs/research mentions Vitest/Playwright as options for a web/ folder that ADR 0009 replaced. Particle tests cover idle drift, listening density/static pulse, thinking ripple/color sync, and precedence transitions."
+      "evidence": [
+        "[2026-12-21T19:04:35Z] Local contract mirror gate: contract:mirror:check ok (80 files); deliberate token/message/contract/fixture drift each caused exit 1 and was restored cleanly.",
+        "[2026-12-21T19:04:35Z] Standard verification path ./init.sh passes: frozen install, verify:drift (tokens/messages/bridge/contract mirror), strict tsc, 1259 Bun tests across 61 files (362656 expect calls), verify-state replay clean.",
+        "[2026-12-21T19:04:35Z] Built-UI Playwright browser suite 201/201 checks across 4 suites against Vite production build + built containment/bridge harness: particles 44/44, accessibility 119/119 (clean axe scans on all destinations/settings/palette, zero console/page errors), notifications 18/18, containment-bridge 20/20 (6 containment cases, 204 case checks, 29 bridge checks).",
+        "[2026-12-21T19:04:35Z] CI workflow .github/workflows/verify.yml installs Playwright Chromium and runs ./init.sh; package scripts verify:drift/test:browser/verify added; tsconfig includes scripts and browser-tests."
+      ],
+      "notes": "ADR 0009 Interfaces and consequences test list; docs/architecture/workspace.md CI runs cargo xtask check-gen plus bun install --frozen-lockfile and bun test for desktop/ui. This repo's existing desktop/ui package uses bun test; docs/research mentions Vitest/Playwright as options for a web/ folder that ADR 0009 replaced. Particle tests cover idle drift, listening density/static pulse, thinking ripple/color sync, and precedence transitions.\n[2026-12-21T18:38:00Z] Session 037: implement durable frontend verification gates (drift checks, built-UI browser suite, CI)\n[2026-12-21T19:04:35Z] Session 037: durable gates wired into standard verification path and CI"
     }
   ]
 }

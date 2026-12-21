@@ -7,7 +7,7 @@ cd "$ROOT_DIR"
 
 # Desktop UI toolchain (Bun, Vite, React 19, strict TypeScript).
 INSTALL_CMD=(bash -c 'cd desktop/ui && bun install --frozen-lockfile')
-VERIFY_CMD=(bash -c 'cd desktop/ui && bun run typecheck && bun test && bun run build')
+VERIFY_CMD=(bash -c 'cd desktop/ui && bun run verify')
 START_CMD=(bash -c 'cd desktop/ui && exec bun run dev -- --host 127.0.0.1')
 
 echo "==> Working directory: $PWD"

@@ -13,8 +13,14 @@
     "messages:gen": "bun scripts/gen-messages.ts",
     "messages:check": "bun scripts/gen-messages.ts --check",
     "contract:check": "bun scripts/check-contract.ts",
+    "contract:mirror:check": "bun scripts/check-contract-mirror.ts",
+    "contract:mirror:gen": "bun scripts/check-contract-mirror.ts --write",
     "bridge:check": "bun scripts/check-bridge.ts",
-    "bridge:gen": "bun scripts/build-bridge.ts"
+    "bridge:gen": "bun scripts/build-bridge.ts",
+    "verify:drift": "bun run tokens:check && bun run messages:check && bun run bridge:check && bun run contract:mirror:check",
+    "test:browser": "bun browser-tests/run.ts",
+    "verify": "bun run verify:drift && bun run typecheck && bun test && bun run test:browser",
+    "browser:install": "playwright install --with-deps chromium"
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",
@@ -33,6 +39,8 @@
     "@types/react-dom": "19.3.0",
     "@types/three": "0.162.0",
     "@vitejs/plugin-react": "6.3.1",
+    "axe-core": "4.13.0",
+    "playwright": "1.66.0",
     "typescript": "7.1.2",
     "vite": "8.4.4"
   }
