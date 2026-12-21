@@ -1,7 +1,16 @@
 import { SETTINGS_SECTIONS, type SettingsSection } from "../cards/cardWire";
+import type { MessageId } from "../generated/messages";
 
 export type ShellDestination = "cards" | "tasks" | "activity" | "settings";
 export type ShellView = ShellDestination | "conversation";
+
+export const SHELL_VIEW_HEADING_IDS: Record<ShellView, MessageId> = {
+  cards: "shell.destination.cards",
+  tasks: "shell.destination.tasks",
+  activity: "shell.destination.activity",
+  settings: "shell.destination.settings",
+  conversation: "shell.destination.conversation",
+};
 
 export const SHELL_DESTINATIONS: readonly ShellDestination[] = [
   "cards",
@@ -43,11 +52,14 @@ export interface ShellKeyInput {
   isMac: boolean;
 }
 
+export type ShellZoomAction = "in" | "out" | "reset";
+
 export type ShellShortcut =
   | { type: "escape" }
   | { type: "togglePalette" }
   | { type: "navigate"; destination: ShellDestination }
-  | { type: "openConversation" };
+  | { type: "openConversation" }
+  | { type: "zoom"; action: ShellZoomAction };
 
 export interface ShellPreferences {
   destination: ShellDestination;
@@ -198,6 +210,15 @@ export function resolveShellShortcut(input: ShellKeyInput): ShellShortcut | null
     return null;
   }
   const key = input.key.toLowerCase();
+  if (key === "=" || key === "+") {
+    return { type: "zoom", action: "in" };
+  }
+  if (key === "-" || key === "_") {
+    return { type: "zoom", action: "out" };
+  }
+  if (key === "0") {
+    return { type: "zoom", action: "reset" };
+  }
   if (input.shiftKey) {
     return key === "m" ? { type: "openConversation" } : null;
   }

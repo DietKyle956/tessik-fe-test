@@ -643,7 +643,7 @@
       "area": "accessibility",
       "title": "Implement keyboard navigation, shortcuts, and WCAG 2.2 AA accessibility",
       "user_visible_behavior": "V1 meets WCAG 2.2 AA: contrast floors for all text and state accents, a 2px spice focus outline with 2px offset, full keyboard operability, screen-reader labels and live announcements for Card arrivals and state changes, reduced-motion support, and focus restoration after overlays and view changes. Baseline shortcuts work: Mod+K palette, Mod+1..4 destinations, Mod+, Settings, Mod+Shift+M Conversation, Mod+Enter send (with Enter sending and Shift+Enter newline), [/] Card paging, Mod+F find in the Card stage, Esc closes an overlay or returns from Conversation/Task detail, and Mod++/Mod+-/Mod+0 zoom. Lists and Card actions use Tab/Enter/Space; there are no numeric Card answer shortcuts; the command palette and native menus display shortcut hints.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Run an automated accessibility audit on every destination and verify zero critical or serious violations and computed contrast meets AA.",
         "Keyboard-only walk through Cards, Tasks, Activity, Conversation, Settings, the command palette, and dialogs, verifying every control is reachable and activates with Enter or Space.",
@@ -651,8 +651,14 @@
         "Verify a live announcement fires on new Card arrival and state changes, focus restores after closing overlays or dialogs, and reduced motion disables non-essential motion including particle drift/ripple/pulse.",
         "Verify typing digits while a Card is focused does not answer it."
       ],
-      "evidence": [],
-      "notes": "ADR 0009 Interaction, accessibility, and keyboard. Mod means Cmd on macOS and Ctrl elsewhere. Destructive actions such as dropping a Task or erasing data require explicit confirmation dialogs."
+      "evidence": [
+        "[2026-12-21T18:34:16Z] Automated WCAG 2.2 AA audit (axe-core via headless Chromium) on Cards, Tasks, Activity, Conversation, all six Settings sections, and the command palette: zero critical or serious violations and zero color-contrast violations; custom computed contrast scan of all visible text meets AA thresholds.",
+        "[2026-12-21T18:34:16Z] Keyboard-only walkthrough: 121/121 browser smoke checks including Tab reachability of every control per destination/settings section/palette/dialog, Enter/Space activation of rail, palette, composer, filters, tabs, activity line, settings tabs/provider button, and dialogs, plus dialog focus traps/inert backgrounds/focus restoration and narrow content drawer Escape focus restoration.",
+        "[2026-12-21T18:34:16Z] All baseline shortcuts exercised: Mod+K palette, Mod+1..4 destinations, Mod+, Settings, Mod+Shift+M Conversation, Enter/Mod+Enter send with Shift+Enter newline, [/] Card paging, Mod+F Card find, Esc closes overlay/returns from Conversation/Task detail, Mod++/Mod+-/Mod+0 zoom; palette hints (Ctrl+1..3, Ctrl+,, Ctrl+Shift+M) match native menu accelerators (CmdOrCtrl+1..3, CmdOrCtrl+,, CmdOrCtrl+Shift+M, CmdOrCtrl+=/-/0).",
+        "[2026-12-21T18:34:16Z] Live polite announcements fire on new Card arrival, Card answered/withdrawn, and view changes; focus restores after closing palette, Card expanded/withdraw/find, Task drop/cancel dialogs, Settings revoke/erase dialogs, and Task detail; reduced motion stops particle drift/listening/thinking draws, kills app CSS transitions, and suppresses Card iframe animation; typing digits while a Card is focused sends no answer.",
+        "[2026-12-21T18:34:16Z] Frontend gates: tokens:check, messages:check, bridge:check ok (6222f5067de66bfbf75117968d11268efe50c261b20075cac8795fad2f654b95), strict tsc --noEmit, 1259 Bun tests pass / 0 fail across 61 files (362656 expect calls), Vite build succeeds (102 modules); cargo check clean and 5 Rust tests pass; ./init.sh verify-state passes."
+      ],
+      "notes": "ADR 0009 Interaction, accessibility, and keyboard. Mod means Cmd on macOS and Ctrl elsewhere. Destructive actions such as dropping a Task or erasing data require explicit confirmation dialogs.\n[2026-12-21T18:17:55Z] Starting fe-022: keyboard navigation, shortcuts, WCAG 2.2 AA accessibility.\n[2026-12-21T18:34:16Z] Completed fe-022 keyboard navigation, shortcuts, and WCAG 2.2 AA accessibility with shared modal focus/inert handling, live announcements, destructive confirmations, contrast fixes, and reduced-motion coverage."
     },
     {
       "id": "fe-023",

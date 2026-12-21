@@ -391,6 +391,9 @@ export function renderFrameHostStylesheet(tokens: TokensFile): string {
     `  background: ${selectionBackground};`,
     `  color: ${selectionForeground};`,
     "}",
+    "@media (prefers-reduced-motion: reduce) {",
+    "  *, *::before, *::after { animation: none !important; transition: none !important; }",
+    "}",
   ];
 
   return `${lines.join("\n")}\n`;

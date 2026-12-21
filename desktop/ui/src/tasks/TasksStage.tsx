@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 
+import { useModalFocus } from "../a11y/modalFocus";
 import type { CardSnapshot } from "../contract/generated";
+import { isEditableTarget } from "../lib/keyboard";
 import { deriveCardKind } from "../cards/cardModel";
 import type {
   ArtifactPayload,
@@ -166,6 +169,7 @@ export interface TasksStageProps {
   loading?: boolean;
   error?: boolean;
   onRetry?: () => void;
+  onAnnounce?: (message: string) => void;
 }
 
 function nonEmpty(value: string | null | undefined): string | null {
@@ -500,6 +504,7 @@ function TaskOverview({
     <div
       className="tasks-overview"
       data-task-overview=""
+      role="region"
       aria-label={getMessage("tasks.overview.region")}
     >
       <dl className="tasks-fields">
@@ -764,6 +769,7 @@ function TimelinePanel({
       <div
         className="tasks-timeline"
         data-task-timeline-region=""
+        role="region"
         aria-label={getMessage("tasks.timeline.region")}
       >
         <p className="tasks-quiet" data-task-timeline-loading="">
@@ -777,6 +783,7 @@ function TimelinePanel({
       <div
         className="tasks-timeline"
         data-task-timeline-region=""
+        role="region"
         aria-label={getMessage("tasks.timeline.region")}
       >
         <div className="tasks-error-state" data-task-timeline-error="">
@@ -798,6 +805,7 @@ function TimelinePanel({
       <div
         className="tasks-timeline"
         data-task-timeline-region=""
+        role="region"
         aria-label={getMessage("tasks.timeline.region")}
       >
         <p className="tasks-quiet" data-task-timeline-empty="">
@@ -810,6 +818,7 @@ function TimelinePanel({
     <div
       className="tasks-timeline"
       data-task-timeline-region=""
+      role="region"
       aria-label={getMessage("tasks.timeline.region")}
       data-task-id={task.id}
     >
@@ -901,6 +910,7 @@ function CardsPanel({
       <div
         className="tasks-cards"
         data-task-cards-region=""
+        role="region"
         aria-label={getMessage("tasks.cards.region")}
       >
         <p className="tasks-quiet" data-stage-empty="">
@@ -913,6 +923,7 @@ function CardsPanel({
     <div
       className="tasks-cards"
       data-task-cards-region=""
+      role="region"
       aria-label={getMessage("tasks.cards.region")}
     >
       {scoped.open.length > 0 ? (
@@ -1124,6 +1135,7 @@ function DronesPanel({
       <div
         className="tasks-drones"
         data-task-drones-region=""
+        role="region"
         aria-label={getMessage("tasks.drones.region")}
       >
         <p className="shell-stage-empty" data-stage-empty="">
@@ -1136,6 +1148,7 @@ function DronesPanel({
     <div
       className="tasks-drones"
       data-task-drones-region=""
+      role="region"
       aria-label={getMessage("tasks.drones.region")}
     >
       {ordered.map((drone, index) => (
@@ -1178,6 +1191,23 @@ function TaskActions({
   onSteerSubmit?: () => void;
   onCancelDrone?: () => void;
 }) {
+  const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
+  const cancelDialogRef = useRef<HTMLDivElement | null>(null);
+  const activeDroneId = activeDrone?.id ?? null;
+  const cancelConfirmActive = cancelConfirmOpen && activeDrone !== null;
+
+  useEffect(() => {
+    setCancelConfirmOpen(false);
+  }, [activeDroneId]);
+
+  useModalFocus(cancelDialogRef, cancelConfirmActive, {
+    onEscape: () => {
+      if (!actionPending) {
+        setCancelConfirmOpen(false);
+      }
+    },
+  });
+
   return (
     <section
       className="tasks-actions"
@@ -1258,10 +1288,52 @@ function TaskActions({
               className="tasks-button tasks-button-danger"
               data-task-cancel-drone=""
               disabled={actionPending}
-              onClick={() => onCancelDrone?.()}
+              onClick={() => setCancelConfirmOpen(true)}
             >
               {getMessage("tasks.actions.cancelDrone")}
             </button>
+          </div>
+        </div>
+      ) : null}
+      {cancelConfirmActive ? (
+        <div className="tasks-dialog-backdrop">
+          <div
+            ref={cancelDialogRef}
+            className="tasks-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="task-cancel-drone-title"
+            tabIndex={-1}
+          >
+            <h2 id="task-cancel-drone-title" className="tasks-dialog-title">
+              {getMessage("tasks.actions.cancelDroneConfirmTitle")}
+            </h2>
+            <p className="tasks-dialog-text">
+              {getMessage("tasks.actions.cancelDroneConfirmBody")}
+            </p>
+            <div className="tasks-dialog-buttons">
+              <button
+                type="button"
+                className="tasks-button"
+                data-task-cancel-drone-cancel=""
+                disabled={actionPending}
+                onClick={() => setCancelConfirmOpen(false)}
+              >
+                {getMessage("tasks.actions.cancelDroneCancel")}
+              </button>
+              <button
+                type="button"
+                className="tasks-button tasks-button-danger"
+                data-task-cancel-drone-confirm=""
+                disabled={actionPending}
+                onClick={() => {
+                  setCancelConfirmOpen(false);
+                  onCancelDrone?.();
+                }}
+              >
+                {getMessage("tasks.actions.cancelDroneConfirm")}
+              </button>
+            </div>
           </div>
         </div>
       ) : null}
@@ -1282,18 +1354,32 @@ function DropConfirmDialog({
   onCancel?: () => void;
   onConfirm?: () => void;
 }) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useModalFocus(dialogRef, true, {
+    onEscape: () => {
+      if (!pending) {
+        onCancel?.();
+      }
+    },
+  });
   return (
     <div className="tasks-dialog-backdrop">
       <div
+        ref={dialogRef}
         className="tasks-dialog"
         role="dialog"
         aria-modal="true"
         aria-labelledby="task-drop-confirm-title"
+        aria-describedby="task-drop-confirm-consequences"
+        tabIndex={-1}
       >
         <h2 id="task-drop-confirm-title" className="tasks-dialog-title">
           {getMessage("tasks.actions.dropConfirmTitle")}
         </h2>
-        <p className="tasks-dialog-text">
+        <p
+          id="task-drop-confirm-consequences"
+          className="tasks-dialog-text"
+        >
           {getMessage("tasks.actions.dropConfirmConsequences")}
         </p>
         <textarea
@@ -1366,6 +1452,43 @@ export function TaskDetailChrome({
 }: TaskDetailChromeProps) {
   const terminal = task.status === "done" || task.status === "dropped";
   const activeDrone = getActiveDroneForTask(task.id, drones);
+  const tabRefs = useRef<Record<TaskTab, HTMLButtonElement | null>>({
+    overview: null,
+    timeline: null,
+    cards: null,
+    drones: null,
+  });
+
+  const handleTabKeyDown = (
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    tab: TaskTab,
+  ) => {
+    const currentIndex = TASK_TABS.indexOf(tab);
+    let nextIndex: number;
+    switch (event.key) {
+      case "ArrowRight":
+        nextIndex = (currentIndex + 1) % TASK_TABS.length;
+        break;
+      case "ArrowLeft":
+        nextIndex = (currentIndex - 1 + TASK_TABS.length) % TASK_TABS.length;
+        break;
+      case "Home":
+        nextIndex = 0;
+        break;
+      case "End":
+        nextIndex = TASK_TABS.length - 1;
+        break;
+      default:
+        return;
+    }
+    const nextTab = TASK_TABS[nextIndex];
+    if (nextTab === undefined) {
+      return;
+    }
+    event.preventDefault();
+    onTabChange?.(nextTab);
+    tabRefs.current[nextTab]?.focus();
+  };
 
   return (
     <section
@@ -1400,14 +1523,19 @@ export function TaskDetailChrome({
         {TASK_TABS.map((tab) => (
           <button
             key={tab}
+            ref={(node) => {
+              tabRefs.current[tab] = node;
+            }}
             type="button"
             role="tab"
             id={`task-tab-${tab}`}
             aria-controls={`task-panel-${tab}`}
             aria-selected={activeTab === tab}
+            tabIndex={activeTab === tab ? 0 : -1}
             className={`tasks-tab${activeTab === tab ? " tasks-tab-active" : ""}`}
             data-task-tab={tab}
             onClick={() => onTabChange?.(tab)}
+            onKeyDown={(event) => handleTabKeyDown(event, tab)}
           >
             {getMessage(TAB_LABEL_IDS[tab])}
           </button>
@@ -1496,6 +1624,7 @@ export default function TasksStage({
   loading = false,
   error = false,
   onRetry,
+  onAnnounce,
 }: TasksStageProps) {
   const focus = normalizeProjectFocus(projectFocus);
   const [filter, setFilter] = useState<TaskFilter>(() => {
@@ -1622,10 +1751,63 @@ export default function TasksStage({
   );
 
   const handleBack = useCallback(() => {
+    const closedTaskId = selectedTaskId;
     clearSelectionState();
     setSelectedTaskId(null);
     setActiveTab("overview");
-  }, [clearSelectionState]);
+    if (closedTaskId === null || typeof document === "undefined") {
+      return;
+    }
+    const restoreFocus = () => {
+      if (!mountedRef.current) {
+        return;
+      }
+      const buttons = document.querySelectorAll<HTMLButtonElement>(
+        "button[data-task-id]",
+      );
+      for (const button of Array.from(buttons)) {
+        if (button.dataset.taskId === closedTaskId) {
+          try {
+            button.focus();
+          } catch {
+            // Focus restoration is best-effort.
+          }
+          return;
+        }
+      }
+    };
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(restoreFocus);
+    } else if (typeof setTimeout === "function") {
+      setTimeout(restoreFocus, 0);
+    } else {
+      restoreFocus();
+    }
+  }, [clearSelectionState, selectedTaskId]);
+
+  useEffect(() => {
+    if (selectedTaskId === null || typeof document === "undefined") {
+      return;
+    }
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") {
+        return;
+      }
+      if (isEditableTarget(event.target)) {
+        return;
+      }
+      if (dropConfirmOpen) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      handleBack();
+    };
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [selectedTaskId, dropConfirmOpen, handleBack]);
 
   useEffect(() => {
     if (selectedTaskId === null || activeTab !== "timeline") {
@@ -1856,6 +2038,7 @@ export default function TasksStage({
     if (actionPendingRef.current || selectedTask === null) {
       return;
     }
+    const title = selectedTask.title;
     const plan = planSettleTask({
       task: selectedTask,
       outcome: "done",
@@ -1882,6 +2065,11 @@ export default function TasksStage({
       try {
         await source.settleTask(command);
         finishActionSuccess();
+        if (mountedRef.current) {
+          onAnnounce?.(
+            formatMessage("tasks.announce.settledDone", { title }),
+          );
+        }
       } catch (error) {
         if (mountedRef.current) {
           setActionError(
@@ -1895,7 +2083,7 @@ export default function TasksStage({
         }
       }
     })();
-  }, [selectedTask, settleSummary, dataSource, finishActionSuccess]);
+  }, [selectedTask, settleSummary, dataSource, finishActionSuccess, onAnnounce]);
 
   const handleSettleDropped = useCallback(() => {
     if (actionPendingRef.current) {
@@ -1916,6 +2104,7 @@ export default function TasksStage({
     if (actionPendingRef.current || selectedTask === null) {
       return;
     }
+    const title = selectedTask.title;
     const plan = planSettleTask({
       task: selectedTask,
       outcome: "dropped",
@@ -1945,6 +2134,11 @@ export default function TasksStage({
       try {
         await source.settleTask(command);
         finishActionSuccess();
+        if (mountedRef.current) {
+          onAnnounce?.(
+            formatMessage("tasks.announce.settledDropped", { title }),
+          );
+        }
       } catch (error) {
         if (mountedRef.current) {
           setDropConfirmOpen(false);
@@ -1959,7 +2153,7 @@ export default function TasksStage({
         }
       }
     })();
-  }, [selectedTask, dropReason, dataSource, finishActionSuccess]);
+  }, [selectedTask, dropReason, dataSource, finishActionSuccess, onAnnounce]);
 
   const activeDrone =
     selectedTask === null
@@ -1970,6 +2164,7 @@ export default function TasksStage({
     if (actionPendingRef.current) {
       return;
     }
+    const title = selectedTask?.title ?? "";
     const plan = planSteerDrone({
       drone: activeDrone,
       message: steerMessage,
@@ -1995,6 +2190,11 @@ export default function TasksStage({
       try {
         await source.steerDrone(command);
         finishActionSuccess();
+        if (mountedRef.current) {
+          onAnnounce?.(
+            formatMessage("tasks.announce.droneSteered", { title }),
+          );
+        }
       } catch (error) {
         if (mountedRef.current) {
           setActionError(
@@ -2008,12 +2208,13 @@ export default function TasksStage({
         }
       }
     })();
-  }, [activeDrone, steerMessage, dataSource, finishActionSuccess]);
+  }, [activeDrone, selectedTask, steerMessage, dataSource, finishActionSuccess, onAnnounce]);
 
   const handleCancelDrone = useCallback(() => {
     if (actionPendingRef.current) {
       return;
     }
+    const title = selectedTask?.title ?? "";
     const plan = planCancelDrone({ drone: activeDrone });
     if (plan.kind === "refused") {
       setActionError(plan.reason);
@@ -2036,6 +2237,11 @@ export default function TasksStage({
       try {
         await source.cancelDrone(command);
         finishActionSuccess();
+        if (mountedRef.current) {
+          onAnnounce?.(
+            formatMessage("tasks.announce.droneCancelled", { title }),
+          );
+        }
       } catch (error) {
         if (mountedRef.current) {
           setActionError(
@@ -2049,7 +2255,7 @@ export default function TasksStage({
         }
       }
     })();
-  }, [activeDrone, dataSource, finishActionSuccess]);
+  }, [activeDrone, selectedTask, dataSource, finishActionSuccess, onAnnounce]);
 
   if (error) {
     return (
@@ -2092,7 +2298,11 @@ export default function TasksStage({
 
   return (
     <div className="tasks-stage" data-tasks-stage="">
-      <aside className="tasks-list-pane" data-tasks-list-pane="">
+      <aside
+        className="tasks-list-pane"
+        data-tasks-list-pane=""
+        aria-label={getMessage("tasks.list.region")}
+      >
         <div
           className="tasks-filters"
           role="group"

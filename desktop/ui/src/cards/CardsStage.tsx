@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { useModalFocus } from "../a11y/modalFocus";
 import {
   BridgeOpenerKind,
   type BridgeDeclaredSurface,
@@ -31,6 +32,7 @@ import {
   type MessageId,
 } from "../generated/messages";
 import { formatDate, formatTime } from "../lib/format";
+import { isEditableTarget } from "../lib/keyboard";
 import {
   normalizeProjectFocus,
   resolveProjectName,
@@ -77,6 +79,7 @@ export interface CardsStageProps {
   onCardEffect?: (intent: CardEffectIntent) => void;
   onCardDetail?: (card: CardSnapshot) => void;
   onInsertDraft?: (text: string) => void;
+  onAnnounce?: (message: string) => void;
   projectFocus?: string | null;
   loading?: boolean;
   error?: boolean;
@@ -291,18 +294,26 @@ function sortMessages(messages: readonly CardMessage[]): CardMessage[] {
   return decorated.map((entry) => entry.message);
 }
 
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (target === null || typeof target !== "object") {
-    return false;
+function restoreFindTriggerFocus(): void {
+  if (typeof document === "undefined") {
+    return;
   }
-  const element = target as unknown as Partial<HTMLElement>;
-  if (typeof element.tagName === "string") {
-    const tagName = element.tagName;
-    if (tagName === "INPUT" || tagName === "TEXTAREA" || tagName === "SELECT") {
-      return true;
+  const focusTrigger = () => {
+    const trigger = document.querySelector<HTMLElement>(
+      "[data-card-find-open]",
+    );
+    if (trigger !== null && trigger.isConnected) {
+      trigger.focus();
     }
+  };
+  if (
+    typeof window !== "undefined" &&
+    typeof window.requestAnimationFrame === "function"
+  ) {
+    window.requestAnimationFrame(focusTrigger);
+  } else {
+    setTimeout(focusTrigger, 0);
   }
-  return element.isContentEditable === true;
 }
 
 function createObjectUrlFromPayload(payload: ArtifactPayload): string | null {
@@ -356,7 +367,7 @@ function PictureList({
     side === "before" ? "cards.evidence.before" : "cards.evidence.after";
   return (
     <div className="card-picture-group" data-picture-side={side}>
-      <h4 className="card-subheading">{getMessage(headingId)}</h4>
+      <h3 className="card-subheading">{getMessage(headingId)}</h3>
       {pictures.length > 0 ? (
         <ul className="card-picture-list">
           {pictures.map((picture, index) => {
@@ -534,12 +545,61 @@ export function CardHostChrome({
           total: computedFindRanges.length,
         });
   const findInputRef = useRef<HTMLInputElement>(null);
+  const findTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const expandedPanelRef = useRef<HTMLDivElement | null>(null);
+  const artifactViewerRef = useRef<HTMLDivElement | null>(null);
+  const withdrawConfirmRef = useRef<HTMLDivElement | null>(null);
+  const [withdrawConfirmOpen, setWithdrawConfirmOpen] = useState(false);
 
   useEffect(() => {
     if (findState.open) {
       findInputRef.current?.focus();
     }
   }, [findState.open]);
+
+  const scheduleFindTriggerFocus = useCallback(() => {
+    if (typeof document === "undefined") {
+      return;
+    }
+    const focusTrigger = () => {
+      const trigger = findTriggerRef.current;
+      if (trigger !== null && trigger.isConnected) {
+        trigger.focus();
+      }
+    };
+    if (
+      typeof window !== "undefined" &&
+      typeof window.requestAnimationFrame === "function"
+    ) {
+      window.requestAnimationFrame(focusTrigger);
+    } else {
+      setTimeout(focusTrigger, 0);
+    }
+  }, []);
+
+  useModalFocus(expandedPanelRef, expanded);
+  useModalFocus(artifactViewerRef, artifactViewer !== null);
+  useModalFocus(withdrawConfirmRef, withdrawConfirmOpen, {
+    onEscape: () => {
+      if (!actionPending) {
+        setWithdrawConfirmOpen(false);
+      }
+    },
+  });
+
+  useEffect(() => {
+    setWithdrawConfirmOpen(false);
+  }, [card.id]);
+
+  const handleFindClose = () => {
+    onFindClose?.();
+    scheduleFindTriggerFocus();
+  };
+
+  const handleWithdrawConfirm = () => {
+    onWithdraw?.();
+    setWithdrawConfirmOpen(false);
+  };
 
   const isOpenCard =
     !historyMode && String(card.status) === "open";
@@ -668,6 +728,7 @@ export function CardHostChrome({
             </button>
           </div>
           <button
+            ref={findTriggerRef}
             type="button"
             className="card-secondary-button"
             data-card-find-open=""
@@ -685,7 +746,12 @@ export function CardHostChrome({
         ) : null}
 
         {findState.open ? (
-          <div className="cards-find" data-card-find="" role="search">
+          <div
+            className="cards-find"
+            data-card-find=""
+            role="search"
+            aria-label={getMessage("cards.find.label")}
+          >
             <input
               ref={findInputRef}
               className="cards-find-input"
@@ -729,7 +795,7 @@ export function CardHostChrome({
               className="cards-find-button"
               data-find-close=""
               aria-label={getMessage("cards.find.close")}
-              onClick={onFindClose}
+              onClick={handleFindClose}
             >
               {"\u00d7"}
             </button>
@@ -943,9 +1009,9 @@ export function CardHostChrome({
               </dl>
 
               <div className="card-pictures" data-card-pictures="">
-                <h4 className="card-subheading">
+                <h3 className="card-subheading">
                   {getMessage("cards.evidence.pictures")}
-                </h4>
+                </h3>
                 <PictureList
                   side="before"
                   pictures={evidence.pictures.before}
@@ -1158,7 +1224,7 @@ export function CardHostChrome({
                 className="card-withdraw"
                 data-card-withdraw=""
                 disabled={actionPending}
-                onClick={onWithdraw}
+                onClick={() => setWithdrawConfirmOpen(true)}
               >
                 {getMessage("cards.action.withdraw")}
               </button>
@@ -1166,6 +1232,56 @@ export function CardHostChrome({
           ) : null}
         </article>
       </div>
+
+      {withdrawConfirmOpen ? (
+        <div
+          className="card-overlay-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !actionPending) {
+              setWithdrawConfirmOpen(false);
+            }
+          }}
+        >
+          <div
+            ref={withdrawConfirmRef}
+            className="card-overlay-panel"
+            role="dialog"
+            aria-modal={true}
+            aria-labelledby="cards-withdraw-confirm-title"
+            data-withdraw-confirm-dialog=""
+          >
+            <h2
+              id="cards-withdraw-confirm-title"
+              className="card-overlay-title"
+            >
+              {getMessage("cards.action.withdrawConfirmTitle")}
+            </h2>
+            <p className="card-status-message">
+              {getMessage("cards.action.withdrawConfirmBody")}
+            </p>
+            <div className="card-actions">
+              <button
+                type="button"
+                className="card-secondary-button"
+                data-withdraw-cancel=""
+                disabled={actionPending}
+                onClick={() => setWithdrawConfirmOpen(false)}
+              >
+                {getMessage("cards.action.withdrawCancel")}
+              </button>
+              <button
+                type="button"
+                className="card-withdraw"
+                data-withdraw-confirm=""
+                disabled={actionPending}
+                onClick={handleWithdrawConfirm}
+              >
+                {getMessage("cards.action.withdrawConfirm")}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {expanded && revision !== null ? (
         <div
@@ -1177,6 +1293,7 @@ export function CardHostChrome({
           }}
         >
           <div
+            ref={expandedPanelRef}
             className="card-overlay-panel"
             role="dialog"
             aria-modal={true}
@@ -1203,6 +1320,7 @@ export function CardHostChrome({
                 body={revision.body}
                 title={getMessage("cards.expanded.frameTitle")}
                 surface="cover"
+                iframeTabIndex={-1}
                 declaredSurface={declaredSurface}
                 answers={answers}
                 draft={draft}
@@ -1228,6 +1346,7 @@ export function CardHostChrome({
           }}
         >
           <div
+            ref={artifactViewerRef}
             className="card-overlay-panel"
             role="dialog"
             aria-modal={true}
@@ -1303,6 +1422,7 @@ export default function CardsStage({
   onCardEffect,
   onCardDetail,
   onInsertDraft,
+  onAnnounce,
   projectFocus = null,
   loading = false,
   error = false,
@@ -1700,6 +1820,9 @@ export default function CardsStage({
   ) {
     try {
       await source.answerCard(plan.command);
+      onAnnounce?.(
+        formatMessage("a11y.announce.cardAnswered", { title: card.title }),
+      );
       if (!mountedRef.current) {
         return;
       }
@@ -1891,6 +2014,9 @@ export default function CardsStage({
     void (async () => {
       try {
         await source.withdrawCard(plan.command);
+        onAnnounce?.(
+          formatMessage("a11y.announce.cardWithdrawn", { title: card.title }),
+        );
         if (!mountedRef.current) {
           return;
         }
@@ -2130,6 +2256,7 @@ export default function CardsStage({
           event.preventDefault();
           event.stopPropagation();
           setFindOpen(false);
+          restoreFindTriggerFocus();
           return;
         }
         return;

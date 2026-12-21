@@ -624,7 +624,7 @@ fn build_menu(app: &tauri::App) -> tauri::Result<Menu<tauri::Wry>> {
     let nav_activity =
         MenuItem::with_id(handle, "nav-activity", "Activity", true, Some("CmdOrCtrl+3"))?;
     let nav_settings =
-        MenuItem::with_id(handle, "nav-settings", "Settings", true, Some("CmdOrCtrl+4"))?;
+        MenuItem::with_id(handle, "nav-settings", "Settings", true, Some("CmdOrCtrl+,"))?;
     let view_separator_one = PredefinedMenuItem::separator(handle)?;
     let nav_conversation = MenuItem::with_id(
         handle,

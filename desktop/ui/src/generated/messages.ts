@@ -6,6 +6,10 @@ export type Locale = (typeof LOCALES)[number];
 export const DEFAULT_LOCALE: Locale = "en";
 
 export const MESSAGE_IDS = [
+  "a11y.announce.cardAnswered",
+  "a11y.announce.cardWithdrawn",
+  "a11y.announce.newCard",
+  "a11y.announce.view",
   "activity.day.today",
   "activity.day.yesterday",
   "activity.empty",
@@ -36,6 +40,10 @@ export const MESSAGE_IDS = [
   "cards.action.expand",
   "cards.action.stale",
   "cards.action.withdraw",
+  "cards.action.withdrawCancel",
+  "cards.action.withdrawConfirm",
+  "cards.action.withdrawConfirmBody",
+  "cards.action.withdrawConfirmTitle",
   "cards.author.citizen",
   "cards.author.drone",
   "cards.author.host",
@@ -329,6 +337,10 @@ export const MESSAGE_IDS = [
   "shell.stage.conversation.empty",
   "shell.stage.tasks.empty",
   "tasks.actions.cancelDrone",
+  "tasks.actions.cancelDroneCancel",
+  "tasks.actions.cancelDroneConfirm",
+  "tasks.actions.cancelDroneConfirmBody",
+  "tasks.actions.cancelDroneConfirmTitle",
   "tasks.actions.doneSummary",
   "tasks.actions.droneHeading",
   "tasks.actions.dropCancel",
@@ -344,6 +356,10 @@ export const MESSAGE_IDS = [
   "tasks.actions.steerLabel",
   "tasks.actions.steerPlaceholder",
   "tasks.actions.steerSubmit",
+  "tasks.announce.droneCancelled",
+  "tasks.announce.droneSteered",
+  "tasks.announce.settledDone",
+  "tasks.announce.settledDropped",
   "tasks.blocked",
   "tasks.cards.empty",
   "tasks.cards.region",
@@ -460,6 +476,10 @@ export const MESSAGE_IDS = [
 export type MessageId = (typeof MESSAGE_IDS)[number];
 
 export type MessageParams = {
+  "a11y.announce.cardAnswered": { "title": string | number };
+  "a11y.announce.cardWithdrawn": { "title": string | number };
+  "a11y.announce.newCard": { "title": string | number };
+  "a11y.announce.view": { "view": string | number };
   "activity.day.today": Record<never, never>;
   "activity.day.yesterday": Record<never, never>;
   "activity.empty": Record<never, never>;
@@ -490,6 +510,10 @@ export type MessageParams = {
   "cards.action.expand": Record<never, never>;
   "cards.action.stale": Record<never, never>;
   "cards.action.withdraw": Record<never, never>;
+  "cards.action.withdrawCancel": Record<never, never>;
+  "cards.action.withdrawConfirm": Record<never, never>;
+  "cards.action.withdrawConfirmBody": Record<never, never>;
+  "cards.action.withdrawConfirmTitle": Record<never, never>;
   "cards.author.citizen": Record<never, never>;
   "cards.author.drone": Record<never, never>;
   "cards.author.host": Record<never, never>;
@@ -783,6 +807,10 @@ export type MessageParams = {
   "shell.stage.conversation.empty": Record<never, never>;
   "shell.stage.tasks.empty": Record<never, never>;
   "tasks.actions.cancelDrone": Record<never, never>;
+  "tasks.actions.cancelDroneCancel": Record<never, never>;
+  "tasks.actions.cancelDroneConfirm": Record<never, never>;
+  "tasks.actions.cancelDroneConfirmBody": Record<never, never>;
+  "tasks.actions.cancelDroneConfirmTitle": Record<never, never>;
   "tasks.actions.doneSummary": Record<never, never>;
   "tasks.actions.droneHeading": Record<never, never>;
   "tasks.actions.dropCancel": Record<never, never>;
@@ -798,6 +826,10 @@ export type MessageParams = {
   "tasks.actions.steerLabel": Record<never, never>;
   "tasks.actions.steerPlaceholder": Record<never, never>;
   "tasks.actions.steerSubmit": Record<never, never>;
+  "tasks.announce.droneCancelled": { "title": string | number };
+  "tasks.announce.droneSteered": { "title": string | number };
+  "tasks.announce.settledDone": { "title": string | number };
+  "tasks.announce.settledDropped": { "title": string | number };
   "tasks.blocked": Record<never, never>;
   "tasks.cards.empty": Record<never, never>;
   "tasks.cards.region": Record<never, never>;
@@ -914,6 +946,10 @@ export type MessageParams = {
 
 export const messages: Record<Locale, Record<MessageId, string>> = {
   "en": {
+    "a11y.announce.cardAnswered": "Card answered: {title}",
+    "a11y.announce.cardWithdrawn": "Card withdrawn: {title}",
+    "a11y.announce.newCard": "New Card: {title}",
+    "a11y.announce.view": "Showing {view}",
     "activity.day.today": "Today",
     "activity.day.yesterday": "Yesterday",
     "activity.empty": "No activity to show.",
@@ -944,6 +980,10 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "cards.action.expand": "Expand",
     "cards.action.stale": "This Card changed. Review the latest version and try again.",
     "cards.action.withdraw": "Withdraw",
+    "cards.action.withdrawCancel": "Cancel",
+    "cards.action.withdrawConfirm": "Withdraw Card",
+    "cards.action.withdrawConfirmBody": "Withdrawing closes this Card without an answer. It cannot be undone.",
+    "cards.action.withdrawConfirmTitle": "Withdraw this Card?",
     "cards.author.citizen": "You",
     "cards.author.drone": "Drone",
     "cards.author.host": "Tessik",
@@ -1237,6 +1277,10 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "shell.stage.conversation.empty": "No conversation yet.",
     "shell.stage.tasks.empty": "No tasks to show.",
     "tasks.actions.cancelDrone": "Cancel Drone",
+    "tasks.actions.cancelDroneCancel": "Cancel",
+    "tasks.actions.cancelDroneConfirm": "Cancel Drone",
+    "tasks.actions.cancelDroneConfirmBody": "Cancelling stops the Drone's work on this Task.",
+    "tasks.actions.cancelDroneConfirmTitle": "Cancel this Drone?",
     "tasks.actions.doneSummary": "Summary (optional)",
     "tasks.actions.droneHeading": "Active Drone",
     "tasks.actions.dropCancel": "Cancel",
@@ -1252,6 +1296,10 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "tasks.actions.steerLabel": "Message to Drone",
     "tasks.actions.steerPlaceholder": "Tell the Drone what to do next",
     "tasks.actions.steerSubmit": "Steer Drone",
+    "tasks.announce.droneCancelled": "Drone cancelled for {title}",
+    "tasks.announce.droneSteered": "Drone steered for {title}",
+    "tasks.announce.settledDone": "Task settled as done: {title}",
+    "tasks.announce.settledDropped": "Task dropped: {title}",
     "tasks.blocked": "Blocked",
     "tasks.cards.empty": "No Cards for this Task.",
     "tasks.cards.region": "Task Cards",

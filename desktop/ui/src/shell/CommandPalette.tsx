@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
 } from "react";
 
+import { useModalFocus } from "../a11y/modalFocus";
 import { getMessage } from "../generated/messages";
 import {
   clampPaletteIndex,
@@ -27,29 +28,14 @@ export default function CommandPalette({
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useModalFocus(dialogRef, true, { initialFocusRef: inputRef });
 
   const filtered = filterPaletteCommands(query);
   const safeIndex = clampPaletteIndex(activeIndex, filtered.length);
   const activeCommand =
     safeIndex < filtered.length ? filtered[safeIndex] : undefined;
-
-  useEffect(() => {
-    const previouslyFocused = document.activeElement;
-    inputRef.current?.focus();
-    return () => {
-      if (
-        previouslyFocused instanceof HTMLElement &&
-        previouslyFocused.isConnected &&
-        typeof previouslyFocused.focus === "function"
-      ) {
-        try {
-          previouslyFocused.focus();
-        } catch {
-          // Ignore focus restoration failures.
-        }
-      }
-    };
-  }, []);
 
   function handleBackdropClick(event: ReactMouseEvent<HTMLDivElement>) {
     if (event.target === event.currentTarget) {
@@ -99,6 +85,7 @@ export default function CommandPalette({
       onMouseDown={handleBackdropClick}
     >
       <div
+        ref={dialogRef}
         className="shell-palette"
         role="dialog"
         aria-modal={true}

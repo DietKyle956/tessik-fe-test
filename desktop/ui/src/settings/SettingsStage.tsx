@@ -6,10 +6,10 @@ import {
   useState,
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
 
+import { useModalFocus } from "../a11y/modalFocus";
 import { SETTINGS_SECTIONS, type SettingsSection } from "../cards/cardWire";
 import {
   formatMessage,
@@ -1134,7 +1134,6 @@ export function SettingsDevicesSection({
   const [revokePending, setRevokePending] = useState(false);
   const [revokeError, setRevokeError] = useState<Feedback | null>(null);
   const mountedRef = useMountedRef();
-  const revokeOpenerRef = useRef<HTMLButtonElement | null>(null);
   const revokeDialogRef = useRef<HTMLDivElement | null>(null);
 
   const revokeTarget =
@@ -1143,31 +1142,14 @@ export function SettingsDevicesSection({
       : devices.find((device) => device.id === revokeTargetId) ?? null;
   const revokeDialogOpen = revokeTarget !== null;
 
-  useEffect(() => {
-    if (revokeDialogOpen) {
-      revokeDialogRef.current?.focus();
-    } else if (revokeOpenerRef.current !== null) {
-      const opener = revokeOpenerRef.current;
-      revokeOpenerRef.current = null;
-      opener.focus();
-    }
-  }, [revokeDialogOpen]);
-
-  useEffect(() => {
-    if (!revokeDialogOpen) {
-      return;
-    }
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !revokePending) {
+  useModalFocus(revokeDialogRef, revokeDialogOpen, {
+    onEscape: () => {
+      if (!revokePending) {
         setRevokeTargetId(null);
         setRevokeError(null);
       }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [revokeDialogOpen, revokePending]);
+    },
+  });
 
   const handleStartPairing = async () => {
     if (pairingPending) {
@@ -1284,11 +1266,7 @@ export function SettingsDevicesSection({
     }
   };
 
-  const openRevokeDialog = (
-    deviceId: string,
-    event: ReactMouseEvent<HTMLButtonElement>,
-  ) => {
-    revokeOpenerRef.current = event.currentTarget;
+  const openRevokeDialog = (deviceId: string) => {
     setRevokeError(null);
     setRevokeTargetId(deviceId);
   };
@@ -1503,8 +1481,8 @@ export function SettingsDevicesSection({
                         type="button"
                         className="settings-button settings-button-danger"
                         data-settings-device-revoke=""
-                        onClick={(event) => {
-                          openRevokeDialog(device.id, event);
+                        onClick={() => {
+                          openRevokeDialog(device.id);
                         }}
                       >
                         {getMessage("settings.devices.revoke")}
@@ -1532,6 +1510,7 @@ export function SettingsDevicesSection({
             role="dialog"
             aria-modal="true"
             aria-labelledby="settings-revoke-dialog-title"
+            aria-describedby="settings-revoke-dialog-body"
             ref={revokeDialogRef}
             tabIndex={-1}
             data-settings-revoke-dialog=""
@@ -1542,7 +1521,10 @@ export function SettingsDevicesSection({
             >
               {getMessage("settings.devices.revokeConfirmTitle")}
             </h2>
-            <p className="settings-dialog-text">
+            <p
+              id="settings-revoke-dialog-body"
+              className="settings-dialog-text"
+            >
               {getMessage("settings.devices.revokeConfirmBody")}
             </p>
             <FeedbackMessage feedback={revokeError} />
@@ -1584,34 +1566,16 @@ function DataSection({
   const [erasing, setErasing] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const mountedRef = useMountedRef();
-  const openerRef = useRef<HTMLButtonElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    if (dialogOpen) {
-      dialogRef.current?.focus();
-    } else if (openerRef.current !== null) {
-      const opener = openerRef.current;
-      openerRef.current = null;
-      opener.focus();
-    }
-  }, [dialogOpen]);
-
-  useEffect(() => {
-    if (!dialogOpen) {
-      return;
-    }
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !erasing) {
+  useModalFocus(dialogRef, dialogOpen, {
+    onEscape: () => {
+      if (!erasing) {
         setDialogOpen(false);
         setFeedback(null);
       }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [dialogOpen, erasing]);
+    },
+  });
 
   const closeDialog = () => {
     if (erasing) {
@@ -1656,8 +1620,7 @@ function DataSection({
           type="button"
           className="settings-button settings-button-danger"
           data-settings-erase=""
-          onClick={(event) => {
-            openerRef.current = event.currentTarget;
+          onClick={() => {
             setFeedback(null);
             setDialogOpen(true);
           }}
@@ -1673,6 +1636,7 @@ function DataSection({
             role="dialog"
             aria-modal="true"
             aria-labelledby="settings-erase-dialog-title"
+            aria-describedby="settings-erase-dialog-body"
             ref={dialogRef}
             tabIndex={-1}
             data-settings-erase-dialog=""
@@ -1683,7 +1647,10 @@ function DataSection({
             >
               {getMessage("settings.data.confirmTitle")}
             </h2>
-            <p className="settings-dialog-text">
+            <p
+              id="settings-erase-dialog-body"
+              className="settings-dialog-text"
+            >
               {getMessage("settings.data.confirmBody")}
             </p>
             {feedback?.tone === "alert" ? (
@@ -1915,7 +1882,7 @@ export default function SettingsStage({
 
   return (
     <div className="settings-stage" data-settings-stage="">
-      <nav
+      <div
         className="settings-subnav"
         role="tablist"
         aria-label={getMessage("settings.subnav.label")}
@@ -1946,7 +1913,7 @@ export default function SettingsStage({
             </button>
           );
         })}
-      </nav>
+      </div>
       <div
         className="settings-panel"
         id={`settings-panel-${section}`}
@@ -1954,6 +1921,7 @@ export default function SettingsStage({
         aria-labelledby={`settings-tab-${section}`}
         data-settings-panel={section}
       >
+        <h2 className="sr-only">{getMessage(SECTION_LABEL_IDS[section])}</h2>
         {panelContent}
       </div>
     </div>

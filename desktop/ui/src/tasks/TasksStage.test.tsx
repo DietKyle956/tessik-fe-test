@@ -195,6 +195,11 @@ describe("TasksStage list and filters", () => {
       /<button(?=[^>]*data-task-filter="active")(?=[^>]*aria-pressed="false")[^>]*>/,
     );
     expect(html).toContain('data-tasks-list=""');
+    expect(html).toMatch(
+      new RegExp(
+        `<aside(?=[^>]*class="tasks-list-pane")(?=[^>]*aria-label="${getMessage("tasks.list.region")}")[^>]*>`,
+      ),
+    );
     expect(html).toContain('data-task-id="task-ready"');
     expect(html).toContain('data-task-key="TSK-1"');
     expect(html).toContain('data-task-status="open"');
@@ -559,6 +564,9 @@ describe("TaskDetailChrome overview", () => {
     expect(html).toContain(`aria-label="${getMessage("tasks.detail.region")}"`);
     expect(html).toContain('data-task-panel="overview"');
     expect(html).toContain('data-task-overview=""');
+    expect(html).toMatch(
+      /<div(?=[^>]*data-task-overview="")(?=[^>]*role="region")[^>]*>/,
+    );
     expect(html).toContain('data-task-field="key"');
     expect(html).toContain("TSK-2");
     expect(html).toContain("Blocked target");
@@ -701,6 +709,18 @@ describe("TaskDetailChrome tabs and panels", () => {
     expect(html).not.toContain(">Files<");
     expect(html).toContain('role="tablist"');
     expect(html).toContain('role="tabpanel"');
+    expect(html).toMatch(
+      /<button(?=[^>]*data-task-tab="overview")(?=[^>]*tabindex="0")[^>]*>/,
+    );
+    expect(html).toMatch(
+      /<button(?=[^>]*data-task-tab="timeline")(?=[^>]*tabindex="-1")[^>]*>/,
+    );
+    expect(html).toMatch(
+      /<button(?=[^>]*data-task-tab="cards")(?=[^>]*tabindex="-1")[^>]*>/,
+    );
+    expect(html).toMatch(
+      /<button(?=[^>]*data-task-tab="drones")(?=[^>]*tabindex="-1")[^>]*>/,
+    );
   });
 
   test("timeline renders entries, status transfer, actor labels, and loading/error/empty states", () => {
@@ -742,6 +762,9 @@ describe("TaskDetailChrome tabs and panels", () => {
     );
     expect(html).toContain('data-task-panel="timeline"');
     expect(html).toContain('data-task-timeline=""');
+    expect(html).toMatch(
+      /<div(?=[^>]*data-task-timeline-region="")(?=[^>]*role="region")[^>]*>/,
+    );
     expect(html).toContain('data-timeline-seq="1"');
     expect(html).toContain('data-timeline-seq="2"');
     expect(html).toContain('data-timeline-seq="3"');
@@ -816,6 +839,9 @@ describe("TaskDetailChrome tabs and panels", () => {
     );
 
     expect(html).toContain('data-task-panel="cards"');
+    expect(html).toMatch(
+      /<div(?=[^>]*data-task-cards-region="")(?=[^>]*role="region")[^>]*>/,
+    );
     expect(html).toContain('data-task-cards-open=""');
     expect(html).toContain('data-task-cards-history=""');
     expect(html).toContain('data-task-cards-history-toggle=""');
@@ -913,6 +939,9 @@ describe("TaskDetailChrome tabs and panels", () => {
     );
 
     expect(html).toContain('data-task-panel="drones"');
+    expect(html).toMatch(
+      /<div(?=[^>]*data-task-drones-region="")(?=[^>]*role="region")[^>]*>/,
+    );
     expect(html).toContain('data-drone-id="drone-1"');
     expect(html).toContain('data-drone-status="done"');
     expect(html).toContain(
@@ -1122,6 +1151,8 @@ describe("TaskDetailChrome actions", () => {
     expect(html).toContain(getMessage("tasks.actions.steerSubmit"));
     expect(html).toContain('data-task-cancel-drone=""');
     expect(html).toContain(getMessage("tasks.actions.cancelDrone"));
+    expect(html).not.toContain(getMessage("tasks.actions.cancelDroneConfirmTitle"));
+    expect(html).not.toContain('data-task-cancel-drone-confirm=""');
   });
 
   test("drop confirmation dialog renders consequences and cancel/confirm controls", () => {
@@ -1142,6 +1173,13 @@ describe("TaskDetailChrome actions", () => {
     expect(html).toContain('aria-modal="true"');
     expect(html).toContain('aria-labelledby="task-drop-confirm-title"');
     expect(html).toContain('id="task-drop-confirm-title"');
+    expect(html).toContain(
+      'aria-describedby="task-drop-confirm-consequences"',
+    );
+    expect(html).toContain('id="task-drop-confirm-consequences"');
+    expect(html).toMatch(
+      /<div(?=[^>]*class="tasks-dialog")(?=[^>]*tabindex="-1")[^>]*>/,
+    );
     expect(html).toContain(getMessage("tasks.actions.dropConfirmTitle"));
     expect(html).toContain(
       getMessage("tasks.actions.dropConfirmConsequences"),

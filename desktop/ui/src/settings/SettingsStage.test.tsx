@@ -118,6 +118,10 @@ describe("SettingsStage navigation", () => {
       "data",
     ]);
     expect(html).toContain('role="tablist"');
+    expect(html).not.toContain("<nav");
+    expect(html).toMatch(
+      /<div(?=[^>]*class="settings-subnav")(?=[^>]*role="tablist")(?=[^>]*aria-orientation="vertical")[^>]*>/,
+    );
     expect(html).toContain('aria-orientation="vertical"');
     expect(html).toContain(
       `aria-label="${getMessage("settings.subnav.label")}"`,
@@ -140,6 +144,12 @@ describe("SettingsStage navigation", () => {
     expect(html).toContain('role="tabpanel"');
     expect(html).toContain('id="settings-panel-providers"');
     expect(html).toContain('aria-labelledby="settings-tab-providers"');
+    expect(html).toContain(
+      `<h2 class="sr-only">${getMessage("settings.section.providers")}</h2>`,
+    );
+    expect(html.indexOf(`<h2 class="sr-only">`)).toBeLessThan(
+      html.indexOf(getMessage("settings.providers.description")),
+    );
     expect(html).toContain(getMessage("settings.providers.description"));
     expect(html).not.toContain(getMessage("settings.general.description"));
   });
