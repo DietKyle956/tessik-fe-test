@@ -18,7 +18,8 @@ agents do not update it automatically.
 - Repository root: /home/dietkyle/projects/tessik-fe-test
 - Standard startup path: `./init.sh`
 - Standard verification path: `./init.sh` (runs `verify-state.py`, `bun install --frozen-lockfile`, `bun run typecheck`, `bun test`, `bun run build` in `desktop/ui`)
-- Current highest-priority unfinished feature: fe-020 Build the Settings page with sub-navigation
+- Current highest-priority unfinished feature: fe-024 Fix blocky particle rendering in Listening and Thinking states
+- Next three queued features: fe-024 particle blockiness, fe-025 3D shape in Listening/Thinking, fe-026 particle field size and density
 - Current blocker: none
 
 ## Session Log
@@ -286,3 +287,15 @@ agents do not update it automatically.
 - Files or artifacts updated: desktop/ui/src/particles/engine.ts; design/tokens.json; desktop/ui/src/generated/tokens.css; desktop/ui/src/generated/tokens.test.ts; claude-progress.md, feature_list.json, feature-events.jsonl
 - Known risk or unresolved issue: none. Soft sprite size was tuned against the 1280x800 prototype stage; opacity and gradient stops are local to `engine.ts` and can be further adjusted if product direction shifts between glow and crisp dots.
 - Next best step: Start fe-020 (Build the Settings page with sub-navigation).
+
+### Session 023
+
+- Date: 2026-12-21
+- Goal: Add three particle-visual refinement features as the next three work items after reviewing Idle, Listening, and Thinking.
+- Completed: Added fe-024 (fix Listening/Thinking blockiness), fe-025 (preserve 3D volume in Listening/Thinking instead of flattening to 2D), and fe-026 (increase field size ~20%, slightly shrink individual particles, and add more particles). Inserted them after fe-019 with priorities 20-22 and shifted existing unfinished fe-020..fe-023 priorities to 23-26 so the array order and priority order match. Updated Current Verified State.
+- Verification run: `python3 ./verify-state.py`
+- Evidence captured: verify-state all checks passed; unfinished priority order is fe-024, fe-025, fe-026, then fe-020..fe-023.
+- Commits: (recorded in this session commit)
+- Files or artifacts updated: feature_list.json; claude-progress.md
+- Known risk or unresolved issue: fe-024 notes candidate causes for dense-state blockiness (additive overdraw saturation, sprite footprint/filtering, per-particle opacity, near/far shell overlap) but the root cause has not been diagnosed yet; fe-025 notes current `targetLoosenessForState` returns 0 for Listening and Thinking so all particles sit on exact radius 1.5, likely contributing to the flat read.
+- Next best step: Start fe-024 (Fix blocky particle rendering in Listening and Thinking states).
