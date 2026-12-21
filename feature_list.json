@@ -532,8 +532,59 @@
       "notes": "User direction: make the entire particle field bigger by maybe 20%, reduce individual particle size just a little, and add more particles. Current baseline: SPHERE_RADIUS 1.5, NUM_PARTICLES 25000, --particle-size 0.061. Tune count, radius, and sprite size together so the larger field stays centered, fits the stage, and does not trade away the soft look.\n[2026-12-21T14:46:30Z] Session 026: implementing the larger, denser particle field with slightly smaller sprites via narrow tuning of SPHERE_RADIUS, NUM_PARTICLES, IDLE_LOOSENESS_MAX, and particle.size.\n[2026-12-21T14:46:33Z] Completed fe-026: SPHERE_RADIUS 1.5 -> 1.8, NUM_PARTICLES 25000 -> 27000 (45000 and 40000 failed frame pacing; 27000 is the highest tested count restoring baseline pacing), IDLE_LOOSENESS_MAX 0.25 -> 0.21, particle.size 0.061 -> 0.055; regenerated tokens.css and updated geometry/idleMotion/tokens tests."
     },
     {
-      "id": "fe-020",
+      "id": "fe-027",
       "priority": 23,
+      "area": "design-system",
+      "title": "Establish the visual foundation and field-aware shell",
+      "user_visible_behavior": "The prototype uses Tessik's full visual-token hierarchy and makes the particle field the workspace backdrop. The field canvas spans the full main stage behind all destinations and behind an opaque composer input; stage content sits in opaque inset panels with visible field margins. Every destination has one visible 24px page h1, active Card and Task titles use 20px section type, subsections use 16px title type, body copy is 13px, and 12px is metadata only. Surfaces are separated by tone, spacing, and dividers rather than border stacks; the label rail is about 176px with a Spice active indicator and compact footer status/count; Project focus is visibly labeled and left-aligned; the composer scope is integrated; card body frames receive a token-derived warm host stylesheet and bridge theme; overlay and disclosure transitions use token timing; and PrototypeDriver is a collapsed-by-default dev drawer outside normal tab order.",
+      "status": "not_started",
+      "verification": [
+        "At 1280x800, 1024x768, and 1600x900 confirm the particle canvas is visible behind all destinations and the composer, stage panels are opaque inset surfaces with field margins, the composer is an opaque input on the field, no glass/gradients/new radii were added, the field stays unclipped, and there is no horizontal overflow.",
+        "Confirm each destination has one visible 24px page h1, active Card/Task titles render at 20px, subsections at 16px, body at 13px, metadata at 12px only, and heading order is clean.",
+        "Confirm nested static panel stacks such as Task Drones are flattened, borders mark only real boundaries and controls, and elevation is used only for menus, dialogs, and popovers.",
+        "Confirm the four-destination label rail is about 176px with a Spice active indicator distinct from hover and compact footer status/count; Project focus is visibly labeled and left-aligned; the composer scope is integrated; PrototypeDriver is collapsed by default and outside the tab order until opened.",
+        "Confirm Card bodies receive the token-derived host stylesheet (warm surfaces, ink text, Spice links, padded body, 13px body text, styled headings/lists/tables/blockquotes/code/focus) and theme updates through the bridge while author inline CSS still works and sandbox/CSP containment is unchanged.",
+        "Confirm overlay and disclosure transitions use 120ms/180ms timing, reduced-motion is honored, and particle motion/geometry tests are unchanged.",
+        "Run tokens:check, messages:check, typecheck, tests, build, and browser smoke with zero console/page errors."
+      ],
+      "evidence": [],
+      "notes": "ADR 0014 and ADR 0015; frontend-design-review.md priority issue 5 and supporting shell/layout observations; frontend-direction.md. Keeps ADR 0009 calm native minimal constraints: no gradients/glass, 5px radii, one restrained primary accent, platform system fonts, dark-only. Cards remain global across Projects per ADR 0009."
+    },
+    {
+      "id": "fe-028",
+      "priority": 24,
+      "area": "cards",
+      "title": "Make Cards and Tasks decision-first",
+      "user_visible_behavior": "Cards render as a fixed-height frame with a pinned decision footer so status, actions, and Withdraw stay visible while one content column scrolls; the body iframe auto-heights so there is no nested iframe scroll; Expand opens a true full-height viewer; Evidence and Checks are expanded by default when present; Links and Replies start collapsed with summary count/status headers. Tasks keeps stable two-pane widths, no content-driven stage jump, no list jump on selection, and no overlapping empty-filter and no-selection messages.",
+      "status": "not_started",
+      "verification": [
+        "With a long Card at 1280x800 and 1024x768 confirm the pinned footer and actions are visible without scrolling, only the content column scrolls, the body iframe has no internal scroll, Expand fills the available viewer height, Evidence and Checks start expanded when present, Links and Replies start collapsed with summary headers, and a simple Card keeps actions visible at 1024.",
+        "In Tasks select, unselect, and change filters at 1280x800 and 1024x768; confirm stage width and list width stay stable, no empty-filter and no-selection messages overlap, and the 20px detail title hierarchy applies.",
+        "Confirm existing Task tabs and actions do not regress and touched surfaces do not have worse keyboard or focus behavior than the baseline; the full behavioral accessibility sweep remains fe-022.",
+        "Run typecheck, tests, build, and browser smoke with seeded rich and simple Cards plus Tasks at both viewports."
+      ],
+      "evidence": [],
+      "notes": "ADR 0015 and ADR 0009 Cards stage; frontend-design-review.md priority issue 1 and Tasks minor observations; frontend-direction.md. Deep keyboard/focus/destructive work remains fe-022."
+    },
+    {
+      "id": "fe-029",
+      "priority": 25,
+      "area": "shell",
+      "title": "Clarify trust states, Project focus, and unbuilt Settings",
+      "user_visible_behavior": "Connection state is persistently shown in the header with connected, reconnecting, and offline states plus Retry; each stage shows distinct loading, truly-empty, and error states, with empty copy only after a successful load and errors announced with role=alert and Retry. Settings shows an honest placeholder naming the six planned sections while fe-020 is not built. Project focus is visibly labeled and left-aligned, Cards clearly remain global across Projects with clickable human-readable Project/Task/Drone scope chips, and composer scope matches the header.",
+      "status": "not_started",
+      "verification": [
+        "Force offline, reconnecting, error, and initial-loading states; confirm the header status control and stage errors with Retry appear, errors are announced with role=alert, Activity error is announced, empty copy never renders on failure, and a successful empty snapshot still shows quiet empty copy.",
+        "Select Project focus and confirm Tasks and Activity filter, Cards remain global with an explicit cue and Project chips, composer scope matches the header, and Project/Task/Drone chips show human keys/titles and open their target.",
+        "Confirm Settings lists General, Model roles, Providers, Projects, Devices, and Data in an honest not-yet-available placeholder, the composer stays hidden in Settings, and no raw IDs such as Task: t1 or Drone: d2 appear in human-facing scope chips.",
+        "Run typecheck, tests, build, and browser smoke for failure, empty, loading, and Project focus states."
+      ],
+      "evidence": [],
+      "notes": "ADR 0014, ADR 0009 Project focus and Settings rules; frontend-design-review.md priority issues 2 and 3; frontend-direction.md. Settings content remains fe-020; full behavioral accessibility sweep remains fe-022."
+    },
+    {
+      "id": "fe-020",
+      "priority": 26,
       "area": "settings",
       "title": "Build the Settings page with sub-navigation",
       "user_visible_behavior": "Settings is one keyboard-navigable page with sub-navigation for General (Hub name), Model roles, Providers (status and sign-in), Projects, Devices (Neural Lace pairing and revocation, relay status), and Data (confirmed erase all data). There is no Appearance section. Secret handling and provider detail stay owned by the backend, Device flow by TES-16, and Project detail by TES-17. Destructive actions require explicit confirmation dialogs with plain-language consequences, and open_provider_settings deep-links to the matching section.",
@@ -550,7 +601,7 @@
     },
     {
       "id": "fe-021",
-      "priority": 24,
+      "priority": 27,
       "area": "notifications",
       "title": "Add native OS notifications for new decision Cards",
       "user_visible_behavior": "The desktop requests notification permission lazily and shows a native OS notification only when a new decision Card arrives while the app is unfocused. Notes, Activity, and routine progress never notify. Clicking the notification focuses the window and opens that Card.",
@@ -566,7 +617,7 @@
     },
     {
       "id": "fe-022",
-      "priority": 25,
+      "priority": 28,
       "area": "accessibility",
       "title": "Implement keyboard navigation, shortcuts, and WCAG 2.2 AA accessibility",
       "user_visible_behavior": "V1 meets WCAG 2.2 AA: contrast floors for all text and state accents, a 2px spice focus outline with 2px offset, full keyboard operability, screen-reader labels and live announcements for Card arrivals and state changes, reduced-motion support, and focus restoration after overlays and view changes. Baseline shortcuts work: Mod+K palette, Mod+1..4 destinations, Mod+, Settings, Mod+Shift+M Conversation, Mod+Enter send (with Enter sending and Shift+Enter newline), [/] Card paging, Mod+F find in the Card stage, Esc closes an overlay or returns from Conversation/Task detail, and Mod++/Mod+-/Mod+0 zoom. Lists and Card actions use Tab/Enter/Space; there are no numeric Card answer shortcuts; the command palette and native menus display shortcut hints.",
@@ -583,7 +634,7 @@
     },
     {
       "id": "fe-023",
-      "priority": 26,
+      "priority": 29,
       "area": "quality",
       "title": "Add frontend verification gates for contract, containment, accessibility, and browser smoke",
       "user_visible_behavior": "The standard verification path runs Bun unit/component tests plus a browser test suite covering contract fixture round-trips, token and message drift, particle state behaviors and transitions, Card containment, bridge protocol, keyboard traversal, contrast and accessibility, notification decision-only behavior, and generated-artifact drift so regressions fail CI.",

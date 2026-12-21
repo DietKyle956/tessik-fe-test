@@ -19,10 +19,10 @@ agents do not update it automatically.
 - Standard startup path: `./init.sh`
 - Standard verification path: `./init.sh` (runs `verify-state.py`, `bun install --frozen-lockfile`, `bun run typecheck`, `bun test`, `bun run build` in `desktop/ui`)
 - Last completed feature (Session 026; Session 027 follow-up): fe-026 Increase particle field size and density while shrinking individual particles (passing) - Session 027 raised `PARTICLE_DENSE_OPACITY` 0.12 -> 0.68 to fix user-reported Listening/Thinking dimness; working-tree commit pending "fix: brighten dense particle states (fe-026)"
-- Current highest-priority unfinished feature: fe-020 Build the Settings page with sub-navigation
-- Next three queued features: fe-020 Settings page, fe-021 native OS notifications, fe-022 keyboard navigation, shortcuts, and WCAG 2.2 AA accessibility
+- Current highest-priority unfinished feature: fe-027 Establish the visual foundation and field-aware shell (queued before fe-020)
+- Next three queued features: fe-028 Make Cards and Tasks decision-first, fe-029 Clarify trust states, Project focus, and unbuilt Settings, fe-020 Build the Settings page with sub-navigation
 - Current blocker: none
-- Latest design artifact: `frontend-design-review.md` (2026-12-21 read-only Impeccable critique of desktop/ui/src; 19/40, no application code changed)
+- Latest design artifacts: `frontend-design-review.md` (2026-12-21 read-only Impeccable critique of desktop/ui/src; 19/40, no application code changed) and `frontend-direction.md` (alignment session decisions and 3-feature roadmap; canonical ADRs 0014/0015 live in `~/projects/tessik/docs/adr/`)
 
 ## Session Log
 
@@ -361,3 +361,15 @@ agents do not update it automatically.
 - Files or artifacts updated: `frontend-design-review.md`; `claude-progress.md`; `.impeccable/critique/2026-12-21T15-38-01Z__desktop-ui-src-app-tsx.md`. `feature_list.json` and `feature-events.jsonl` untouched because no feature status changed.
 - Known risk or unresolved issue: Model family has no image input, so visual confirmation relied on DOM geometry, computed styles, contrast math, axe-core, and pixel sampling rather than direct screenshot viewing. Detector CLI source scan reported 0 findings because parsed-page rules do not run on source files; the in-page overlay is the authoritative detector evidence. Settings is blank because fe-020 is not started.
 - Next best step: Review `frontend-design-review.md` and decide which priority area to address first; fe-020 remains the next queued feature.
+
+### Session 029
+
+- Date: 2026-12-21
+- Goal: Conduct a grill-with-docs alignment session from `frontend-design-review.md` and record the frontend direction, canonical ADRs, and implementation roadmap.
+- Completed: Settled 23 design decisions across three grilling rounds (decision-first command center; field-aware composition within ADR 0009 constraints; Cards global across Projects; semantic accent hues reserved; fixed-height Card frame with pinned decision footer, auto-height body iframe, expanded Evidence/Checks, collapsed Links/Replies, full-height Expand; token-derived Card body host stylesheet plus bridge theme; visible 24px page h1, 20px active-object title, 16px subsections, 13px body, 12px metadata only; surface/border flattening; ~176px label rail with Spice active indicator and footer status/count; visibly labeled left-aligned Project focus; integrated composer scope; header connection status with Retry and distinct loading/empty/error states; honest Settings placeholder; collapsed PrototypeDriver dev drawer; token-timed motion only; three features inserted before fe-020).
+- Verification run: Checked canonical `~/projects/tessik/GLOSSARY.md`, ADR 0006, ADR 0009, and actual repo docs/branch state; validated `feature_list.json` (29 features, unique IDs/priorities, max priority 29) and ran `python3 ./verify-state.py` (all checks passed). No application code, tests, or build config changed; browser smoke not applicable.
+- Evidence captured: `frontend-direction.md` records the decisions, constraints, deferred scope, roadmap, and verification focus. Canonical ADRs written to `~/projects/tessik/docs/adr/0014-field-aware-desktop-composition-and-visual-hierarchy.md` and `0015-decision-first-card-layout-and-token-themed-bodies.md`. `feature_list.json` adds fe-027 (priority 23, design-system), fe-028 (priority 24, cards), fe-029 (priority 25, shell); fe-020 shifts to 26, fe-021 to 27, fe-022 to 28, fe-023 to 29.
+- Commits: pending repository commit of `frontend-direction.md`, `feature_list.json`, and `claude-progress.md`; actual-repo ADRs left uncommitted on its existing `TES-64-session-launch-sanitization-teardown` branch because `~/projects/tessik/AGENTS.md` was already modified there.
+- Files or artifacts updated: `frontend-direction.md`; `feature_list.json`; `claude-progress.md`; `~/projects/tessik/docs/adr/0014-field-aware-desktop-composition-and-visual-hierarchy.md`; `~/projects/tessik/docs/adr/0015-decision-first-card-layout-and-token-themed-bodies.md`. `feature-events.jsonl` untouched because no statuses transitioned; no duplicate `GLOSSARY.md` created in the prototype repo.
+- Known risk or unresolved issue: The canonical ADR files in `~/projects/tessik` are uncommitted and currently sit on another feature branch with a pre-existing modified `AGENTS.md`; move/commit them through the actual repo's Curved workflow. Detector/image limitations from the review remain unchanged. No implementation decisions need reopening.
+- Next best step: Commit the prototype direction/roadmap updates, then start fe-027.
