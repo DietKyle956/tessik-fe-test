@@ -9,6 +9,7 @@ import {
 import {
   decodeCardSnapshot,
   decodeSnapshot,
+  type DroneSnapshot,
   type ProjectSnapshot,
   type SessionSnapshot,
   type Snapshot,
@@ -287,6 +288,127 @@ describe("App shell", () => {
     expect(html).toContain("data-cards-stage");
     expect(html).not.toContain("data-conversation-stage");
     expect(html).not.toContain("Private conversation");
+  });
+
+  test("renders Cards loading without empty copy while the snapshot loads", () => {
+    const store = createViewStore();
+    store.getState().setStatus("loading_snapshot");
+
+    const html = renderApp(store);
+
+    expect(html).toContain("data-cards-loading");
+    expect(html).toMatch(/data-cards-loading=""[^>]*role="status"/);
+    expect(html).toContain(getMessage("cards.loading"));
+    expect(html).not.toContain(getMessage("shell.stage.cards.empty"));
+    expect(html).not.toContain("data-cards-error");
+  });
+
+  test("renders header offline retry and Cards error without empty copy", () => {
+    const store = createViewStore();
+    store.getState().setStatus("error");
+    store.getState().setError({
+      code: "connection_failed",
+      message: "Connection failed",
+      retryable: true,
+      generic: true,
+    });
+
+    const html = renderApp(store);
+
+    expect(html).toMatch(/data-connection-state="offline"/);
+    expect(html).toContain("data-connection-retry");
+    expect(html).toContain(getMessage("shell.connection.retry"));
+    expect(html).toMatch(/data-cards-error=""[^>]*role="alert"/);
+    expect(html).toContain("data-cards-retry");
+    expect(html).toContain(getMessage("cards.error"));
+    expect(html).toContain(getMessage("cards.retry"));
+    expect(html).not.toContain(getMessage("shell.stage.cards.empty"));
+  });
+
+  test("renders quiet Cards empty copy after a successful empty snapshot", () => {
+    const store = createViewStore();
+    store.getState().setStatus("live");
+    store.getState().applySnapshot({
+      ...snapshotFixture,
+      cards: [],
+      projects: [],
+      tasks: [],
+      drones: [],
+      sessions: [],
+    });
+
+    const html = renderApp(store);
+
+    expect(html).toContain(
+      `data-stage-empty="">${getMessage("shell.stage.cards.empty")}</p>`,
+    );
+    expect(html).not.toContain("data-cards-loading");
+    expect(html).not.toContain("data-cards-error");
+  });
+
+  test("renders human-readable clickable project, task, and drone scope chips", () => {
+    const rawProject = {
+      id: "0190d8f0-0000-7000-8000-000000000003",
+      key: "CORE",
+      name: "Core",
+    };
+    const rawTask = {
+      id: "0190d8f0-0000-7000-8000-000000000004",
+      projectId: rawProject.id,
+      key: "CORE-7",
+      title: "Scope fixture task",
+      description: "",
+      status: "open",
+      outcome: null,
+      summary: null,
+      parentId: null,
+      repoId: null,
+      repoName: null,
+      links: [],
+      held: false,
+      curvedLinked: false,
+      curvedStatus: null,
+      createdAt: "2026-12-16T16:50:20.617Z",
+      updatedAt: "2026-12-16T16:50:20.617Z",
+      settledAt: null,
+    };
+    const rawDrone = {
+      id: "0190d8f0-0000-7000-8000-000000000020",
+      taskId: rawTask.id,
+      status: "running",
+      modelRole: "worker",
+      report: null,
+      evidence: null,
+      createdAt: "2026-12-16T16:50:20.617Z",
+      updatedAt: "2026-12-16T16:50:20.617Z",
+    };
+    const scopedCard = {
+      ...decisionCardFixture,
+      projectId: rawProject.id,
+      taskId: rawTask.id,
+      droneId: rawDrone.id,
+    };
+    const store = createViewStore();
+    store.getState().setStatus("live");
+    store.getState().applySnapshot({
+      ...seededSnapshot(),
+      cards: [scopedCard],
+      projects: [rawProject] as unknown as ProjectSnapshot[],
+      tasks: [rawTask] as unknown as TaskSnapshot[],
+      drones: [rawDrone] as unknown as DroneSnapshot[],
+    });
+
+    const html = renderApp(store);
+
+    expect(html).toContain(`data-scope-project="${rawProject.id}"`);
+    expect(html).toContain(">Project: Core</button>");
+    expect(html).toContain(`data-scope-task="${rawTask.id}"`);
+    expect(html).toContain(">Task: CORE-7 Scope fixture task</button>");
+    expect(html).toContain(`data-scope-drone="${rawDrone.id}"`);
+    expect(html).toContain(">Drone: CORE-7 Scope fixture task</button>");
+    expect(html).not.toContain(`>${rawProject.id}<`);
+    expect(html).not.toContain(`>${rawTask.id}<`);
+    expect(html).not.toContain(`>${rawDrone.id}<`);
   });
 
   test("keeps Cards default with tasks, cards, and seeded activity events in the view store", () => {

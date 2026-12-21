@@ -582,15 +582,19 @@
       "area": "shell",
       "title": "Clarify trust states, Project focus, and unbuilt Settings",
       "user_visible_behavior": "Connection state is persistently shown in the header with connected, reconnecting, and offline states plus Retry; each stage shows distinct loading, truly-empty, and error states, with empty copy only after a successful load and errors announced with role=alert and Retry. Settings shows an honest placeholder naming the six planned sections while fe-020 is not built. Project focus is visibly labeled and left-aligned, Cards clearly remain global across Projects with clickable human-readable Project/Task/Drone scope chips, and composer scope matches the header.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Force offline, reconnecting, error, and initial-loading states; confirm the header status control and stage errors with Retry appear, errors are announced with role=alert, Activity error is announced, empty copy never renders on failure, and a successful empty snapshot still shows quiet empty copy.",
         "Select Project focus and confirm Tasks and Activity filter, Cards remain global with an explicit cue and Project chips, composer scope matches the header, and Project/Task/Drone chips show human keys/titles and open their target.",
         "Confirm Settings lists General, Model roles, Providers, Projects, Devices, and Data in an honest not-yet-available placeholder, the composer stays hidden in Settings, and no raw IDs such as Task: t1 or Drone: d2 appear in human-facing scope chips.",
         "Run typecheck, tests, build, and browser smoke for failure, empty, loading, and Project focus states."
       ],
-      "evidence": [],
-      "notes": "ADR 0014, ADR 0009 Project focus and Settings rules; frontend-design-review.md priority issues 2 and 3; frontend-direction.md. Settings content remains fe-020; full behavioral accessibility sweep remains fe-022."
+      "evidence": [
+        "[2026-12-21T16:50:58Z] Gates: tokens:check, messages:check, bridge:check ok (6222f5067de66bfbf75117968d11268efe50c261b20075cac8795fad2f654b95); strict tsc --noEmit exit 0; 1153 Bun tests pass / 0 fail across 53 files (358619 expect calls); Vite build 89 modules; ./init.sh verify-state passes.",
+        "[2026-12-21T16:50:58Z] Browser smoke on Vite dev (127.0.0.1:5199, 1280x800 and 1024x768, seeded mock Hub): initial loading shows Connecting header and Loading Cards (role=status) with no empty copy; forced offline shows Offline header, header role=alert, Cards error role=alert with Retry, and Retry restores Connected card; Activity error has role=alert with Retry and recovers; successful empty snapshot shows quiet empty copy on Cards/Tasks/Activity/Conversation; reconnecting header state keeps card content; Project focus Harbor filters Tasks/Activity while Cards remain global (pager 1 of 2, Orbit card reachable, global cue) and composer scope matches header; Project/Task/Drone chips show human labels (Project: Harbor, Task: HARB-13 Fix harbor chart, Drone: HARB-13 Fix harbor chart; no raw IDs) and open project-filtered Tasks, Task detail, and Drones tab; Settings placeholder lists General, Model roles, Providers, Projects, Devices, Data with Not yet available and hides composer; 1024x768 no overflow and header controls fit.",
+        "[2026-12-21T16:50:58Z] Limitation: headless Puppeteer utility-world injects a cross-origin sandbox SecurityError pageerror into the opaque-origin Card iframe when automation attaches; app console errors zero and card frame bridge reports active."
+      ],
+      "notes": "ADR 0014, ADR 0009 Project focus and Settings rules; frontend-design-review.md priority issues 2 and 3; frontend-direction.md. Settings content remains fe-020; full behavioral accessibility sweep remains fe-022.\n[2026-12-21T16:42:27Z] Starting fe-029: clarify trust states, Project focus, and unbuilt Settings.\n[2026-12-21T16:50:58Z] Completed fe-029: distinct loading/empty/error states with roles and Retry, header connection control with offline Retry, honest Settings placeholder, global Cards cue, human clickable Project/Task/Drone chips, and unified composer scope."
     },
     {
       "id": "fe-020",

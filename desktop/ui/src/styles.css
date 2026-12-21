@@ -2830,3 +2830,213 @@ button.activity-line:hover {
     padding: var(--space-3);
   }
 }
+
+/* Header connection control */
+
+.shell-connection {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  background: var(--surface-panel);
+  color: var(--text-secondary);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-chip);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-metadata);
+  line-height: var(--line-height-metadata);
+  white-space: nowrap;
+}
+
+.shell-connection-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.shell-connection-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-connection[data-connection-state="connected"] {
+  color: var(--state-success);
+}
+
+.shell-connection[data-connection-state="reconnecting"] {
+  color: var(--state-warning);
+}
+
+.shell-connection[data-connection-state="offline"] {
+  color: var(--state-error);
+}
+
+.shell-connection[data-connection-state="connecting"] {
+  color: var(--text-secondary);
+}
+
+.shell-connection-retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-1) var(--space-2);
+  background: var(--surface-panel);
+  color: var(--text-secondary);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-metadata);
+  line-height: var(--line-height-metadata);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--motion-duration-fast) var(--motion-easing),
+    border-color var(--motion-duration-fast) var(--motion-easing),
+    color var(--motion-duration-fast) var(--motion-easing);
+}
+
+.shell-connection-retry:hover {
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.shell-connection-retry:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* Settings placeholder */
+
+.settings-placeholder {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: min(100%, 576px);
+  max-width: 576px;
+  margin: auto;
+  padding: var(--space-4);
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+}
+
+.settings-placeholder-description {
+  margin: 0;
+  color: var(--text-secondary);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+}
+
+.settings-placeholder-sections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-placeholder-sections > li {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-1) var(--space-2);
+  background: var(--surface-elevated);
+  color: var(--text-secondary);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-chip);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-metadata);
+  line-height: var(--line-height-metadata);
+}
+
+.settings-placeholder-status {
+  margin: 0;
+  color: var(--state-warning);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-metadata);
+  line-height: var(--line-height-metadata);
+}
+
+/* Stage status and error */
+
+.cards-status-message,
+.tasks-status-message {
+  margin: auto;
+  padding: var(--space-3);
+  color: var(--text-secondary);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  text-align: center;
+}
+
+.cards-status-error,
+.tasks-status-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  margin: auto;
+  padding: var(--space-3);
+  text-align: center;
+}
+
+.cards-status-error .cards-status-message,
+.tasks-status-error .tasks-status-message {
+  margin: 0;
+  padding: 0;
+  color: var(--state-error);
+}
+
+.tasks-stage > .tasks-status-message,
+.tasks-stage > .tasks-status-error {
+  grid-column: 1 / -1;
+  margin: auto;
+}
+
+.tasks-stage > .tasks-status-error > .tasks-status-message {
+  margin: 0;
+}
+
+/* Cards global cue and scope buttons */
+
+.cards-global-cue {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  background: var(--surface-elevated);
+  color: var(--text-secondary);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-chip);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-metadata);
+  line-height: var(--line-height-metadata);
+}
+
+.card-scope-button {
+  appearance: none;
+  cursor: pointer;
+  transition:
+    border-color var(--motion-duration-fast) var(--motion-easing),
+    color var(--motion-duration-fast) var(--motion-easing);
+}
+
+.card-scope-button:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.card-scope-button:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: var(--focus-ring-offset);
+}

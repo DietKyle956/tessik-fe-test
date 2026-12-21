@@ -60,6 +60,7 @@ import {
 } from "./shell/shellState";
 import { createTransportTaskDataSource } from "./tasks/taskDataSource";
 import TasksStage from "./tasks/TasksStage";
+import type { TaskTab } from "./tasks/taskWire";
 import type { HubHost } from "./transport/hubHost";
 import {
   createHubTransport,
@@ -183,6 +184,25 @@ export default function App({
   );
   const [controller] = useState(() => createParticleStateController());
   const [transport, setTransport] = useState<HubTransport | null>(null);
+  const hasSnapshot = useViewStore(
+    store,
+    (state) => state.snapshot !== null,
+  );
+  const stageError = viewError !== null || connectionStatus === "error";
+  const stageLoading =
+    !stageError &&
+    !hasSnapshot &&
+    (connectionStatus === "loading_snapshot" ||
+      connectionStatus === "connecting" ||
+      connectionStatus === "resyncing" ||
+      connectionStatus === "reconnecting" ||
+      (connectionStatus === "idle" &&
+        (hubHost !== undefined || transport !== null)));
+  const handleRetryConnection = useCallback(() => {
+    if (transport !== null) {
+      transport.retry();
+    }
+  }, [transport]);
 
   useEffect(() => {
     if (!hubHost) {
@@ -314,7 +334,11 @@ export default function App({
     }
     transport.setConversationSession(mindSessionId);
   }, [transport, mindSessionId]);
-  const [openTarget, setOpenTarget] = useState<ActivityTarget | null>(null);
+  const [openTarget, setOpenTarget] = useState<
+    | { kind: "task"; taskId: string; tab?: TaskTab }
+    | { kind: "card"; cardId: string }
+    | null
+  >(null);
   const snapshot = useSyncExternalStore(
     controller.subscribe,
     controller.getSnapshot,
@@ -566,6 +590,29 @@ export default function App({
     });
   }
 
+  function handleOpenTask(taskId: string) {
+    setOpenTarget({ kind: "task", taskId });
+    dispatchShell({ type: "navigate", destination: "tasks" });
+  }
+
+  function handleOpenDrone(droneId: string) {
+    const drone = droneRecords.find((record) => record.id === droneId);
+    if (drone === undefined) {
+      return;
+    }
+    const task = taskRecords.find((record) => record.id === drone.taskId);
+    if (task === undefined) {
+      return;
+    }
+    setOpenTarget({ kind: "task", taskId: drone.taskId, tab: "drones" });
+    dispatchShell({ type: "navigate", destination: "tasks" });
+  }
+
+  function handleOpenProject(projectId: string) {
+    dispatchShell({ type: "setProjectFocus", projectId });
+    dispatchShell({ type: "navigate", destination: "tasks" });
+  }
+
   function handleOpenExternalLink(url: string) {
     if (openExternalLink) {
       openExternalLink(url);
@@ -627,6 +674,7 @@ export default function App({
         hubName={hubName}
         connectionStatus={connectionStatus}
         error={viewError}
+        onRetryConnection={handleRetryConnection}
         onProjectFocusChange={(focus) =>
           dispatchShell({ type: "setProjectFocus", projectId: focus })
         }
@@ -654,9 +702,15 @@ export default function App({
             tasks={taskRecords}
             drones={droneRecords}
             projectFocus={shellState.projectFocus}
-            loading={activityLoading}
-            error={activityError}
-            onRetry={loadActivity}
+            loading={stageLoading || activityLoading}
+            error={stageError || activityError}
+            onRetry={() => {
+              if (stageError) {
+                handleRetryConnection();
+              } else {
+                void loadActivity();
+              }
+            }}
             onOpenTarget={handleOpenActivityTarget}
           />
         }
@@ -671,6 +725,15 @@ export default function App({
             initialCardId={
               openTarget?.kind === "card" ? openTarget.cardId : null
             }
+            projectFocus={shellState.projectFocus}
+            loading={stageLoading}
+            error={stageError}
+            onRetry={handleRetryConnection}
+            tasks={taskRecords}
+            drones={droneRecords}
+            onOpenProject={handleOpenProject}
+            onOpenTask={handleOpenTask}
+            onOpenDrone={handleOpenDrone}
             onCardDetail={(card) => store.getState().applyCardDetail(card)}
             onCardEffect={handleCardEffect}
             onOpenExternalLink={handleOpenExternalLink}
@@ -685,6 +748,15 @@ export default function App({
             projects={projectOptions}
             projectFocus={shellState.projectFocus}
             dataSource={taskDataSource}
+            loading={stageLoading}
+            error={stageError}
+            onRetry={handleRetryConnection}
+            initialTab={
+              openTarget?.kind === "task" &&
+              openTarget.tab !== undefined
+                ? openTarget.tab
+                : "overview"
+            }
             initialSelectedTaskId={
               openTarget?.kind === "task" ? openTarget.taskId : null
             }
@@ -694,9 +766,15 @@ export default function App({
           <ConversationStage
             items={conversationItems}
             status={conversationStatus}
-            loading={conversationLoading}
-            error={conversationError}
-            onRetry={loadConversation}
+            loading={stageLoading || conversationLoading}
+            error={stageError || conversationError}
+            onRetry={() => {
+              if (stageError) {
+                handleRetryConnection();
+              } else {
+                void loadConversation();
+              }
+            }}
           />
         }
         settingsSection={shellState.settingsSection}

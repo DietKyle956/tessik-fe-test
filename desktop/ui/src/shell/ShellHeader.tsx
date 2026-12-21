@@ -1,4 +1,4 @@
-import { getMessage } from "../generated/messages";
+import { getMessage, type MessageId } from "../generated/messages";
 import type {
   ViewConnectionStatus,
   ViewErrorInfo,
@@ -12,10 +12,30 @@ export interface ShellHeaderProps {
   conversationActive: boolean;
   onProjectFocusChange: (focus: string | null) => void;
   onOpenConversation: () => void;
+  onRetryConnection?: () => void;
   hubName?: string | null;
   connectionStatus?: ViewConnectionStatus;
   error?: ViewErrorInfo | null;
 }
+
+type ConnectionDisplayState = "connected" | "reconnecting" | "offline" | "connecting";
+
+const CONNECTION_DISPLAY_STATE: Record<ViewConnectionStatus, ConnectionDisplayState> = {
+  live: "connected",
+  reconnecting: "reconnecting",
+  resyncing: "reconnecting",
+  error: "offline",
+  idle: "connecting",
+  loading_snapshot: "connecting",
+  connecting: "connecting",
+};
+
+const CONNECTION_STATE_LABELS: Record<ConnectionDisplayState, MessageId> = {
+  connected: "shell.rail.status.live",
+  reconnecting: "shell.rail.status.reconnecting",
+  offline: "shell.rail.status.offline",
+  connecting: "shell.rail.status.connecting",
+};
 
 export default function ShellHeader({
   projects,
@@ -23,10 +43,12 @@ export default function ShellHeader({
   conversationActive,
   onProjectFocusChange,
   onOpenConversation,
+  onRetryConnection,
   hubName,
   connectionStatus,
   error,
 }: ShellHeaderProps) {
+  const connectionState = CONNECTION_DISPLAY_STATE[connectionStatus ?? "idle"];
   return (
     <header
       className="shell-header"
@@ -63,6 +85,29 @@ export default function ShellHeader({
             ))}
           </select>
         </label>
+      </div>
+      <div
+        className="shell-connection"
+        data-connection-control=""
+        data-connection-state={connectionState}
+        role="status"
+        aria-live="polite"
+        aria-label={getMessage("shell.connection.label")}
+      >
+        <span className="shell-connection-dot" aria-hidden="true" />
+        <span className="shell-connection-label" data-connection-label="">
+          {getMessage(CONNECTION_STATE_LABELS[connectionState])}
+        </span>
+        {connectionState === "offline" ? (
+          <button
+            type="button"
+            className="shell-connection-retry"
+            data-connection-retry=""
+            onClick={() => onRetryConnection?.()}
+          >
+            {getMessage("shell.connection.retry")}
+          </button>
+        ) : null}
       </div>
       {error !== null && error !== undefined ? (
         <div className="shell-view-error" role="alert" data-view-error="">

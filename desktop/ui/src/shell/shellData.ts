@@ -87,8 +87,7 @@ export function getCardProjectChipLabel(
   if (!shouldShowCardProjectChip(card)) {
     return null;
   }
-  const projectId = card.projectId as string;
-  return resolveProjectName(projects, projectId) ?? projectId;
+  return resolveProjectName(projects, card.projectId);
 }
 
 export interface ComposerScope {

@@ -166,6 +166,70 @@ describe("ShellHeader", () => {
     expect(html).not.toContain("raw secret transport detail");
   });
 
+  test("shows persistent connection status labels for connected, reconnecting, and offline states", () => {
+    const liveHtml = renderToStaticMarkup(
+      <ShellHeader
+        projects={PROJECTS}
+        projectFocus={null}
+        conversationActive={false}
+        onProjectFocusChange={() => {}}
+        onOpenConversation={() => {}}
+        connectionStatus="live"
+      />,
+    );
+    expect(liveHtml).toMatch(
+      /data-connection-control=""[^>]*data-connection-state="connected"/,
+    );
+    expect(liveHtml).toContain(`data-connection-label="">${getMessage("shell.rail.status.live")}`);
+    expect(liveHtml).toContain('role="status"');
+    expect(liveHtml).toContain(`aria-label="${getMessage("shell.connection.label")}"`);
+    expect(liveHtml).not.toContain("data-connection-retry");
+    expect(liveHtml).not.toContain('role="alert"');
+
+    const reconnectingHtml = renderToStaticMarkup(
+      <ShellHeader
+        projects={PROJECTS}
+        projectFocus={null}
+        conversationActive={false}
+        onProjectFocusChange={() => {}}
+        onOpenConversation={() => {}}
+        connectionStatus="reconnecting"
+      />,
+    );
+    expect(reconnectingHtml).toMatch(
+      /data-connection-control=""[^>]*data-connection-state="reconnecting"/,
+    );
+    expect(reconnectingHtml).toContain(
+      `data-connection-label="">${getMessage("shell.rail.status.reconnecting")}`,
+    );
+    expect(reconnectingHtml).not.toContain("data-connection-retry");
+    expect(reconnectingHtml).not.toContain('role="alert"');
+
+    const offlineHtml = renderToStaticMarkup(
+      <ShellHeader
+        projects={PROJECTS}
+        projectFocus={null}
+        conversationActive={false}
+        onProjectFocusChange={() => {}}
+        onOpenConversation={() => {}}
+        connectionStatus="error"
+      />,
+    );
+    expect(offlineHtml).toMatch(
+      /data-connection-control=""[^>]*data-connection-state="offline"/,
+    );
+    expect(offlineHtml).toContain(
+      `data-connection-label="">${getMessage("shell.rail.status.offline")}`,
+    );
+    expect(offlineHtml).toContain('data-connection-retry=""');
+    expect(offlineHtml).toMatch(
+      new RegExp(
+        `<button[^>]*data-connection-retry=""[^>]*>${getMessage("shell.connection.retry")}</button>`,
+      ),
+    );
+    expect(offlineHtml).not.toContain('role="alert"');
+  });
+
   test("defaults connection status to idle and omits missing hub name and error", () => {
     const html = renderToStaticMarkup(
       <ShellHeader
@@ -180,6 +244,13 @@ describe("ShellHeader", () => {
     );
 
     expect(html).toMatch(/data-connection-status="idle"/);
+    expect(html).toMatch(
+      /data-connection-control=""[^>]*data-connection-state="connecting"/,
+    );
+    expect(html).toContain(
+      `data-connection-label="">${getMessage("shell.rail.status.connecting")}`,
+    );
+    expect(html).not.toContain("data-connection-retry");
     expect(html).not.toContain("data-hub-name");
     expect(html).not.toContain("data-view-error");
     expect(html).not.toContain('role="alert"');
@@ -256,6 +327,48 @@ describe("ShellStage", () => {
     );
     expect(focusedHtml).toContain("data-test-cards");
     expect(focusedHtml).not.toContain("data-stage-empty");
+  });
+
+  test("renders an honest settings placeholder with all planned sections in order", () => {
+    const html = renderToStaticMarkup(
+      <ShellStage {...baseProps} view="settings" />,
+    );
+
+    expect(html).toContain('data-settings-placeholder=""');
+    expect(html).toContain(getMessage("settings.placeholder.description"));
+    expect(html).toContain("data-settings-placeholder-status");
+    expect(html).toContain(getMessage("settings.placeholder.status"));
+
+    const planned = [...html.matchAll(/data-settings-planned="([^"]+)"/g)].map(
+      (match) => match[1],
+    );
+    expect(planned).toEqual([
+      "general",
+      "modelRoles",
+      "providers",
+      "projects",
+      "devices",
+      "data",
+    ]);
+
+    const labels = [
+      getMessage("settings.section.general"),
+      getMessage("settings.section.modelRoles"),
+      getMessage("settings.section.providers"),
+      getMessage("settings.section.projects"),
+      getMessage("settings.section.devices"),
+      getMessage("settings.section.data"),
+    ];
+    const positions = labels.map((label) => html.indexOf(label));
+    for (const position of positions) {
+      expect(position).toBeGreaterThan(-1);
+    }
+    for (let index = 1; index < positions.length; index += 1) {
+      expect(positions[index]!).toBeGreaterThan(positions[index - 1]!);
+    }
+
+    expect(html).not.toContain("data-composer-region");
+    expect(html).not.toContain("data-stage-empty");
   });
 
   test("adds the settings section attribute only for the settings view", () => {

@@ -33,20 +33,12 @@ export default function ActivityStage({
 }: ActivityStageProps) {
   let content: ReactNode;
 
-  if (loading) {
-    content = (
-      <p
-        className="activity-status activity-status-loading"
-        data-activity-loading=""
-      >
-        {getMessage("activity.loading")}
-      </p>
-    );
-  } else if (error) {
+  if (error) {
     content = (
       <div
         className="activity-status activity-status-error"
         data-activity-error=""
+        role="alert"
       >
         <p className="activity-status-text">{getMessage("activity.error")}</p>
         <button
@@ -58,6 +50,17 @@ export default function ActivityStage({
           {getMessage("activity.retry")}
         </button>
       </div>
+    );
+  } else if (loading) {
+    content = (
+      <p
+        className="activity-status activity-status-loading"
+        data-activity-loading=""
+        role="status"
+        aria-live="polite"
+      >
+        {getMessage("activity.loading")}
+      </p>
     );
   } else {
     const feed = buildActivityFeed(

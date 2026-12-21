@@ -31,7 +31,12 @@ import {
   type MessageId,
 } from "../generated/messages";
 import { formatDate, formatTime } from "../lib/format";
-import { resolveProjectName, type ProjectOption } from "../shell/shellData";
+import {
+  normalizeProjectFocus,
+  resolveProjectName,
+  type ProjectOption,
+} from "../shell/shellData";
+import type { DroneRecord, TaskRecord } from "../tasks/taskWire";
 import { buildCardFrameSurface } from "./cardFrameSurface";
 import {
   buildMarkReadCommand,
@@ -71,6 +76,15 @@ export interface CardsStageProps {
   onCardEffect?: (intent: CardEffectIntent) => void;
   onCardDetail?: (card: CardSnapshot) => void;
   onInsertDraft?: (text: string) => void;
+  projectFocus?: string | null;
+  loading?: boolean;
+  error?: boolean;
+  onRetry?: () => void;
+  tasks?: readonly TaskRecord[];
+  drones?: readonly DroneRecord[];
+  onOpenProject?: (projectId: string) => void;
+  onOpenTask?: (taskId: string) => void;
+  onOpenDrone?: (droneId: string) => void;
 }
 
 export interface CardTextRange {
@@ -107,6 +121,9 @@ export interface CardHostChromeProps {
   revision?: CardRevision | null;
   messages?: readonly CardMessage[];
   projects?: readonly ProjectOption[];
+  tasks?: readonly TaskRecord[];
+  drones?: readonly DroneRecord[];
+  globalCue?: string | null;
   kind?: CardKind;
   historyMode?: boolean;
   pager?: Partial<CardPagerState>;
@@ -153,6 +170,9 @@ export interface CardHostChromeProps {
   onArtifactClose?: () => void;
   onOpenExternalLink?: (url: string) => void;
   onRetry?: () => void;
+  onOpenProject?: (projectId: string) => void;
+  onOpenTask?: (taskId: string) => void;
+  onOpenDrone?: (droneId: string) => void;
 }
 
 export function resolveActionRevisionId(
@@ -235,15 +255,13 @@ function cardKindLabel(kind: CardKind): string {
     : getMessage("cards.kind.note");
 }
 
-function cardProjectLabel(
-  card: CardSnapshot,
-  projects: readonly ProjectOption[],
-): string | null {
-  const projectId = nonEmpty(card.projectId);
-  if (projectId === null) {
-    return null;
+function taskHumanLabel(task: TaskRecord): string | null {
+  const key = nonEmpty(task.key)?.trim() ?? null;
+  const title = nonEmpty(task.title)?.trim() ?? null;
+  if (key !== null && title !== null) {
+    return `${key} ${title}`;
   }
-  return resolveProjectName(projects, projectId) ?? projectId;
+  return key ?? title;
 }
 
 function formatReplyTimestamp(createdAt: string): string {
@@ -437,6 +455,9 @@ export function CardHostChrome({
   revision = null,
   messages = [],
   projects = [],
+  tasks = [],
+  drones = [],
+  globalCue = null,
   kind,
   historyMode = false,
   pager,
@@ -483,6 +504,9 @@ export function CardHostChrome({
   onArtifactClose,
   onOpenExternalLink,
   onRetry,
+  onOpenProject,
+  onOpenTask,
+  onOpenDrone,
 }: CardHostChromeProps) {
   const resolvedKind = kind ?? deriveCardKind(card);
   const pagerState: CardPagerState = { ...DEFAULT_PAGER, ...(pager ?? {}) };
@@ -518,9 +542,48 @@ export function CardHostChrome({
 
   const isOpenCard =
     !historyMode && String(card.status) === "open";
-  const projectName = cardProjectLabel(card, projects);
+  const projectId = nonEmpty(card.projectId);
+  const projectName =
+    projectId === null ? null : resolveProjectName(projects, projectId);
+  const projectChipLabel =
+    projectId === null
+      ? null
+      : projectName !== null
+        ? formatMessage("shell.card.projectChip", { project: projectName })
+        : getMessage("shell.card.projectChipUnknown");
   const taskId = nonEmpty(card.taskId);
+  const taskRecord =
+    taskId === null
+      ? null
+      : (tasks.find((task) => task.id === taskId) ?? null);
+  const taskChipLabel =
+    taskId === null
+      ? null
+      : taskRecord !== null
+        ? (() => {
+            const label = taskHumanLabel(taskRecord);
+            return label !== null
+              ? formatMessage("cards.scope.task", { task: label })
+              : getMessage("cards.scope.taskUnknown");
+          })()
+        : getMessage("cards.scope.taskUnknown");
   const droneId = nonEmpty(card.droneId);
+  const droneRecord =
+    droneId === null
+      ? null
+      : (drones.find((drone) => drone.id === droneId) ?? null);
+  const droneTask =
+    droneRecord === null
+      ? null
+      : (tasks.find((task) => task.id === droneRecord.taskId) ?? null);
+  const droneTaskLabel =
+    droneTask === null ? null : taskHumanLabel(droneTask);
+  const droneChipLabel =
+    droneId === null
+      ? null
+      : droneTaskLabel !== null
+        ? formatMessage("cards.scope.drone", { task: droneTaskLabel })
+        : getMessage("cards.scope.droneUnknown");
   const sessionId = nonEmpty(card.sessionId);
   const links = externalLinks ?? extractSafeLinks(revision?.body ?? "");
   const sortedMessages = sortMessages(messages);
@@ -614,6 +677,12 @@ export function CardHostChrome({
           </button>
         </div>
 
+        {globalCue !== null ? (
+          <p className="cards-global-cue" data-cards-global-cue="">
+            {globalCue}
+          </p>
+        ) : null}
+
         {findState.open ? (
           <div className="cards-find" data-card-find="" role="search">
             <input
@@ -696,22 +765,36 @@ export function CardHostChrome({
               <span className="card-meta-item card-author" data-card-author="">
                 {cardAuthorLabel(String(card.author))}
               </span>
-              {projectName !== null ? (
-                <span className="shell-chip" data-project-chip="">
-                  {formatMessage("shell.card.projectChip", {
-                    project: projectName,
-                  })}
-                </span>
+              {projectId !== null ? (
+                <button
+                  type="button"
+                  className="shell-chip card-scope-button"
+                  data-project-chip=""
+                  data-scope-project={projectId}
+                  onClick={() => onOpenProject?.(projectId)}
+                >
+                  {projectChipLabel}
+                </button>
               ) : null}
               {taskId !== null ? (
-                <span className="card-chip card-scope" data-scope-task="">
-                  {formatMessage("cards.scope.task", { id: taskId })}
-                </span>
+                <button
+                  type="button"
+                  className="card-chip card-scope card-scope-button"
+                  data-scope-task={taskId}
+                  onClick={() => onOpenTask?.(taskId)}
+                >
+                  {taskChipLabel}
+                </button>
               ) : null}
               {droneId !== null ? (
-                <span className="card-chip card-scope" data-scope-drone="">
-                  {formatMessage("cards.scope.drone", { id: droneId })}
-                </span>
+                <button
+                  type="button"
+                  className="card-chip card-scope card-scope-button"
+                  data-scope-drone={droneId}
+                  onClick={() => onOpenDrone?.(droneId)}
+                >
+                  {droneChipLabel}
+                </button>
               ) : null}
               {sessionId !== null ? (
                 <span
@@ -1218,6 +1301,15 @@ export default function CardsStage({
   onCardEffect,
   onCardDetail,
   onInsertDraft,
+  projectFocus = null,
+  loading = false,
+  error = false,
+  onRetry,
+  tasks = [],
+  drones = [],
+  onOpenProject,
+  onOpenTask,
+  onOpenDrone,
 }: CardsStageProps) {
   const openCards = useMemo(() => orderOpenCards(cards), [cards]);
   const historyCards = useMemo(() => orderHistoryCards(cards), [cards]);
@@ -2050,10 +2142,60 @@ export default function CardsStage({
     };
   }, [isMac, expanded, artifactViewer, findOpen, activeCard, queueIds, historyMode]);
 
+  if (error) {
+    return (
+      <div className="cards-stage" data-cards-stage="">
+        <div
+          className="cards-status-error"
+          data-cards-error=""
+          role="alert"
+        >
+          <p className="cards-status-message">
+            {getMessage("cards.error")}
+          </p>
+          {onRetry ? (
+            <button
+              type="button"
+              className="card-secondary-button"
+              data-cards-retry=""
+              onClick={onRetry}
+            >
+              {getMessage("cards.retry")}
+            </button>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
+  if (loading) {
+    return (
+      <div className="cards-stage" data-cards-stage="">
+        <p
+          className="cards-status-message"
+          data-cards-loading=""
+          role="status"
+          aria-live="polite"
+        >
+          {getMessage("cards.loading")}
+        </p>
+      </div>
+    );
+  }
+
+  const normalizedFocus = normalizeProjectFocus(projectFocus);
+  const globalCue =
+    normalizedFocus === null ? null : getMessage("cards.globalCue");
+
   if (activeCard === null) {
     const showHistoryToggle = historyMode || historyCards.length > 0;
     return (
       <div className="cards-stage" data-cards-stage="">
+        {globalCue !== null ? (
+          <p className="cards-global-cue" data-cards-global-cue="">
+            {globalCue}
+          </p>
+        ) : null}
         {showHistoryToggle ? (
           <div className="cards-stage-empty-bar">
             <button
@@ -2085,6 +2227,9 @@ export default function CardsStage({
       revision={revision}
       messages={messages}
       projects={projects}
+      tasks={tasks}
+      drones={drones}
+      globalCue={globalCue}
       kind={deriveCardKind(activeCard)}
       historyMode={historyMode}
       pager={{
@@ -2141,6 +2286,9 @@ export default function CardsStage({
       onArtifactClose={closeArtifactViewer}
       onOpenExternalLink={onOpenExternalLink}
       onRetry={handleRetry}
+      onOpenProject={onOpenProject}
+      onOpenTask={onOpenTask}
+      onOpenDrone={onOpenDrone}
     />
   );
 }

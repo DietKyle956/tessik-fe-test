@@ -104,6 +104,7 @@ export type TaskReadOutcome<T> = CardReadOutcome<T>;
 export interface HubTransport {
   start(): void;
   stop(): Promise<void>;
+  retry(): void;
   sendCommand(
     command: Command,
     options?: { commandId?: string },
@@ -1186,6 +1187,20 @@ export function createHubTransport(
     }
   }
 
+  function retry(): void {
+    if (waitCancel !== null) {
+      const cancel = waitCancel;
+      waitCancel = null;
+      cancel();
+      return;
+    }
+    if (!running || stopped) {
+      running = false;
+      loopPromise = null;
+      start();
+    }
+  }
+
   async function fetchCardResource<T>(
     path: string,
     parse: (input: unknown) => T,
@@ -2241,6 +2256,7 @@ export function createHubTransport(
   return {
     start,
     stop,
+    retry,
     sendCommand,
     fetchCardDetail,
     fetchCardRevision,

@@ -1222,3 +1222,82 @@ describe("TaskDetailChrome actions", () => {
     );
   });
 });
+
+describe("TasksStage loading and error states", () => {
+  const EMPTY_MESSAGE_IDS = [
+    "shell.stage.tasks.empty",
+    "tasks.list.empty",
+    "tasks.list.selectHint",
+  ] as const;
+
+  function expectNoEmptyCopy(html: string) {
+    for (const id of EMPTY_MESSAGE_IDS) {
+      expect(html).not.toContain(getMessage(id));
+    }
+    expect(html).not.toContain("data-stage-empty");
+    expect(html).not.toContain("data-tasks-list-pane");
+    expect(html).not.toContain("data-tasks-detail-pane");
+  }
+
+  test("loading state shows status region, loading copy, and no empty copy", () => {
+    const html = renderToStaticMarkup(
+      <TasksStage
+        tasks={[]}
+        drones={[]}
+        cards={[]}
+        projects={PROJECTS}
+        projectFocus={null}
+        loading={true}
+      />,
+    );
+
+    expect(html).toContain('role="status"');
+    expect(html).toContain('data-tasks-loading=""');
+    expect(html).toContain(getMessage("tasks.loading"));
+    expect(html).not.toContain('data-tasks-error=""');
+    expectNoEmptyCopy(html);
+  });
+
+  test("error state shows alert region, error copy, Retry button, and no empty copy", () => {
+    const html = renderToStaticMarkup(
+      <TasksStage
+        tasks={[]}
+        drones={[]}
+        cards={[]}
+        projects={PROJECTS}
+        projectFocus={null}
+        error={true}
+        onRetry={() => {}}
+      />,
+    );
+
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('data-tasks-error=""');
+    expect(html).toContain(getMessage("tasks.error"));
+    expect(html).toContain('data-tasks-retry=""');
+    expect(html).toContain(getMessage("tasks.retry"));
+    expect(html).not.toContain('data-tasks-loading=""');
+    expectNoEmptyCopy(html);
+  });
+
+  test("error wins over loading", () => {
+    const html = renderToStaticMarkup(
+      <TasksStage
+        tasks={[]}
+        drones={[]}
+        cards={[]}
+        projects={PROJECTS}
+        projectFocus={null}
+        loading={true}
+        error={true}
+      />,
+    );
+
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('data-tasks-error=""');
+    expect(html).toContain(getMessage("tasks.error"));
+    expect(html).not.toContain('data-tasks-loading=""');
+    expect(html).not.toContain(getMessage("tasks.loading"));
+    expectNoEmptyCopy(html);
+  });
+});

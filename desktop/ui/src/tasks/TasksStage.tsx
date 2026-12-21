@@ -163,6 +163,9 @@ export interface TasksStageProps {
   initialTab?: TaskTab;
   initialCardsHistoryOpen?: boolean;
   initialDropConfirmOpen?: boolean;
+  loading?: boolean;
+  error?: boolean;
+  onRetry?: () => void;
 }
 
 function nonEmpty(value: string | null | undefined): string | null {
@@ -1490,6 +1493,9 @@ export default function TasksStage({
   initialTab = "overview",
   initialCardsHistoryOpen = false,
   initialDropConfirmOpen = false,
+  loading = false,
+  error = false,
+  onRetry,
 }: TasksStageProps) {
   const focus = normalizeProjectFocus(projectFocus);
   const [filter, setFilter] = useState<TaskFilter>(() => {
@@ -2044,6 +2050,45 @@ export default function TasksStage({
       }
     })();
   }, [activeDrone, dataSource, finishActionSuccess]);
+
+  if (error) {
+    return (
+      <div className="tasks-stage" data-tasks-stage="">
+        <div
+          className="tasks-status-error"
+          data-tasks-error=""
+          role="alert"
+        >
+          <p className="tasks-status-message">{getMessage("tasks.error")}</p>
+          {onRetry ? (
+            <button
+              type="button"
+              className="card-secondary-button"
+              data-tasks-retry=""
+              onClick={onRetry}
+            >
+              {getMessage("tasks.retry")}
+            </button>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
+  if (loading) {
+    return (
+      <div className="tasks-stage" data-tasks-stage="">
+        <p
+          className="tasks-status-message"
+          data-tasks-loading=""
+          role="status"
+          aria-live="polite"
+        >
+          {getMessage("tasks.loading")}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="tasks-stage" data-tasks-stage="">
