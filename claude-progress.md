@@ -22,6 +22,7 @@ agents do not update it automatically.
 - Current highest-priority unfinished feature: fe-020 Build the Settings page with sub-navigation
 - Next three queued features: fe-020 Settings page, fe-021 native OS notifications, fe-022 keyboard navigation, shortcuts, and WCAG 2.2 AA accessibility
 - Current blocker: none
+- Latest design artifact: `frontend-design-review.md` (2026-12-21 read-only Impeccable critique of desktop/ui/src; 19/40, no application code changed)
 
 ## Session Log
 
@@ -348,3 +349,15 @@ agents do not update it automatically.
 - Files or artifacts updated: desktop/ui/src/particles/particleAppearance.ts, desktop/ui/src/particles/particleAppearance.test.ts; claude-progress.md. fe-026 evidence/notes in feature_list.json contain no stale dense-opacity claim, so feature_list.json and feature-events.jsonl were left untouched.
 - Known risk or unresolved issue: Listening footprint at 1280x800 sits near the 349px ceiling (~1px headroom). Dense opacity 0.68 brings Listening/Thinking near Idle brightness while staying below Idle clipping and hotspot levels.
 - Next best step: Commit "fix: brighten dense particle states (fe-026)", then start fe-020 (Build the Settings page with sub-navigation).
+
+### Session 028
+
+- Date: 2026-12-21
+- Goal: Run a read-only Impeccable design critique of the current frontend visuals and store the report in the repository root.
+- Completed: Ran a dual-agent critique (Assessment A design review, Assessment B detector + axe-core + DOM/geometry/contrast evidence + in-page overlay). No application code, feature status, or tests changed. Wrote the full report to `frontend-design-review.md` in the repository root; persisted the critique snapshot at `.impeccable/critique/2026-12-21T15-38-01Z__desktop-ui-src-app-tsx.md`.
+- Verification run: Browser inspection of seeded app (1280x800, 1024x768, 1600x900) on a throwaway Vite dev server; `impeccable detect --json` source scan; in-page `detect.js` overlay scan (Cards/Activity reported `flat-type-hierarchy`; Tasks/Conversation/Settings clean); axe-core 4.13.0; computed-style/contrast/geometry checks. Dev server and browser tab stopped after the review.
+- Evidence captured: Design health 19/40 (Poor, one point below Acceptable); design-specificity verdict "partially authored"; 5 P1 priority issues (Card decisions buried in nested scroll, empty-vs-broken state ambiguity + blank Settings, half-wired project focus, focus/keyboard/destructive/Hit-target integrity, card body iframe + flat visual system); 3 persona red-flag sets; minor observations and follow-up command sequence recorded in `frontend-design-review.md`.
+- Commits: "docs: add frontend design review report" (report and progress log).
+- Files or artifacts updated: `frontend-design-review.md`; `claude-progress.md`; `.impeccable/critique/2026-12-21T15-38-01Z__desktop-ui-src-app-tsx.md`. `feature_list.json` and `feature-events.jsonl` untouched because no feature status changed.
+- Known risk or unresolved issue: Model family has no image input, so visual confirmation relied on DOM geometry, computed styles, contrast math, axe-core, and pixel sampling rather than direct screenshot viewing. Detector CLI source scan reported 0 findings because parsed-page rules do not run on source files; the in-page overlay is the authoritative detector evidence. Settings is blank because fe-020 is not started.
+- Next best step: Review `frontend-design-review.md` and decide which priority area to address first; fe-020 remains the next queued feature.
