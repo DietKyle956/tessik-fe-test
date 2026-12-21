@@ -113,6 +113,23 @@ describe("App shell", () => {
     expect(html).toContain(getMessage("shell.destination.conversation"));
   });
 
+  test("renders the content panel in the right rail with a closed drawer default", () => {
+    const html = renderApp();
+
+    expect(html).toMatch(/<div(?=[^>]*class="app")(?=[^>]*data-content-rail="closed")[^>]*>/);
+    expect(html).toContain(
+      '<aside class="shell-content-rail" id="shell-content-rail" data-shell-content-rail="">',
+    );
+    expect(html).toMatch(
+      new RegExp(
+        `<button(?=[^>]*data-content-toggle="")(?=[^>]*aria-expanded="false")(?=[^>]*aria-controls="shell-content-rail")(?=[^>]*aria-label="${getMessage("shell.content.toggle")}")[^>]*>`,
+      ),
+    );
+    expect(html.indexOf('data-shell-content-rail')).toBeLessThan(
+      html.indexOf("data-cards-stage"),
+    );
+  });
+
   test("renders the composer with unscoped copy and the particle stage", () => {
     const html = renderApp();
     const form = composerForm(html);

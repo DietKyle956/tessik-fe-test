@@ -254,6 +254,29 @@ describe("ShellHeader", () => {
     expect(html).not.toContain("data-hub-name");
     expect(html).not.toContain("data-view-error");
     expect(html).not.toContain('role="alert"');
+    expect(html).not.toContain("data-content-toggle");
+  });
+
+  test("renders the content rail toggle with expanded state and accessible label", () => {
+    for (const open of [false, true]) {
+      const html = renderToStaticMarkup(
+        <ShellHeader
+          projects={PROJECTS}
+          projectFocus={null}
+          conversationActive={false}
+          onProjectFocusChange={() => {}}
+          onOpenConversation={() => {}}
+          contentRailOpen={open}
+          onToggleContentRail={() => {}}
+        />,
+      );
+
+      expect(html).toMatch(
+        new RegExp(
+          `<button(?=[^>]*class="shell-content-toggle")(?=[^>]*data-content-toggle="")(?=[^>]*aria-expanded="${open}")(?=[^>]*aria-controls="shell-content-rail")(?=[^>]*aria-label="${getMessage("shell.content.toggle")}")[^>]*>`,
+        ),
+      );
+    }
   });
 });
 
@@ -271,12 +294,19 @@ describe("ShellStage", () => {
       <ShellStage {...baseProps} view="cards" />,
     );
 
+    expect(html).toContain('<main class="shell-stage" data-shell-view="cards">');
     expect(html).toContain('class="shell-particles"');
     expect(html).toContain('class="particle-stage"');
     expect(html).toContain('data-particle-state="idle"');
     expect(html).not.toContain("shell-stage-visual");
+    expect(html).toContain(
+      '<aside class="shell-content-rail" id="shell-content-rail" data-shell-content-rail="">',
+    );
     expect(html.indexOf('class="shell-particles"')).toBeLessThan(
       html.indexOf('class="shell-stage-content"'),
+    );
+    expect(html.indexOf('data-composer-region')).toBeLessThan(
+      html.indexOf('data-shell-content-rail'),
     );
     expect(html).toMatch(/<header class="shell-stage-header">/);
     expect(html).toContain(

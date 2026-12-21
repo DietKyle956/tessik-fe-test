@@ -25,14 +25,15 @@ body {
 }
 
 .app {
+  position: relative;
   width: 100%;
   height: 100%;
   display: grid;
-  grid-template-columns: calc(var(--space-8) * 5.5) minmax(0, 1fr);
+  grid-template-columns: calc(var(--space-8) * 5.5) minmax(0, 1fr) clamp(420px, 32vw, 480px);
   grid-template-rows: calc(var(--space-8) * 2) minmax(0, 1fr);
   grid-template-areas:
-    "rail header"
-    "rail stage";
+    "rail header header"
+    "rail stage content";
   overflow: hidden;
   background: var(--surface-canvas);
   color: var(--text-primary);
@@ -52,6 +53,19 @@ body {
   padding: var(--space-3);
   background: var(--surface-panel);
   border-right: var(--border-width) solid var(--border-subtle);
+}
+
+.shell-content-rail {
+  grid-area: content;
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface-canvas);
+  border-left: var(--border-width) solid var(--border-subtle);
 }
 
 .shell-rail-item {
@@ -295,14 +309,42 @@ body {
   border-color: var(--accent-primary);
 }
 
+.shell-content-toggle {
+  display: none;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-2);
+  background: var(--surface-elevated);
+  color: var(--text-secondary);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  transition:
+    background var(--motion-duration-fast) var(--motion-easing),
+    border-color var(--motion-duration-fast) var(--motion-easing),
+    color var(--motion-duration-fast) var(--motion-easing);
+}
+
+.shell-content-toggle:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.shell-content-toggle[aria-expanded="true"] {
+  background: var(--accent-primary);
+  color: var(--text-on-accent);
+  border-color: var(--accent-primary);
+}
+
 /* Stage */
 
 .shell-stage {
   grid-area: stage;
   position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -337,12 +379,23 @@ body {
   min-height: 0;
   max-height: 100%;
   overflow: hidden;
-  padding: var(--space-4) var(--space-6);
+  padding: var(--space-4);
   pointer-events: none;
   display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: var(--space-3);
+}
+
+.shell-content-rail .shell-stage-body > .cards-stage,
+.shell-content-rail .shell-stage-body > .tasks-stage,
+.shell-content-rail .shell-stage-body > .activity-stage,
+.shell-content-rail .shell-stage-body > .conversation-stage {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  margin: 0;
 }
 
 .shell-stage-header {
@@ -452,6 +505,7 @@ body {
 .shell-composer-region {
   position: relative;
   z-index: 2;
+  flex: 0 0 auto;
   padding: var(--space-4) var(--space-6) var(--space-6);
   display: flex;
   flex-direction: column;
@@ -2491,6 +2545,31 @@ body {
   }
 }
 
+.shell-content-rail .tasks-stage {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: auto;
+}
+
+.shell-content-rail .tasks-list-pane {
+  max-height: 40%;
+  padding-right: 0;
+  padding-bottom: var(--space-3);
+}
+
+.shell-content-rail .tasks-detail-pane {
+  padding-left: 0;
+  padding-top: var(--space-3);
+  border-left: none;
+  border-top: var(--border-width) solid var(--border-subtle);
+}
+
+.shell-content-rail .tasks-field,
+.shell-content-rail .tasks-evidence-row {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+}
+
 /* Activity */
 
 .activity-stage {
@@ -3039,4 +3118,42 @@ button.activity-line:hover {
 .card-scope-button:focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring-color);
   outline-offset: var(--focus-ring-offset);
+}
+
+/* Narrow content rail drawer */
+
+@media (max-width: 1180px) {
+  .app {
+    grid-template-columns: calc(var(--space-8) * 5.5) minmax(0, 1fr);
+    grid-template-areas:
+      "rail header"
+      "rail stage";
+  }
+
+  .shell-content-toggle {
+    display: inline-flex;
+  }
+
+  .shell-content-rail {
+    grid-area: auto;
+    position: absolute;
+    top: calc(var(--space-8) * 2);
+    right: 0;
+    bottom: 0;
+    z-index: 4;
+    width: min(480px, calc(100% - calc(var(--space-8) * 5.5)));
+    border-left: var(--border-width) solid var(--border-subtle);
+    transform: translateX(100%);
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      transform var(--motion-duration-fast) var(--motion-easing),
+      visibility var(--motion-duration-fast) var(--motion-easing);
+  }
+
+  .app[data-content-rail="open"] .shell-content-rail {
+    transform: translateX(0);
+    visibility: visible;
+    pointer-events: auto;
+  }
 }

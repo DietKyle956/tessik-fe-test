@@ -78,6 +78,16 @@ import {
 
 const EMPTY_ACTIVITY: readonly ShellActivityItem[] = [];
 
+const CONTENT_RAIL_MEDIA_QUERY = "(max-width: 1180px)";
+
+function isNarrowContentRail(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia(CONTENT_RAIL_MEDIA_QUERY).matches
+  );
+}
+
 export const CARD_EFFECT_EVENT_NAME = "tessik:card-effect";
 
 function safeStorage(): Storage | null {
@@ -349,6 +359,18 @@ export default function App({
     undefined,
     createInitialShellState,
   );
+  const [contentRailOpen, setContentRailOpen] = useState(false);
+  const contentRailOpenRef = useRef(contentRailOpen);
+  contentRailOpenRef.current = contentRailOpen;
+  const dispatchShellWithRail = useCallback((action: ShellAction) => {
+    if (
+      (action.type === "navigate" || action.type === "openConversation") &&
+      isNarrowContentRail()
+    ) {
+      setContentRailOpen(true);
+    }
+    dispatchShell(action);
+  }, []);
   useEffect(() => {
     setOpenTarget(null);
   }, [shellState.view]);
@@ -395,8 +417,8 @@ export default function App({
   }, [transport, applyStreamUpdate]);
 
   useEffect(() => {
-    return wireShellMenu(menuSubscriber, dispatchShell);
-  }, [menuSubscriber]);
+    return wireShellMenu(menuSubscriber, dispatchShellWithRail);
+  }, [menuSubscriber, dispatchShellWithRail]);
 
   function clearTypingTimer() {
     if (typingTimerRef.current !== null) {
@@ -448,14 +470,14 @@ export default function App({
       switch (shortcut.type) {
         case "navigate":
           event.preventDefault();
-          dispatchShell({
+          dispatchShellWithRail({
             type: "navigate",
             destination: shortcut.destination,
           });
           break;
         case "openConversation":
           event.preventDefault();
-          dispatchShell({ type: "openConversation" });
+          dispatchShellWithRail({ type: "openConversation" });
           break;
         case "togglePalette":
           event.preventDefault();
@@ -468,6 +490,12 @@ export default function App({
           ) {
             event.preventDefault();
             dispatchShell({ type: "escape" });
+          } else if (
+            contentRailOpenRef.current &&
+            isNarrowContentRail()
+          ) {
+            event.preventDefault();
+            setContentRailOpen(false);
           }
           break;
       }
@@ -475,7 +503,7 @@ export default function App({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isMac]);
+  }, [dispatchShellWithRail, isMac]);
 
   const composerVisible = isComposerVisible(shellState.view);
   useEffect(() => {
@@ -557,15 +585,15 @@ export default function App({
 
   function handlePaletteSelect(id: PaletteCommandId) {
     if (id === "conversation") {
-      dispatchShell({ type: "openConversation" });
+      dispatchShellWithRail({ type: "openConversation" });
       return;
     }
-    dispatchShell({ type: "navigate", destination: id });
+    dispatchShellWithRail({ type: "navigate", destination: id });
   }
 
   function handleCardEffect(intent: CardEffectIntent) {
     if (intent.kind === "navigate_settings") {
-      dispatchShell({
+      dispatchShellWithRail({
         type: "navigate",
         destination: "settings",
         settingsSection: intent.section,
@@ -584,7 +612,7 @@ export default function App({
 
   function handleOpenActivityTarget(target: ActivityTarget) {
     setOpenTarget(target);
-    dispatchShell({
+    dispatchShellWithRail({
       type: "navigate",
       destination: target.kind === "task" ? "tasks" : "cards",
     });
@@ -592,7 +620,7 @@ export default function App({
 
   function handleOpenTask(taskId: string) {
     setOpenTarget({ kind: "task", taskId });
-    dispatchShell({ type: "navigate", destination: "tasks" });
+    dispatchShellWithRail({ type: "navigate", destination: "tasks" });
   }
 
   function handleOpenDrone(droneId: string) {
@@ -605,12 +633,12 @@ export default function App({
       return;
     }
     setOpenTarget({ kind: "task", taskId: drone.taskId, tab: "drones" });
-    dispatchShell({ type: "navigate", destination: "tasks" });
+    dispatchShellWithRail({ type: "navigate", destination: "tasks" });
   }
 
   function handleOpenProject(projectId: string) {
     dispatchShell({ type: "setProjectFocus", projectId });
-    dispatchShell({ type: "navigate", destination: "tasks" });
+    dispatchShellWithRail({ type: "navigate", destination: "tasks" });
   }
 
   function handleOpenExternalLink(url: string) {
@@ -666,7 +694,10 @@ export default function App({
   );
 
   return (
-    <div className="app">
+    <div
+      className="app"
+      data-content-rail={contentRailOpen ? "open" : "closed"}
+    >
       <ShellHeader
         projects={projectOptions}
         projectFocus={shellState.projectFocus}
@@ -674,12 +705,16 @@ export default function App({
         hubName={hubName}
         connectionStatus={connectionStatus}
         error={viewError}
+        contentRailOpen={contentRailOpen}
+        onToggleContentRail={() =>
+          setContentRailOpen((open) => !open)
+        }
         onRetryConnection={handleRetryConnection}
         onProjectFocusChange={(focus) =>
           dispatchShell({ type: "setProjectFocus", projectId: focus })
         }
         onOpenConversation={() =>
-          dispatchShell({ type: "openConversation" })
+          dispatchShellWithRail({ type: "openConversation" })
         }
       />
       <ShellRail
@@ -687,7 +722,7 @@ export default function App({
         connectionStatus={connectionStatus}
         openCardCount={openCardCount}
         onNavigate={(destination) =>
-          dispatchShell({ type: "navigate", destination })
+          dispatchShellWithRail({ type: "navigate", destination })
         }
       />
       <ShellStage

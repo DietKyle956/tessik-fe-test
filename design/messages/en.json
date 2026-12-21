@@ -269,6 +269,7 @@
     "shell.project.all": "All Projects",
     "shell.connection.label": "Hub connection",
     "shell.connection.retry": "Retry",
+    "shell.content.toggle": "Toggle content panel",
     "shell.card.projectChipUnknown": "Project",
     "settings.placeholder.description": "Settings is not built yet. These sections are planned:",
     "settings.placeholder.status": "Not yet available",

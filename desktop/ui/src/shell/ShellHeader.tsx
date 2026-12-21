@@ -3,7 +3,7 @@ import type {
   ViewConnectionStatus,
   ViewErrorInfo,
 } from "../view/viewStore";
-import { ConversationIcon } from "./Icons";
+import { ConversationIcon, PanelRightIcon } from "./Icons";
 import type { ProjectOption } from "./shellData";
 
 export interface ShellHeaderProps {
@@ -12,6 +12,8 @@ export interface ShellHeaderProps {
   conversationActive: boolean;
   onProjectFocusChange: (focus: string | null) => void;
   onOpenConversation: () => void;
+  contentRailOpen?: boolean;
+  onToggleContentRail?: () => void;
   onRetryConnection?: () => void;
   hubName?: string | null;
   connectionStatus?: ViewConnectionStatus;
@@ -43,6 +45,8 @@ export default function ShellHeader({
   conversationActive,
   onProjectFocusChange,
   onOpenConversation,
+  contentRailOpen = false,
+  onToggleContentRail,
   onRetryConnection,
   hubName,
   connectionStatus,
@@ -113,6 +117,19 @@ export default function ShellHeader({
         <div className="shell-view-error" role="alert" data-view-error="">
           {getMessage("view.error.generic")}
         </div>
+      ) : null}
+      {onToggleContentRail !== undefined ? (
+        <button
+          className="shell-content-toggle"
+          type="button"
+          data-content-toggle=""
+          aria-expanded={contentRailOpen}
+          aria-controls="shell-content-rail"
+          aria-label={getMessage("shell.content.toggle")}
+          onClick={onToggleContentRail}
+        >
+          <PanelRightIcon className="shell-content-toggle-icon" />
+        </button>
       ) : null}
       <button
         className="shell-header-conversation"

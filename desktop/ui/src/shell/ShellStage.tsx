@@ -148,34 +148,42 @@ export default function ShellStage({
   }
 
   return (
-    <main className="shell-stage" data-shell-view={view}>
-      <div className="shell-particles">
-        <ParticleStage state={particleState} />
-      </div>
-      <section
-        className="shell-stage-content"
-        data-shell-destination={view}
-        data-settings-section={
-          view === "settings" && settingsSection !== undefined
-            ? settingsSection
-            : undefined
-        }
-        aria-label={headingLabel}
-      >
-        <header className="shell-stage-header">
-          <h1 className="shell-stage-heading">{headingLabel}</h1>
-        </header>
-        <div className="shell-stage-body">{body}</div>
-      </section>
-      {isComposerVisible(view) ? (
-        <div
-          className="shell-composer-region"
-          data-composer-region=""
-          aria-label={getMessage("shell.composer.region")}
-        >
-          {composer}
+    <>
+      <main className="shell-stage" data-shell-view={view}>
+        <div className="shell-particles">
+          <ParticleStage state={particleState} />
         </div>
-      ) : null}
-    </main>
+        {isComposerVisible(view) ? (
+          <div
+            className="shell-composer-region"
+            data-composer-region=""
+            aria-label={getMessage("shell.composer.region")}
+          >
+            {composer}
+          </div>
+        ) : null}
+      </main>
+      <aside
+        className="shell-content-rail"
+        id="shell-content-rail"
+        data-shell-content-rail=""
+      >
+        <section
+          className="shell-stage-content"
+          data-shell-destination={view}
+          data-settings-section={
+            view === "settings" && settingsSection !== undefined
+              ? settingsSection
+              : undefined
+          }
+          aria-label={headingLabel}
+        >
+          <header className="shell-stage-header">
+            <h1 className="shell-stage-heading">{headingLabel}</h1>
+          </header>
+          <div className="shell-stage-body">{body}</div>
+        </section>
+      </aside>
+    </>
   );
 }
