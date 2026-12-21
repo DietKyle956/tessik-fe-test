@@ -1,5 +1,5 @@
-export const NUM_PARTICLES = 25000;
-export const SPHERE_RADIUS = 1.5;
+export const NUM_PARTICLES = 27000;
+export const SPHERE_RADIUS = 1.8;
 
 export function createFibonacciSpherePositions(
   count: number,

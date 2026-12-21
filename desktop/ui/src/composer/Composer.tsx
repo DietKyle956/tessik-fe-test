@@ -34,12 +34,6 @@ export default function Composer({
 
   return (
     <>
-      <span
-        className="app-composer-scope"
-        data-composer-scope={projectFocus ?? ""}
-      >
-        {scopeLabel}
-      </span>
       <form
         className="app-composer"
         data-composer=""
@@ -49,41 +43,49 @@ export default function Composer({
           onSubmit();
         }}
       >
-        <textarea
-          ref={inputRef}
-          className="app-composer-input app-composer-textarea"
-          data-composer-input=""
-          rows={2}
-          autoComplete="off"
-          value={draft}
-          aria-label={getMessage("composer.label")}
-          placeholder={getMessage("composer.placeholder")}
-          onChange={(event) => onDraftChange(event.currentTarget.value)}
-          onFocus={onFocus}
-          onBlur={onBlur}
-          onKeyDown={(event) => {
-            if (
-              isComposerSendKey({
-                key: event.key,
-                shiftKey: event.shiftKey,
-                ctrlKey: event.ctrlKey,
-                metaKey: event.metaKey,
-                altKey: event.altKey,
-                isComposing: event.nativeEvent.isComposing,
-              })
-            ) {
-              event.preventDefault();
-              onSubmit();
-            }
-          }}
-        />
-        <button
-          className="app-composer-send"
-          type="submit"
-          disabled={draft.trim().length === 0}
+        <div
+          className="app-composer-scope"
+          data-composer-scope={projectFocus ?? ""}
         >
-          {getMessage("composer.send")}
-        </button>
+          {scopeLabel}
+        </div>
+        <div className="app-composer-row">
+          <textarea
+            ref={inputRef}
+            className="app-composer-input app-composer-textarea"
+            data-composer-input=""
+            rows={2}
+            autoComplete="off"
+            value={draft}
+            aria-label={getMessage("composer.label")}
+            placeholder={getMessage("composer.placeholder")}
+            onChange={(event) => onDraftChange(event.currentTarget.value)}
+            onFocus={onFocus}
+            onBlur={onBlur}
+            onKeyDown={(event) => {
+              if (
+                isComposerSendKey({
+                  key: event.key,
+                  shiftKey: event.shiftKey,
+                  ctrlKey: event.ctrlKey,
+                  metaKey: event.metaKey,
+                  altKey: event.altKey,
+                  isComposing: event.nativeEvent.isComposing,
+                })
+              ) {
+                event.preventDefault();
+                onSubmit();
+              }
+            }}
+          />
+          <button
+            className="app-composer-send"
+            type="submit"
+            disabled={draft.trim().length === 0}
+          >
+            {getMessage("composer.send")}
+          </button>
+        </div>
       </form>
       {steeringEntries.length > 0 ? (
         <div

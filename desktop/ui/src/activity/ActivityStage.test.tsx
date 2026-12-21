@@ -220,7 +220,7 @@ describe("ActivityStage", () => {
 
     expect((html.match(/data-activity-day="/g) ?? []).length).toBe(3);
     const headings = [
-      ...html.matchAll(/<h3 class="activity-day-label">([^<]*)<\/h3>/g),
+      ...html.matchAll(/<h2 class="activity-day-label">([^<]*)<\/h2>/g),
     ].map((match) => match[1]);
     expect(headings.length).toBe(3);
     expect(headings[0]).toBe(getMessage("activity.day.today"));

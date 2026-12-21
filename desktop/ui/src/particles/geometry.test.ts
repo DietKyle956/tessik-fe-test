@@ -7,8 +7,8 @@ import {
 
 describe("particle geometry constants", () => {
   test("exports the particle count and sphere radius", () => {
-    expect(NUM_PARTICLES).toBe(25000);
-    expect(SPHERE_RADIUS).toBe(1.5);
+    expect(NUM_PARTICLES).toBe(27000);
+    expect(SPHERE_RADIUS).toBe(1.8);
   });
 });
 

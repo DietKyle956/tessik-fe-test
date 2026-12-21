@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { formatMessage, getMessage } from "../generated/messages";
+import { DEFAULT_PARTICLE_STATE_SIGNALS } from "../particles/stateController";
+import PrototypeDriver from "../PrototypeDriver";
 import Composer, { type ComposerProps } from "./Composer";
 import {
   beginComposerTurn,
@@ -93,6 +95,44 @@ describe("Composer", () => {
     expect(unscoped).toContain(getMessage("shell.composer.scopeAll"));
   });
 
+  test("places the scope inside the form above the composer row", () => {
+    const html = renderComposer({
+      projectFocus: "p1",
+      scopeLabel: formatMessage("shell.composer.scope", { project: "Alpha" }),
+    });
+
+    const formStart = html.indexOf('<form class="app-composer"');
+    const scopeStart = html.indexOf('<div class="app-composer-scope"');
+    const rowStart = html.indexOf('<div class="app-composer-row"');
+    const textareaStart = html.indexOf("<textarea");
+    const buttonStart = html.indexOf('<button class="app-composer-send"');
+    const formEnd = html.indexOf("</form>");
+
+    expect(formStart).toBeGreaterThanOrEqual(0);
+    expect(scopeStart).toBeGreaterThan(formStart);
+    expect(rowStart).toBeGreaterThan(scopeStart);
+    expect(textareaStart).toBeGreaterThan(rowStart);
+    expect(buttonStart).toBeGreaterThan(textareaStart);
+    expect(formEnd).toBeGreaterThan(buttonStart);
+    expect(html.indexOf("</div>", rowStart)).toBeGreaterThan(buttonStart);
+
+    // The scope is inside the form, not before it.
+    expect(scopeStart).toBeLessThan(formEnd);
+    expect(html.slice(0, formStart)).not.toContain("app-composer-scope");
+  });
+
+  test("wraps the textarea and send button inside the composer row", () => {
+    const html = renderComposer();
+    const rowStart = html.indexOf('<div class="app-composer-row"');
+    const formEnd = html.indexOf("</form>");
+    const row = html.slice(rowStart, formEnd);
+
+    expect(row).toContain("<textarea");
+    expect(row).toContain('data-composer-input=""');
+    expect(row).toContain('class="app-composer-send"');
+    expect(row).toContain('type="submit"');
+  });
+
   test("renders no single-line input, file input, or attachment and voice controls", () => {
     const html = renderComposer();
 
@@ -155,5 +195,41 @@ describe("Composer", () => {
     expect(html.indexOf(liveText)).toBeLessThan(html.indexOf(queuedText));
     expect(html.indexOf(queuedText)).toBeLessThan(html.indexOf(followUpText));
     expect(html.match(/class="app-composer-steering-item"/g)?.length).toBe(3);
+  });
+});
+
+describe("PrototypeDriver", () => {
+  test("renders a collapsed details drawer with controls inside the content wrapper", () => {
+    const html = renderToStaticMarkup(
+      <PrototypeDriver
+        prototypeState={null}
+        signals={DEFAULT_PARTICLE_STATE_SIGNALS}
+        onPrototypeStateChange={() => {}}
+        onSignalsChange={() => {}}
+        onStreamUpdate={() => {}}
+      />,
+    );
+
+    expect(html).toContain("<details");
+    expect(html).toContain(
+      'class="app-prototype-controls app-prototype-drawer"',
+    );
+    expect(html).toContain('data-prototype-driver=""');
+    expect(html).not.toMatch(/<details[^>]*\sopen(\s|=|>)/);
+    expect(html).toContain(
+      `<summary class="app-prototype-summary">${getMessage("prototype.drawer")}</summary>`,
+    );
+    expect(html).toContain('<div class="app-prototype-content">');
+    expect(html).toContain('role="group"');
+    expect(html).toContain('data-prototype-state="auto"');
+    expect(html).toContain('data-voice-listening=""');
+    expect(html).toContain('data-turn-active=""');
+    expect(html).toContain('data-prototype-steering="clear"');
+
+    const contentStart = html.indexOf('<div class="app-prototype-content">');
+    const detailsEnd = html.indexOf("</details>");
+    const content = html.slice(contentStart, detailsEnd);
+    expect(content).toContain("app-prototype-state-group");
+    expect(content).toContain("app-prototype-option");
   });
 });

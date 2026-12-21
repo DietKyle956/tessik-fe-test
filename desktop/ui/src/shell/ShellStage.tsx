@@ -118,24 +118,24 @@ export default function ShellStage({
 
   return (
     <main className="shell-stage" data-shell-view={view}>
-      <div className="shell-stage-visual">
-        <div className="shell-particles">
-          <ParticleStage state={particleState} />
-        </div>
-        <section
-          className="shell-stage-content"
-          data-shell-destination={view}
-          data-settings-section={
-            view === "settings" && settingsSection !== undefined
-              ? settingsSection
-              : undefined
-          }
-          aria-label={headingLabel}
-        >
-          <h2 className="shell-stage-heading">{headingLabel}</h2>
-          {body}
-        </section>
+      <div className="shell-particles">
+        <ParticleStage state={particleState} />
       </div>
+      <section
+        className="shell-stage-content"
+        data-shell-destination={view}
+        data-settings-section={
+          view === "settings" && settingsSection !== undefined
+            ? settingsSection
+            : undefined
+        }
+        aria-label={headingLabel}
+      >
+        <header className="shell-stage-header">
+          <h1 className="shell-stage-heading">{headingLabel}</h1>
+        </header>
+        <div className="shell-stage-body">{body}</div>
+      </section>
       {isComposerVisible(view) ? (
         <div
           className="shell-composer-region"

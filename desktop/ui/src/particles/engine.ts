@@ -5,9 +5,14 @@ import {
   SPHERE_RADIUS,
 } from "./geometry";
 import {
+  applyDenseVolumePositions,
+  createDenseVolumeParams,
+} from "./denseVolume";
+import {
   createIdleMotionParams,
   writeIdlePositions,
 } from "./idleMotion";
+import { particleMaterialOpacity } from "./particleAppearance";
 import {
   targetLoosenessForState,
   writeParticleStateColors,
@@ -32,6 +37,12 @@ import type {
 import type { ParticleState, ParticleStageController } from "./types";
 
 const MAX_FRAME_DELTA_SECONDS = 0.1;
+const SOFT_PARTICLE_FRAGMENT = `
+float particleRadius = length(gl_PointCoord - vec2(0.5));
+diffuseColor.a *= 1.0 - smoothstep(0.18, 0.5, particleRadius);
+`;
+const MAP_PARTICLE_FRAGMENT_INCLUDE = "#include <map_particle_fragment>";
+const SOFT_PARTICLE_CACHE_KEY = "tessik-soft-particle-v1";
 
 function parseStateColor(hex: string): ParticleRgb {
   const color = new THREE.Color(hex);
@@ -77,6 +88,15 @@ export function createParticleStage(
 
   const idleParams = createIdleMotionParams(homePositions);
   const thinkingParams = createThinkingMotionParams(homePositions);
+  const denseVolumeParams = createDenseVolumeParams(homePositions);
+  const denseBasePositions = new Float32Array(homePositions.length);
+  denseBasePositions.set(homePositions);
+  applyDenseVolumePositions(
+    homePositions,
+    denseVolumeParams,
+    1,
+    denseBasePositions,
+  );
 
   const brightness = new Float32Array(NUM_PARTICLES);
   for (let i = 0; i < NUM_PARTICLES; i++) {
@@ -97,6 +117,18 @@ export function createParticleStage(
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
+  material.onBeforeCompile = (shader) => {
+    if (!shader.fragmentShader.includes(MAP_PARTICLE_FRAGMENT_INCLUDE)) {
+      throw new Error(
+        "PointsMaterial fragment shader is missing map_particle_fragment",
+      );
+    }
+    shader.fragmentShader = shader.fragmentShader.replace(
+      MAP_PARTICLE_FRAGMENT_INCLUDE,
+      SOFT_PARTICLE_FRAGMENT,
+    );
+  };
+  material.customProgramCacheKey = () => SOFT_PARTICLE_CACHE_KEY;
 
   const points = new THREE.Points(geometry, material);
   scene.add(points);
@@ -128,6 +160,10 @@ export function createParticleStage(
     lastWrittenThinking = weights.thinking;
   };
 
+  const applyMaterialOpacity = (weights: ParticleStateWeights): void => {
+    material.opacity = particleMaterialOpacity(weights);
+  };
+
   const writePositions = (weights: ParticleStateWeights): void => {
     writeIdlePositions(
       homePositions,
@@ -136,8 +172,14 @@ export function createParticleStage(
       weights.idle,
       positionArray,
     );
-    applyThinkingRipple(
+    applyDenseVolumePositions(
       homePositions,
+      denseVolumeParams,
+      weights.listening + weights.thinking,
+      positionArray,
+    );
+    applyThinkingRipple(
+      denseBasePositions,
       thinkingParams,
       elapsedSeconds,
       weights.thinking,
@@ -167,6 +209,12 @@ export function createParticleStage(
       targetLoosenessForState(transition.targetState),
       positionArray,
     );
+    applyDenseVolumePositions(
+      homePositions,
+      denseVolumeParams,
+      transition.weights.listening + transition.weights.thinking,
+      positionArray,
+    );
     positionAttribute.needsUpdate = true;
     writeParticleStateColors(
       transition.targetState,
@@ -176,6 +224,7 @@ export function createParticleStage(
       colorArray,
     );
     colorAttribute.needsUpdate = true;
+    applyMaterialOpacity(transition.weights);
     recordWrittenWeights(transition.weights);
   };
 
@@ -183,6 +232,7 @@ export function createParticleStage(
     const weights = transition.weights;
     writePositions(weights);
     writeColors(weights);
+    applyMaterialOpacity(weights);
     recordWrittenWeights(weights);
   };
 
@@ -255,6 +305,7 @@ export function createParticleStage(
     elapsedSeconds += delta;
     listeningElapsedSeconds += delta;
     const weights = advanceStateTransition(transition, delta);
+    applyMaterialOpacity(weights);
     const weightsChanged =
       lastWrittenIdle === null ||
       lastWrittenListening === null ||

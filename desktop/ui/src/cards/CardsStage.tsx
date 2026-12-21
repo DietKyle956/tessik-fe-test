@@ -330,7 +330,7 @@ function PictureList({
     side === "before" ? "cards.evidence.before" : "cards.evidence.after";
   return (
     <div className="card-picture-group" data-picture-side={side}>
-      <h5 className="card-subheading">{getMessage(headingId)}</h5>
+      <h4 className="card-subheading">{getMessage(headingId)}</h4>
       {pictures.length > 0 ? (
         <ul className="card-picture-list">
           {pictures.map((picture, index) => {
@@ -643,9 +643,9 @@ export function CardHostChrome({
                 </span>
               ) : null}
             </div>
-            <h3 className="card-title" data-card-title="">
+            <h2 className="card-title" data-card-title="">
               {card.title}
-            </h3>
+            </h2>
             <div className="card-meta">
               <span className="card-meta-item card-author" data-card-author="">
                 {cardAuthorLabel(String(card.author))}
@@ -708,9 +708,9 @@ export function CardHostChrome({
 
           <section className="card-section card-body-section">
             <div className="card-section-head">
-              <h4 className="card-section-heading">
+              <h3 className="card-section-heading">
                 {getMessage("cards.body.heading")}
-              </h4>
+              </h3>
               <div className="card-body-tools">
                 {revision !== null ? (
                   <span className="cards-version" data-card-version="">
@@ -761,9 +761,9 @@ export function CardHostChrome({
 
           {links.length > 0 ? (
             <section className="card-section card-links">
-              <h4 className="card-section-heading">
+              <h3 className="card-section-heading">
                 {getMessage("cards.links.heading")}
-              </h4>
+              </h3>
               <ul className="card-link-list">
                 {links.map((url, index) => (
                   <li key={`${url}-${index}`} className="card-link-item">
@@ -784,9 +784,9 @@ export function CardHostChrome({
 
           {evidence !== null ? (
             <section className="card-section card-evidence" data-card-evidence="">
-              <h4 className="card-section-heading">
+              <h3 className="card-section-heading">
                 {getMessage("cards.evidence.heading")}
-              </h4>
+              </h3>
               <dl className="card-evidence-rows">
                 {evidenceRows.map((row) => (
                   <div
@@ -803,9 +803,9 @@ export function CardHostChrome({
               </dl>
 
               <div className="card-checks" data-card-checks="">
-                <h5 className="card-subheading">
+                <h4 className="card-subheading">
                   {getMessage("cards.checks.heading")}
-                </h5>
+                </h4>
                 {evidence.checks.length === 0 ? (
                   <p className="card-checks-empty">
                     {getMessage("cards.checks.empty")}
@@ -859,9 +859,9 @@ export function CardHostChrome({
               </div>
 
               <div className="card-pictures" data-card-pictures="">
-                <h5 className="card-subheading">
+                <h4 className="card-subheading">
                   {getMessage("cards.evidence.pictures")}
-                </h5>
+                </h4>
                 <PictureList
                   side="before"
                   pictures={evidence.pictures.before}
@@ -879,9 +879,9 @@ export function CardHostChrome({
           ) : null}
 
           <section className="card-section card-replies" data-card-replies="">
-            <h4 className="card-section-heading">
+            <h3 className="card-section-heading">
               {getMessage("cards.replies.heading")}
-            </h4>
+            </h3>
             {sortedMessages.length === 0 ? (
               <p className="card-replies-empty">
                 {getMessage("cards.replies.empty")}
@@ -1029,9 +1029,9 @@ export function CardHostChrome({
             data-expanded-body=""
           >
             <div className="card-overlay-header">
-              <h3 className="card-overlay-title">
+              <h2 className="card-overlay-title">
                 {getMessage("cards.expanded.title")}
-              </h3>
+              </h2>
               <button
                 type="button"
                 className="card-secondary-button"
@@ -1080,9 +1080,9 @@ export function CardHostChrome({
             data-artifact-viewer=""
           >
             <div className="card-overlay-header">
-              <h3 className="card-overlay-title">
+              <h2 className="card-overlay-title">
                 {getMessage("cards.file.viewerTitle")}
-              </h3>
+              </h2>
               <button
                 type="button"
                 className="card-secondary-button"

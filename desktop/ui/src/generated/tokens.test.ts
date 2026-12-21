@@ -5,11 +5,17 @@ import { fileURLToPath } from "node:url";
 
 import {
   GENERATED_HEADER,
+  renderFrameHostStylesheet,
+  renderFrameHostStylesheetModule,
   renderTokensCss,
 } from "../../scripts/gen-tokens";
+import { FRAME_HOST_STYLESHEET } from "./frameHostStylesheet";
 
 const TEST_FILE = fileURLToPath(import.meta.url);
 const TOKENS_CSS_FILE = fileURLToPath(new URL("./tokens.css", import.meta.url));
+const FRAME_HOST_STYLESHEET_FILE = fileURLToPath(
+  new URL("./frameHostStylesheet.ts", import.meta.url),
+);
 const TOKENS_JSON_FILE = fileURLToPath(
   new URL("../../../../design/tokens.json", import.meta.url),
 );
@@ -150,6 +156,11 @@ function hexToRgb(hex: string): [number, number, number] {
   ];
 }
 
+function paletteRgbCss(hex: string): string {
+  const [red, green, blue] = hexToRgb(hex);
+  return `rgb(${red} ${green} ${blue})`;
+}
+
 function relativeLuminance(hex: string): number {
   const channels = hexToRgb(hex).map((channel) => {
     const normalized = channel / 255;
@@ -196,6 +207,36 @@ describe("generated design tokens drift", () => {
     expect(COMMITTED_CSS.startsWith(GENERATED_HEADER)).toBe(true);
     expect(COMMITTED_CSS.split("\n")[0]).toBe(GENERATED_HEADER);
     expect(COMMITTED_CSS.endsWith("\n")).toBe(true);
+  });
+
+  test("committed frameHostStylesheet.ts matches the generator output", () => {
+    const committed = readFileSync(FRAME_HOST_STYLESHEET_FILE, "utf8");
+    expect(committed).toBe(renderFrameHostStylesheetModule(tokens));
+    expect(committed.startsWith(GENERATED_HEADER)).toBe(true);
+    expect(committed.split("\n")[0]).toBe(GENERATED_HEADER);
+    expect(committed.endsWith("\n")).toBe(true);
+  });
+
+  test("rendered frame host stylesheet is deterministic and token-derived", () => {
+    const rendered = renderFrameHostStylesheet(tokens);
+    expect(renderFrameHostStylesheet(tokens)).toBe(rendered);
+    expect(FRAME_HOST_STYLESHEET).toBe(rendered);
+    expect(rendered).toContain(":root { color-scheme: dark; }");
+    expect(rendered).toContain(`background: ${paletteRgbCss(PALETTE.canvas)};`);
+    expect(rendered).toContain(`color: ${paletteRgbCss(PALETTE.fg)};`);
+    expect(rendered).toContain(paletteRgbCss(PALETTE.spice));
+    expect(rendered).toContain("font-size: 13px;");
+    expect(rendered).toContain("line-height: 20px;");
+    expect(rendered).toContain("padding: 16px;");
+    expect(rendered).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+    expect(rendered).not.toMatch(/url\(|@import|https?:\/\//i);
+  });
+
+  test("generated frame host stylesheet module escapes template literals", () => {
+    const source = renderFrameHostStylesheetModule(tokens);
+    const literal = /FRAME_HOST_STYLESHEET = `([\s\S]*)`;\n$/.exec(source);
+    expect(literal).not.toBeNull();
+    expect(literal![1]).not.toContain("${");
   });
 });
 
@@ -399,8 +440,8 @@ describe("particle color tokens", () => {
     expect(new Set([idle, listening, thinking]).size).toBe(3);
   });
 
-  test("particle size resolves to 0.035", () => {
-    expect(variableValue("--particle-size")).toBe("0.035");
+  test("particle size resolves to 0.055", () => {
+    expect(variableValue("--particle-size")).toBe("0.055");
   });
 
   test("only the expected particle custom properties are declared", () => {

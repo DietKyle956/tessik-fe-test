@@ -1,3 +1,5 @@
+import { hashUnit } from "./particleHash";
+
 export interface IdleMotionParams {
   radialSpread: Float32Array;
   radialPhase: Float32Array;
@@ -17,7 +19,7 @@ export interface IdleMotionParams {
 }
 
 export const IDLE_LOOSENESS_MIN = 0.15;
-export const IDLE_LOOSENESS_MAX = 0.25;
+export const IDLE_LOOSENESS_MAX = 0.21;
 export const IDLE_RADIAL_WOBBLE = 0.02;
 export const IDLE_TANGENT_AMPLITUDE_MIN = 0.05;
 export const IDLE_TANGENT_AMPLITUDE_MAX = 0.1;
@@ -29,17 +31,6 @@ const RADIAL_FREQ_MIN = 0.25;
 const RADIAL_FREQ_MAX = 0.6;
 const TANGENT_FREQ_MIN = 0.18;
 const TANGENT_FREQ_MAX = 0.55;
-
-// Deterministic integer hash: remaps one (particle index, stream id) pair to
-// a uniform value in [0, 1) without touching Math.random.
-function hashUnit(index: number, stream: number): number {
-  let h =
-    Math.imul(index + 1, 0x9e3779b1) ^ Math.imul(stream + 1, 0x85ebca6b);
-  h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
-  h = Math.imul(h ^ (h >>> 15), 0x846ca68b);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967296;
-}
 
 function lerp(min: number, max: number, t: number): number {
   return min + (max - min) * t;

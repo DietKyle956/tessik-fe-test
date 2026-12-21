@@ -10,6 +10,9 @@ import {
   sha256Hex,
   sha256HexBytes,
 } from "./bodyScripts";
+import { FRAME_HOST_STYLESHEET } from "../generated/frameHostStylesheet";
+
+export { FRAME_HOST_STYLESHEET };
 
 export {
   analyzeBodyScripts,
@@ -87,19 +90,6 @@ export interface AssembleFrameDocumentParams {
 const DOCUMENT_ID_MAX_BYTES = 128;
 const DOCUMENT_ID_PATTERN = /^[A-Za-z0-9._:-]+$/;
 const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
-
-export const FRAME_HOST_STYLESHEET = `:root { color-scheme: dark; }
-*, *::before, *::after { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; }
-body {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  font-size: 14px;
-  line-height: 1.5;
-  color: #e6e8eb;
-  background: #0b0c0e;
-}
-img, svg, video, canvas { max-width: 100%; height: auto; }
-a { color: #8ab4f8; }`;
 
 const utf8Encoder = new TextEncoder();
 
