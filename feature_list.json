@@ -680,6 +680,322 @@
         "[2026-12-21T19:04:35Z] CI workflow .github/workflows/verify.yml installs Playwright Chromium and runs ./init.sh; package scripts verify:drift/test:browser/verify added; tsconfig includes scripts and browser-tests."
       ],
       "notes": "ADR 0009 Interfaces and consequences test list; docs/architecture/workspace.md CI runs cargo xtask check-gen plus bun install --frozen-lockfile and bun test for desktop/ui. This repo's existing desktop/ui package uses bun test; docs/research mentions Vitest/Playwright as options for a web/ folder that ADR 0009 replaced. Particle tests cover idle drift, listening density/static pulse, thinking ripple/color sync, and precedence transitions.\n[2026-12-21T18:38:00Z] Session 037: implement durable frontend verification gates (drift checks, built-UI browser suite, CI)\n[2026-12-21T19:04:35Z] Session 037: durable gates wired into standard verification path and CI"
+    },
+    {
+      "id": "fe-030",
+      "priority": 30,
+      "area": "conversation",
+      "title": "Add timestamps to Conversation messages with a shared reply timestamp formatter",
+      "user_visible_behavior": "Conversation messages that carry a timestamp show a compact time element formatted with the same helper used by Card replies, and messages without a valid timestamp render no time element.",
+      "status": "not_started",
+      "verification": [
+        "Open Conversation with seeded timestamped messages and verify each timestamped message renders a <time dateTime> element using the shared formatter while marker and untimestamped messages render none.",
+        "Send a message and receive a streaming reply, then verify both carry the send-result timestamp or creation timestamp and retain it when the stream finalizes.",
+        "Feed transcript entries using camelCase and snake_case timestamp aliases and confirm valid values normalize to ISO while invalid or missing values are omitted without failing the parse.",
+        "Verify Card replies still format timestamps identically through the shared formatting module and drift checks remain green."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: none (can start immediately). Prefactor for Conversation live transcript. Extract the existing Card reply timestamp formatter into the shared formatting module rather than duplicating it; extend the Conversation message model with an optional ISO timestamp sourced from transcript and stream entries; no new date dependency and no raw timestamp fallback text."
+    },
+    {
+      "id": "fe-031",
+      "priority": 31,
+      "area": "shell",
+      "title": "Introduce the shell navigation target contract and reconcile Task scope, filter, and selection",
+      "user_visible_behavior": "Opening a Task, Card, Project, or Conversation target reconciles header Project focus, Task filters, selected Task and tab, and Card queue selection so the list, detail, and header never disagree, and hiding a selected Task through filter or Project changes clears the selection instead of showing a hidden detail beside an empty list.",
+      "status": "not_started",
+      "verification": [
+        "Set header Project focus to one Project and activate a Task or Drone scope chip for another Project, then verify Project focus reconciles and the target Task detail is visible with a matching list and filter.",
+        "Select a Task then choose a filter or Project focus that hides it and verify the selection clears, selection-local transient state resets, and the no-selection hint appears without a hidden detail.",
+        "Open a Project chip or command and verify Project focus updates and Tasks opens; open a Card target and verify Cards opens with that Card selected in the matching open or history queue.",
+        "Run pure reducer/helper unit tests for target conflict resolution and selection/filter agreement."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: none (can start immediately). Owns the NavigationTarget contract consumed by scope chips, Activity targets, and the later command palette expansion. Target scope wins over conflicting header focus; unknown Project clears focus to All Projects; target-driven navigation is the only path allowed to force a new filter/selection pair; Cards remain global per ADR 0009."
+    },
+    {
+      "id": "fe-032",
+      "priority": 32,
+      "area": "shell",
+      "title": "Lift per-destination view state into session-scoped shell state",
+      "user_visible_behavior": "Switching between Cards, Tasks, Conversation, and Settings preserves each destination's view state within the session: Cards open/history mode, selected Card, find query/index and pager position; Tasks filter, selected Task and tab; Conversation draft and scroll position; and the last Settings section.",
+      "status": "not_started",
+      "verification": [
+        "Switch Cards to Tasks and back and verify Cards mode, selected Card, find query/index, and pager position are preserved.",
+        "Switch away from Tasks and back and verify filter, selected Task, and active tab are preserved while invalid stored selections are cleared.",
+        "Switch away from Conversation and back and verify the composer draft and transcript scroll position or bottom pin are preserved.",
+        "Switch away from Settings and back and verify the last Settings section is restored, and confirm existing destination and Project focus preferences still load after the change."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: fe-031 (Introduce the shell navigation target contract and reconcile Task scope, filter, and selection). Session-scoped shell state, not persisted across app restart except existing destination and Project focus preferences; ephemeral state such as open dialogs, pending actions, fetched revision/timeline data, frame answers, expanded viewer, reply submission state, and transient errors stays local; stage components accept controlled view state and change callbacks."
+    },
+    {
+      "id": "fe-033",
+      "priority": 33,
+      "area": "design-system",
+      "title": "Rework the shell workspace allocation with destination-aware panel widths",
+      "user_visible_behavior": "The workspace gives Cards, Tasks, Settings, Activity, and Conversation destination-aware opaque inset panels wide enough for readable content while keeping the particle field visible around them and the composer on the field, with no document overflow at 1024x768, 1280x800, 1440x900, or 1600x900, and Cards keeps its pinned footer, Expand viewer, and expanded Evidence and Checks defaults.",
+      "status": "not_started",
+      "verification": [
+        "At 1280x800, 1440x900, and 1600x900 verify each destination panel width stays within its configured clamp, the field region remains visibly non-zero around panels, and the composer does not overlap the panel.",
+        "At all four supported viewports verify zero document horizontal or vertical overflow across destinations and no drag resize divider is introduced.",
+        "On Cards verify the wider host and iframe remain readable while the pinned decision footer, primary actions, Withdraw, Expand, and expanded-by-default Evidence and Checks behavior remain intact.",
+        "Verify existing 5px radii, 1px boundaries, opaque warm surfaces, dark-only theme, semantic accent roles, and particle field behavior are unchanged, and existing destination preferences still load."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: none (can start immediately). Uses destination-aware widths: Cards clamp(480px, 46vw, 720px), Tasks clamp(560px, 48vw, 760px), Settings clamp(520px, 48vw, 720px), Activity and Conversation clamp(440px, 40vw, 640px), each bounded by available workspace minus margins. No drag-resizable dividers, no new tokens or elevation register, and no particle changes."
+    },
+    {
+      "id": "fe-034",
+      "priority": 34,
+      "area": "settings",
+      "title": "Move Settings sub-navigation horizontal and present Model roles as compact rows with one editor",
+      "user_visible_behavior": "Settings shows its section navigation horizontally above a full-width form, and the Model section shows compact selectable role rows with one active editor form at a time while preserving labels, validation, save feedback, and the existing API contract.",
+      "status": "not_started",
+      "verification": [
+        "Open Settings and verify the section tablist sits horizontally above the form with aria-orientation horizontal, roving tab index, and Left/Right/Home/End keyboard operation.",
+        "Verify the active form panel spans the destination width and switching sections still works from keyboard and pointer.",
+        "In Model roles verify compact rows for Mind, Drones, Special Circumstances, and Sub-Mind show role name and provider/model/thinking summary with accessible selected state, and only one editor renders at a time.",
+        "Verify field labels, validation, save feedback, and API calls remain unchanged, editor fields lay out horizontally at wide panels and stack at narrow panels, and new copy goes through the message catalog drift check."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: fe-033 (Rework the shell workspace allocation with destination-aware panel widths). Preserves existing Settings section selection semantics and API contract; role rows use pressed/selected accessible state; one active editor at a time. Save role dirty-gating is a separate follow-up ticket."
+    },
+    {
+      "id": "fe-035",
+      "priority": 35,
+      "area": "tasks",
+      "title": "Rework the Tasks stage into a bounded, hit-testable list/detail layout",
+      "user_visible_behavior": "Tasks renders a bounded stage whose full task rows are visible, scrollable, and center-clickable at every supported viewport, with independent list and detail scrolling, stable two-pane layout at wide panel widths, bounded stacked panes at narrow widths, and distinct non-overlapping empty-filter and no-selection regions.",
+      "status": "not_started",
+      "verification": [
+        "At 1024x768, 1280x800, 1440x900, and 1600x900 verify a task row bounding rect sits fully inside the list pane client rect and elementFromPoint at its center resolves to the row button.",
+        "Verify the list scrolls to further rows with keyboard and pointer and that list and detail panes scroll independently without stage resize or jump.",
+        "Verify two-pane layout at a container width of 560px or more with minimum list and detail widths, and bounded stacked list and detail rows below 560px with a stable minimum list height and no percentage max-height collapse.",
+        "Verify empty-filter copy lives in the list region and the no-selection hint lives in the detail region, never overlapping, and the same geometry holds inside the narrow drawer at 1024x768."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: fe-033 (Rework the shell workspace allocation with destination-aware panel widths). Removes the percentage max-height clamp on the list pane and gives the stage internal scrolling with min-height 0; preserves selection, filter counts, tab roving, and detail content; rows remain full-width buttons with key/title/status/readiness chips."
+    },
+    {
+      "id": "fe-036",
+      "priority": 36,
+      "area": "shell",
+      "title": "Make the narrow destination drawer a modal sheet with a discoverable toggle",
+      "user_visible_behavior": "At 1180px and below the destination panel opens by default on first load behind a scrim as a labeled modal dialog with inert background, trapped focus, Escape and backdrop close, and focus restoration, the content toggle shows a visible label plus open-Cards count badge, and the composer and Send become non-actionable while modal and hit-testable again after close.",
+      "status": "not_started",
+      "verification": [
+        "At 1024x768 verify the destination is discoverable on first load and the content toggle has visible text, an open-Cards count badge, aria-expanded, aria-controls, and an accessible name including label and count context.",
+        "Open the sheet and verify dialog and aria-modal semantics, scrim, inert header/rail/composer/background, initial focus inside the sheet, trapped Tab and Shift+Tab, Escape and backdrop-click close, and focus restoration to the content toggle.",
+        "Verify the composer and Send are not actionable or hit-testable while the sheet is open and become hit-testable and focusable after close, with no document overflow.",
+        "Verify navigation that must show a destination from a closed state opens the sheet, closed state is retained for the session, reduced-motion transitions are honored, and new copy is in the message catalog."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: fe-033 (Rework the shell workspace allocation with destination-aware panel widths). Reuse the existing shared modal-focus/inert utility rather than creating a second modal implementation; keep the 1180px breakpoint; the sheet is inset and bounded by the destination panel width; collapsed drawer state is remembered within the session."
+    },
+    {
+      "id": "fe-037",
+      "priority": 37,
+      "area": "accessibility",
+      "title": "Remove the collapsed Dev tools summary from the normal tab order",
+      "user_visible_behavior": "Keyboard users no longer encounter the collapsed prototype-only Dev tools summary as a tab stop at any width, while opening Dev tools makes its trigger and controls focusable and collapsing it removes them from the tab order again.",
+      "status": "not_started",
+      "verification": [
+        "At 1024x768 and 1440x900 traverse all destinations with Tab and verify the collapsed Dev tools summary is absent from the tab order and its content is hidden and non-focusable.",
+        "Open Dev tools intentionally and verify its trigger and controls become focusable and usable.",
+        "Collapse Dev tools again and verify its controls leave the tab order and content is hidden again."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: none (can start immediately). Track open state and set tabIndex -1 on the summary/toggle while collapsed; keep the drawer collapsed by default and prototype-only behavior intact."
+    },
+    {
+      "id": "fe-038",
+      "priority": 38,
+      "area": "conversation",
+      "title": "Make Conversation a live transcript with focus retention, bottom follow, and Jump to latest",
+      "user_visible_behavior": "Sending a Message keeps focus in the composer textarea, the transcript follows new and streaming content while pinned to the bottom, scrolling up pauses follow and shows a Jump to latest affordance with a new-message count, activating it returns to the live edge and places focus on the transcript, and You and Mind messages have distinct non-color-only structure with ordered-list and region semantics.",
+      "status": "not_started",
+      "verification": [
+        "Send with Enter and with the Send button and verify focus remains in the composer textarea without moving to the transcript.",
+        "With an overflowing seeded transcript verify initial bottom pinning, auto-follow on append, streaming delta, text wrapping, and resize, and verify scrolling up pauses follow and reveals Jump to latest.",
+        "While scrolled up receive new items and verify the new-message indicator count increments, activating Jump to latest scrolls to the bottom, resumes follow, clears the count, and moves focus to the keyboard-focusable transcript scroll region.",
+        "Verify each timestamped message renders its time element, You and Mind differ structurally beyond color, the transcript keeps region and ordered-list semantics without an assertive live region, and axe is clean."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: fe-030 (Add timestamps to Conversation messages with a shared reply timestamp formatter) and fe-032 (Lift per-destination view state into session-scoped shell state). Implement the follow state as a pure model with a 24px bottom threshold plus component wiring; restore saved scroll or bottom pin across destination switches; keep marker items, live status region, loading/error/retry branches, and streaming markers; announce only discrete new-message status."
+    },
+    {
+      "id": "fe-039",
+      "priority": 39,
+      "area": "accessibility",
+      "title": "Keep Ctrl/Cmd+F native inside editable targets while preserving Card Find",
+      "user_visible_behavior": "Pressing Ctrl+F or Cmd+F while typing in the composer or any editable target stays native and does not open Card Find or steal focus, while the same shortcut outside editable targets still opens Card Find and focuses its input.",
+      "status": "not_started",
+      "verification": [
+        "Focus the composer textarea, press Ctrl/Cmd+F, and verify the default is not prevented, Card Find does not open, and focus stays in the textarea.",
+        "Repeat with a text-like input, select, and contenteditable target and verify the same guard behavior.",
+        "Focus Cards outside editable targets, press Ctrl/Cmd+F, and verify Card Find opens with focus in its input, Escape closes it, and focus restoration remains intact.",
+        "Verify Card bracket navigation remains guarded in editable targets."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: none (can start immediately). Reuse the existing editable-target guard from the Cards keydown handler; do not add new global shortcuts."
+    },
+    {
+      "id": "fe-040",
+      "priority": 40,
+      "area": "shell",
+      "title": "Expand the command palette to Projects, Tasks, Cards, and Settings sections",
+      "user_visible_behavior": "The command palette searches destinations plus Projects, Tasks, Cards, and Settings sections with deterministic case-insensitive matching, preserves full combobox/listbox keyboard operation and focus behavior, and selecting a result performs the same reconciliation and navigation as direct scope, Card, Project, or Settings entry.",
+      "status": "not_started",
+      "verification": [
+        "Open the palette and verify dynamic commands appear only when data is available and search matches labels plus Task key/title and Project key/name case-insensitively.",
+        "Exercise Arrow keys, Home, End, Enter, Escape, mouse hover, backdrop click, empty-result status, active-descendant labeling, and focus return with the expanded command set.",
+        "Select a Task command and verify scope/filter/selection reconcile and Tasks opens with the target visible; select a Card command and verify Cards opens on that Card in the correct queue.",
+        "Select a Project command and verify Project focus updates and Tasks opens; select a Settings section command and verify Settings opens on that section."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: fe-031 (Introduce the shell navigation target contract and reconcile Task scope, filter, and selection) and fe-032 (Lift per-destination view state into session-scoped shell state). Extend the palette command model with kind-discriminated stable ids and message-catalog labels, clamp and reset active index for the current result count, regenerate messages so drift checks stay green, and do not add new global shortcuts."
+    },
+    {
+      "id": "fe-041",
+      "priority": 41,
+      "area": "tasks",
+      "title": "Gate Settle actions on Task readiness facts",
+      "user_visible_behavior": "When an open Task readiness reports waiting on unresolved blockers, on hold, or an active Drone, Settle as done and Settle as dropped are disabled with a persistent associated explanation, update when readiness facts change, and race-time refusal mapping remains intact when controls are enabled.",
+      "status": "not_started",
+      "verification": [
+        "Open a Task seeded with unresolved blockers, hold, or an active Drone and verify both Settle controls are disabled with a persistent explanation adjacent to the actions and associated through aria-describedby.",
+        "Change readiness facts so no reason exists and verify Settle controls become enabled; change them back and verify the gate updates without stale state.",
+        "Verify pending-action disabling and terminal Task hide behavior remain, and a race-time refusal still maps to its typed error copy after client-side gating.",
+        "Run pure readiness-derived gate unit tests covering each blocked reason and the enabled case."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: none (can start immediately). Reasons are exactly existing readiness facts for unresolved blockers (waiting), on hold, and active Drone; Curved-link refusal remains governed by existing command refusal behavior and is not added to this gate; explanation uses existing readiness reason copy and is not hover-only."
+    },
+    {
+      "id": "fe-042",
+      "priority": 42,
+      "area": "accessibility",
+      "title": "Declare the document language in generated Card frame documents",
+      "user_visible_behavior": "Generated Card body documents declare lang en in their html element for both srcdoc and loopback frames so assistive technology announces the document language, while the host iframe title, containment, CSP, sandbox, bridge, and themed stylesheet remain unchanged.",
+      "status": "not_started",
+      "verification": [
+        "Verify frame policy unit tests assert lang en on the generated html element for both srcdoc and loopback documents.",
+        "Open a Card in the built UI and verify the frame document declares lang while the host iframe title remains present.",
+        "Verify containment, CSP, sandbox, hash-pinned bridge, and generated stylesheet behavior and their existing tests remain green."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: none (can start immediately). Preserve ADR 0006 containment and CSP rules; no host iframe title change; no changes to frame protocol."
+    },
+    {
+      "id": "fe-043",
+      "priority": 43,
+      "area": "design-system",
+      "title": "Strengthen the control boundary token and apply it to interactive controls",
+      "user_visible_behavior": "Interactive controls use a strengthened control boundary token that meets at least 3:1 contrast against canvas, panel, and elevated surfaces, so Citizens with low vision can locate inputs, selects, buttons, filter chips, tabs, pager controls, and row controls.",
+      "status": "not_started",
+      "verification": [
+        "Run token contrast tests and verify the strong/control boundary token meets at least 3:1 against canvas, panel, and elevated surfaces.",
+        "In the built UI check computed borders for representative text inputs, selects, secondary buttons, filter chips, composer input, Project focus select, Conversation button, clickable Activity rows, Settings tabs, pager buttons, Card action buttons, Task controls, and scope buttons.",
+        "Verify subtle borders remain on non-interactive dividers, panel outlines, and separators, and accent-primary and danger treatments remain unchanged.",
+        "Verify particle token tests and no-raw-color guards still pass and no Project color tokens or new color tokens are introduced."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: none (can start immediately). Warm neutral candidate #7a7873 is acceptable if contrast tests confirm it against all three surfaces; keep 1px boundaries and existing radii; regenerate tokens and keep drift checks green."
+    },
+    {
+      "id": "fe-044",
+      "priority": 44,
+      "area": "accessibility",
+      "title": "Raise interactive target sizes to at least 24x24px",
+      "user_visible_behavior": "Pager buttons, Card action buttons, Settings controls and tabs, Task filters and buttons, Activity rows, rail items, the Conversation button, the Project focus select, composer Send, and similar controls meet at least a 24x24px target floor with icon-only controls at least 32x32px and no adjacent-target overlap.",
+      "status": "not_started",
+      "verification": [
+        "In the built UI measure representative controls across destinations and Settings sections and verify every interactive target is at least 24x24px with icon-only pager arrows at least 32x32px.",
+        "Verify primary controls use the preferred 32-44px height and adjacent targets do not overlap while staying on the 4px spacing grid.",
+        "Verify keyboard and pointer activation still work for resized controls and layouts do not overflow at all four supported viewports."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: fe-043 (Strengthen the control boundary token and apply it to interactive controls). Shares interactive control styling with the boundary token rollout; keep reduced density not cramped and preserve existing spacing tokens."
+    },
+    {
+      "id": "fe-045",
+      "priority": 45,
+      "area": "activity",
+      "title": "Give clickable Activity rows an always-visible affordance",
+      "user_visible_behavior": "Clickable Activity rows show a persistent resting-state affordance and trailing open indicator instead of revealing clickability only on hover, while non-clickable rows remain plain text and day grouping, time elements, and target selection behavior are preserved.",
+      "status": "not_started",
+      "verification": [
+        "Open Activity with clickable and non-clickable rows and verify clickable rows show an always-visible affordance and open indicator without hovering.",
+        "Verify non-clickable rows remain plain text spans and day grouping and time elements are preserved.",
+        "Activate a clickable Activity row with pointer and keyboard and verify it still opens the intended Task, Card, or Project target with existing reconciliation.",
+        "Verify clickable rows still meet the minimum target height."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: none (can start immediately). Use persistent boundary/row styling plus a visible trailing indicator; keep hover styling as enhancement only, and do not change Activity data or grouping behavior."
+    },
+    {
+      "id": "fe-046",
+      "priority": 46,
+      "area": "cards",
+      "title": "Restyle the Card Conversation scope chip as non-interactive metadata",
+      "user_visible_behavior": "The Card Conversation scope chip reads as muted non-interactive metadata with no clickable affordance so it no longer resembles the Project, Task, and Drone scope buttons, while keeping its human-readable label and never exposing a session id.",
+      "status": "not_started",
+      "verification": [
+        "Open a Card and verify the Conversation chip has no hover border or color change, no pointer cursor, and muted metadata presentation.",
+        "Verify Project, Task, and Drone scope buttons remain visually and behaviorally clickable with unchanged navigation.",
+        "Verify the chip keeps its human-readable label and does not reveal any session id."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: none (can start immediately). Opening Conversation from the Card is intentionally not added because the Card session id is not guaranteed to be the Mind Conversation; only restyle as metadata."
+    },
+    {
+      "id": "fe-047",
+      "priority": 47,
+      "area": "settings",
+      "title": "Dirty-gate Save role on the active Model role editor",
+      "user_visible_behavior": "Save role is disabled when the active role editor matches its persisted baseline or while saving, enables only after a provider, model, or thinking change, and disables again after a successful save or role switch.",
+      "status": "not_started",
+      "verification": [
+        "Open a Model role editor and verify Save role is disabled when unchanged and while saving.",
+        "Change provider, model, and thinking fields and verify Save role enables only when the normalized values differ from the persisted baseline.",
+        "Save successfully and verify the baseline resets and Save role disables again; switch roles or receive updated persisted data and verify dirty state resets.",
+        "Verify Sub-Mind's locked provider and absent thinking normalize consistently, and existing validation, feedback, and error copy remain unchanged."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: fe-034 (Move Settings sub-navigation horizontal and present Model roles as compact rows with one editor). Compare normalized provider/modelId/thinkingLevel against the persisted baseline; reuse existing save feedback and validation copy."
+    },
+    {
+      "id": "fe-048",
+      "priority": 48,
+      "area": "shell",
+      "title": "Remove duplicate status by keeping connection status in the header and an open-Cards badge on Cards",
+      "user_visible_behavior": "Connection status appears once in the header with connected, reconnecting, and offline states plus Retry preserved, the open-Cards count appears as a visible badge on the Cards rail destination with accessible count naming, and the rail footer no longer repeats either status.",
+      "status": "not_started",
+      "verification": [
+        "Inspect the shell chrome at desktop and narrow widths and verify only the header shows connection status and the rail footer no longer shows connection or open-Cards text.",
+        "Verify the Cards rail destination shows a visible open-Cards count badge whose accessible name includes the count, and the count updates with open Cards.",
+        "Exercise connected, reconnecting, and offline states plus Retry on the header control and verify live status semantics remain intact.",
+        "Verify the narrow content toggle label and count badge remain coherent with the rail badge."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: fe-036 (Make the narrow destination drawer a modal sheet with a discoverable toggle). Intentionally refines the earlier rail-footer presentation to eliminate duplicate status while keeping both facts visible in chrome; keep existing header trust-state behavior unchanged."
+    },
+    {
+      "id": "fe-049",
+      "priority": 49,
+      "area": "quality",
+      "title": "Encode design-review remediation regressions in the browser and Bun suites",
+      "user_visible_behavior": "The standard verification path proves the remediation end to end: browser checks cover Tasks geometry and hit-testing at all four viewports, workspace layout bounds, modal drawer semantics and Send hit-testing, Conversation follow, navigation reconciliation, state persistence, shortcuts, palette, accessibility and polish, and the Bun suite covers the related pure logic, all with zero failures, zero axe violations on covered surfaces, and zero console or page errors.",
+      "status": "not_started",
+      "verification": [
+        "Extend seeded fake Tauri IPC and mock Hub fixtures only as needed for overflowing timestamped Conversation transcripts, blocked, hold, and Drone-active Tasks, and multiple Cards, Tasks, and Projects for palette and persistence checks, with no production runtime or contract changes.",
+        "Add browser regression checks for Tasks row bounds and center hit-testing at 1024x768, 1280x800, 1440x900, and 1600x900; destination panel bounds and no overflow; modal drawer semantics and Send hit-testing; Conversation focus retention, follow, and Jump to latest; scope and filter reconciliation; per-destination state persistence; Settle gating; Ctrl/Cmd+F guard; palette expansion; frame lang; contrast and target sizes; Activity affordance; metadata chip; and status deduplication.",
+        "Add or extend Bun unit/component tests for shell navigation reconciliation and view state, palette filtering, settle gating, conversation timestamp parsing and scroll-follow model, frame lang policy, token contrast, keyboard guard, and Save role dirty comparison.",
+        "Run ./init.sh and verify drift checks, strict TypeScript, Bun tests, build, and the built-UI browser suite all pass with zero failures, zero axe violations, and zero console or page errors, while existing ADR 0006 containment and CSP tests remain green."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: fe-030 (Add timestamps to Conversation messages with a shared reply timestamp formatter), fe-031 (Introduce the shell navigation target contract and reconcile Task scope, filter, and selection), fe-032 (Lift per-destination view state into session-scoped shell state), fe-033 (Rework the shell workspace allocation with destination-aware panel widths), fe-034 (Move Settings sub-navigation horizontal and present Model roles as compact rows with one editor), fe-035 (Rework the Tasks stage into a bounded, hit-testable list/detail layout), fe-036 (Make the narrow destination drawer a modal sheet with a discoverable toggle), fe-037 (Remove the collapsed Dev tools summary from the normal tab order), fe-038 (Make Conversation a live transcript with focus retention, bottom follow, and Jump to latest), fe-039 (Keep Ctrl/Cmd+F native inside editable targets while preserving Card Find), fe-040 (Expand the command palette to Projects, Tasks, Cards, and Settings sections), fe-041 (Gate Settle actions on Task readiness facts), fe-042 (Declare the document language in generated Card frame documents), fe-043 (Strengthen the control boundary token and apply it to interactive controls), fe-044 (Raise interactive target sizes to at least 24x24px), fe-045 (Give clickable Activity rows an always-visible affordance), fe-046 (Restyle the Card Conversation scope chip as non-interactive metadata), fe-047 (Dirty-gate Save role on the active Model role editor), fe-048 (Remove duplicate status by keeping connection status in the header and an open-Cards badge on Cards). Reuse the existing Playwright built-UI harness and Bun test setup with no new harnesses or DOM libraries, keep TESSIK_BROWSER_SUITE filtering working, and keep ./init.sh as the single verification path."
     }
   ]
 }
