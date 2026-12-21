@@ -25,8 +25,9 @@ export function listeningPulseWeight(timeSeconds: number): number {
   return clamp01(0.5 - 0.5 * Math.cos((TWO_PI * phase) / period));
 }
 
-// Listening and thinking share the dense home sphere so switching between
-// them causes no expand/collapse motion.
+// Listening and thinking share the dense state with zero idle looseness and a
+// separate dense volume, so switching between them causes no expand/collapse
+// motion.
 export function targetLoosenessForState(state: ParticleState): number {
   switch (state) {
     case "idle":

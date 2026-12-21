@@ -492,7 +492,7 @@
       "area": "visual",
       "title": "Preserve a 3D particle-field shape in Listening and Thinking states",
       "user_visible_behavior": "When the field changes from Idle to Listening or Thinking, it keeps reading as a three-dimensional sphere with visible depth and volume instead of flattening into a 2D disc. Listening and Thinking remain denser and tighter than Idle and retain their static shell and traveling ripple behaviors, with smooth transitions in both directions.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Compare Idle, Listening, and Thinking from the default view and confirm Listening and Thinking read as volumetric 3D spheres rather than flat discs or rings.",
         "Confirm Idle -> Listening and Idle -> Thinking transitions retain depth without a flattening snap or collapse to a plane.",
@@ -500,8 +500,13 @@
         "Resize the viewport and confirm the volumetric field stays centered and unclipped.",
         "Enable prefers-reduced-motion and confirm the static dense states still read as 3D."
       ],
-      "evidence": [],
-      "notes": "User report: the field looks like it goes from 3D to 2D when changing from Idle to Listening or Thinking. Current implementation targets looseness 0 for both Listening and Thinking, placing every particle on the exact sphere radius 1.5; evaluate preserving modest radial depth/thickness or another volumetric cue while keeping Listening/Thinking visibly denser than Idle."
+      "evidence": [
+        "[2026-12-21T13:56:48Z] Automated: tokens:check/messages:check up to date; strict tsc --noEmit exit 0; 1108 Bun tests pass / 0 fail across 53 files (357424 expect calls; +14 denseVolume tests, idleMotion bit-identical); Vite build succeeds; ./init.sh verify-state passes.",
+        "[2026-12-21T13:56:48Z] Browser smoke (CDP, Chromium 155, 1280x800, dev 5174 + preview 4173): 114/114 checks pass. Idle steady mean 1.80368 span 0.2152 std 0.0481. Listening steady static (0 changed/500ms, uploads skipped), home directions match (maxDotErr 4.4e-15), radii min 0.0423 max 1.49998 mean 1.12306 std 0.29115, color pulse meanR 0.2150-0.5846 (~5s periodic diff 0.0049). Thinking steady span 1.515-1.519 std 0.293 max<=1.5598 with ripple/color changes. All four Idle<->Listening/Thinking transitions smooth (max mean step 0.0379), span>=0.214, std>=0.048, settle ~450ms. Resize 1280x800/900x600/1600x900 backing=container*dpr, centered/unclipped with margins, stats unchanged. Reduced motion Listening/Thinking static dense ball (span 1.4577 std 0.2911 mean 1.12306), exact target token colors (maxDiff 2.3e-8), clip-free. Production Idle stats unchanged, no prototype driver, zero app console/page errors (favicon 404 browser noise only).",
+        "[2026-12-21T13:56:48Z] Pixel/visual: dense radial luminance profiles decrease center-to-edge (Listening 64.8->36.6, Thinking 50.7->30.7 over rho bins 0-1) vs Idle shell rising outward (90.8->123.2); center disc brighter than outer annulus and 0 channel-clipped pixels in central 80% disc across Listening worst 5s pulse phase, Thinking phases, all resize sizes, and reduced motion.",
+        "[2026-12-21T13:56:48Z] Contingency applied: worst Listening pulse clipped 226 px at opacity 0.2 (88 at 0.18, 25 at 0.16, 2 at 0.14); lowered PARTICLE_DENSE_OPACITY to 0.12 (0 clipped px across full pulse, max channel 233) and updated particleAppearance.test.ts exact/midpoint assertions; radial distribution unchanged."
+      ],
+      "notes": "User report: the field looks like it goes from 3D to 2D when changing from Idle to Listening or Thinking. Current implementation targets looseness 0 for both Listening and Thinking, placing every particle on the exact sphere radius 1.5; evaluate preserving modest radial depth/thickness or another volumetric cue while keeping Listening/Thinking visibly denser than Idle.\n[2026-12-21T13:49:43Z] Started fe-025: preserve 3D volume in Listening and Thinking via deterministic dense volume distribution.\n[2026-12-21T13:56:48Z] Completed fe-025 per approved plan; dense volume uniform-volume ball (cbrt hash) via denseVolume.ts, engine wiring, hashUnit extraction, tests, and opacity contingency."
     },
     {
       "id": "fe-026",

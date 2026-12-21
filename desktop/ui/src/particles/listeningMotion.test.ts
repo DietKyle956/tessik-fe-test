@@ -75,7 +75,7 @@ describe("listeningPulseWeight", () => {
 });
 
 describe("targetLoosenessForState", () => {
-  test("idle is loose, listening and thinking share the dense home sphere", () => {
+  test("idle is loose while listening and thinking target zero idle looseness", () => {
     expect(targetLoosenessForState("idle")).toBe(1);
     expect(targetLoosenessForState("listening")).toBe(0);
     expect(targetLoosenessForState("thinking")).toBe(0);

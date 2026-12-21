@@ -5,6 +5,10 @@ import {
   SPHERE_RADIUS,
 } from "./geometry";
 import {
+  applyDenseVolumePositions,
+  createDenseVolumeParams,
+} from "./denseVolume";
+import {
   createIdleMotionParams,
   writeIdlePositions,
 } from "./idleMotion";
@@ -84,6 +88,15 @@ export function createParticleStage(
 
   const idleParams = createIdleMotionParams(homePositions);
   const thinkingParams = createThinkingMotionParams(homePositions);
+  const denseVolumeParams = createDenseVolumeParams(homePositions);
+  const denseBasePositions = new Float32Array(homePositions.length);
+  denseBasePositions.set(homePositions);
+  applyDenseVolumePositions(
+    homePositions,
+    denseVolumeParams,
+    1,
+    denseBasePositions,
+  );
 
   const brightness = new Float32Array(NUM_PARTICLES);
   for (let i = 0; i < NUM_PARTICLES; i++) {
@@ -159,8 +172,14 @@ export function createParticleStage(
       weights.idle,
       positionArray,
     );
-    applyThinkingRipple(
+    applyDenseVolumePositions(
       homePositions,
+      denseVolumeParams,
+      weights.listening + weights.thinking,
+      positionArray,
+    );
+    applyThinkingRipple(
+      denseBasePositions,
       thinkingParams,
       elapsedSeconds,
       weights.thinking,
@@ -188,6 +207,12 @@ export function createParticleStage(
       idleParams,
       0,
       targetLoosenessForState(transition.targetState),
+      positionArray,
+    );
+    applyDenseVolumePositions(
+      homePositions,
+      denseVolumeParams,
+      transition.weights.listening + transition.weights.thinking,
       positionArray,
     );
     positionAttribute.needsUpdate = true;
