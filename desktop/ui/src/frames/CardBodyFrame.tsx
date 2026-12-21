@@ -179,6 +179,7 @@ export function CardBodyFrame({
   const [status, setStatus] = useState<CardFrameStatus>(
     policyError ? "error" : "preparing",
   );
+  const [inlineHeight, setInlineHeight] = useState(0);
 
   const sessionRef = useRef<FrameSession | null>(null);
   const visibleRef = useRef(visible);
@@ -284,6 +285,10 @@ export function CardBodyFrame({
   }, []);
 
   useEffect(() => {
+    setInlineHeight(0);
+  }, [documentId, body, retryNonce]);
+
+  useEffect(() => {
     if (policyError) return;
     let cancelled = false;
     let stopped = false;
@@ -359,6 +364,13 @@ export function CardBodyFrame({
           latestRef.current.onFrameOpener?.(event);
         },
         onResize: (info: BridgeHostResizeInfo) => {
+          if (
+            typeof info.height === "number" &&
+            Number.isFinite(info.height) &&
+            info.height > 0
+          ) {
+            setInlineHeight(info.height);
+          }
           latestRef.current.onFrameResize?.(info);
         },
         onReady: () => {
@@ -562,6 +574,13 @@ export function CardBodyFrame({
         sandbox={FRAME_SANDBOX}
         referrerPolicy="no-referrer"
         title={title}
+        style={
+          surface === "inline" && inlineHeight > 0
+            ? {
+                height: `calc(${inlineHeight}px + (2 * var(--border-width)))`,
+              }
+            : undefined
+        }
         {...(mountState.vehicle === "srcdoc"
           ? { srcDoc: mountState.srcdoc ?? "" }
           : { src: mountState.url ?? "" })}
@@ -590,6 +609,7 @@ export function CardBodyFrame({
     <div
       className="card-body-frame"
       data-card-frame=""
+      data-frame-surface={surface}
       data-frame-vehicle={assembled?.vehicle ?? "srcdoc"}
       data-frame-status={displayStatus}
     >

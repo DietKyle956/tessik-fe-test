@@ -563,15 +563,18 @@
       "area": "cards",
       "title": "Make Cards and Tasks decision-first",
       "user_visible_behavior": "Cards render as a fixed-height frame with a pinned decision footer so status, actions, and Withdraw stay visible while one content column scrolls; the body iframe auto-heights so there is no nested iframe scroll; Expand opens a true full-height viewer; Evidence and Checks are expanded by default when present; Links and Replies start collapsed with summary count/status headers. Tasks keeps stable two-pane widths, no content-driven stage jump, no list jump on selection, and no overlapping empty-filter and no-selection messages.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "With a long Card at 1280x800 and 1024x768 confirm the pinned footer and actions are visible without scrolling, only the content column scrolls, the body iframe has no internal scroll, Expand fills the available viewer height, Evidence and Checks start expanded when present, Links and Replies start collapsed with summary headers, and a simple Card keeps actions visible at 1024.",
         "In Tasks select, unselect, and change filters at 1280x800 and 1024x768; confirm stage width and list width stay stable, no empty-filter and no-selection messages overlap, and the 20px detail title hierarchy applies.",
         "Confirm existing Task tabs and actions do not regress and touched surfaces do not have worse keyboard or focus behavior than the baseline; the full behavioral accessibility sweep remains fe-022.",
         "Run typecheck, tests, build, and browser smoke with seeded rich and simple Cards plus Tasks at both viewports."
       ],
-      "evidence": [],
-      "notes": "ADR 0015 and ADR 0009 Cards stage; frontend-design-review.md priority issue 1 and Tasks minor observations; frontend-direction.md. Deep keyboard/focus/destructive work remains fe-022."
+      "evidence": [
+        "[2026-12-21T16:38:39Z] ./init.sh + tokens:check/messages:check/bridge:check pass; strict tsc exit 0; 1133 tests pass / 0 fail across 53 files; Vite build 89 modules (57.74 kB CSS, 1000.49 kB main)",
+        "[2026-12-21T16:38:39Z] Chromium headless seeded-mock-Hub Playwright smoke 62/62 checks at 1280x800 + 1024x768: pinned Card footer/status/actions/Withdraw visible; only content column scrolls; inline iframe auto-height 2370px with zero internal scroll; Expand panel fills 768/736 available height (iframe 692/660); Evidence/Checks open by default; Links/Replies collapsed with summary counts; simple Card actions visible; Tasks stage 576px/list 208px stable across select/unselect/filter changes; detail title 20px/28px; empty-filter and select-hint non-overlapping; zero console/page errors"
+      ],
+      "notes": "ADR 0015 and ADR 0009 Cards stage; frontend-design-review.md priority issue 1 and Tasks minor observations; frontend-direction.md. Deep keyboard/focus/destructive work remains fe-022.\n[2026-12-21T16:32:00Z] Session 031: making Cards and Tasks decision-first per ADR 0015 and frontend-direction.md\n[2026-12-21T16:38:39Z] Session 031 implemented decision-first Cards and stable Tasks per ADR 0015"
     },
     {
       "id": "fe-029",

@@ -2047,7 +2047,7 @@ export default function TasksStage({
 
   return (
     <div className="tasks-stage" data-tasks-stage="">
-      <aside className="tasks-list-pane">
+      <aside className="tasks-list-pane" data-tasks-list-pane="">
         <div
           className="tasks-filters"
           role="group"
@@ -2077,11 +2077,19 @@ export default function TasksStage({
           ))}
         </div>
         {scopedTasks.length === 0 ? (
-          <p className="shell-stage-empty" data-stage-empty="">
+          <p
+            className="shell-stage-empty"
+            data-stage-empty=""
+            data-tasks-list-empty="scope"
+          >
             {getMessage("shell.stage.tasks.empty")}
           </p>
         ) : visibleTasks.length === 0 ? (
-          <p className="shell-stage-empty" data-stage-empty="">
+          <p
+            className="shell-stage-empty"
+            data-stage-empty=""
+            data-tasks-list-empty="filter"
+          >
             {getMessage("tasks.list.empty")}
           </p>
         ) : (
@@ -2140,7 +2148,7 @@ export default function TasksStage({
           </ul>
         )}
       </aside>
-      <div className="tasks-detail-pane">
+      <div className="tasks-detail-pane" data-tasks-detail-pane="">
         {selectedTask === null ? (
           <p
             className="shell-stage-empty tasks-select-hint"

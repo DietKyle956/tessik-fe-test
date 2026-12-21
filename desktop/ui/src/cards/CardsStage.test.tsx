@@ -620,6 +620,143 @@ describe("CardHostChrome find and expand display", () => {
     expect(expandedOverlay).not.toContain(body);
   });
 
+  test("orders header, scrolling content, and pinned footer in the host frame", () => {
+    const card = makeCard({
+      id: "dec-1",
+      title: "Parser decision",
+      actions: [{ id: "act-ok", label: "Approve" }],
+    });
+    const html = renderToStaticMarkup(
+      <CardHostChrome
+        card={card}
+        kind="decision"
+        revisionId="rev-1"
+        evidence={makeEvidence()}
+        revision={makeRevision()}
+        messages={[]}
+        projects={PROJECTS}
+        historyMode={false}
+      />,
+    );
+
+    const headerIndex = html.indexOf('<header class="card-header">');
+    const scrollIndex = html.indexOf('data-card-content-scroll=""');
+    const bodyIndex = html.indexOf('data-card-body=""');
+    const evidenceIndex = html.indexOf('data-card-evidence=""');
+    const checksIndex = html.indexOf('data-card-checks=""');
+    const repliesIndex = html.indexOf('data-card-replies=""');
+    const footerIndex = html.indexOf('<footer class="card-footer">');
+
+    expect(headerIndex).toBeGreaterThan(-1);
+    expect(scrollIndex).toBeGreaterThan(headerIndex);
+    expect(bodyIndex).toBeGreaterThan(scrollIndex);
+    expect(evidenceIndex).toBeGreaterThan(bodyIndex);
+    expect(checksIndex).toBeGreaterThan(evidenceIndex);
+    expect(repliesIndex).toBeGreaterThan(checksIndex);
+    expect(footerIndex).toBeGreaterThan(repliesIndex);
+    expect(html).toContain(
+      'class="card-content-scroll" data-card-content-scroll=""',
+    );
+  });
+
+  test("opens Evidence and Checks by default with disclosure summaries", () => {
+    const card = makeCard({ id: "dec-1", title: "Parser decision" });
+    const html = renderToStaticMarkup(
+      <CardHostChrome
+        card={card}
+        kind="decision"
+        revisionId="rev-1"
+        evidence={makeEvidence()}
+        revision={makeRevision()}
+        messages={[]}
+        projects={PROJECTS}
+      />,
+    );
+
+    const evidenceTag = html.match(
+      /<details(?=[^>]*data-card-disclosure="evidence")[^>]*>/,
+    )?.[0];
+    const checksTag = html.match(
+      /<details(?=[^>]*data-card-disclosure="checks")[^>]*>/,
+    )?.[0];
+    expect(evidenceTag).toBeDefined();
+    expect(checksTag).toBeDefined();
+    expect(evidenceTag).toContain(' open=""');
+    expect(checksTag).toContain(' open=""');
+    expect(html).toMatch(
+      /<summary(?=[^>]*data-disclosure-summary="evidence")[^>]*>Evidence<\/summary>/,
+    );
+    expect(html).toMatch(
+      /<summary(?=[^>]*data-disclosure-summary="checks")[^>]*>Checks \(3\)<\/summary>/,
+    );
+    expect(html).toContain('class="card-section card-disclosure card-evidence"');
+    expect(html).toContain('class="card-section card-disclosure card-checks"');
+  });
+
+  test("collapses Links and Replies by default with count summaries", () => {
+    const card = makeCard({ id: "dec-1", title: "Parser decision" });
+    const messages: readonly CardMessage[] = [
+      {
+        id: "m1",
+        cardId: "dec-1",
+        author: CardAuthor.Mind,
+        body: "First",
+        createdAt: "2026-12-16T11:00:00.000Z",
+      },
+      {
+        id: "m2",
+        cardId: "dec-1",
+        author: "citizen",
+        body: "Second",
+        createdAt: "2026-12-16T12:00:00.000Z",
+      },
+    ];
+    const html = renderToStaticMarkup(
+      <CardHostChrome
+        card={card}
+        kind="decision"
+        revisionId="rev-1"
+        revision={makeRevision()}
+        messages={messages}
+        projects={PROJECTS}
+      />,
+    );
+
+    const linksTag = html.match(
+      /<details(?=[^>]*data-card-disclosure="links")[^>]*>/,
+    )?.[0];
+    const repliesTag = html.match(
+      /<details(?=[^>]*data-card-disclosure="replies")[^>]*>/,
+    )?.[0];
+    expect(linksTag).toBeDefined();
+    expect(repliesTag).toBeDefined();
+    expect(linksTag).not.toContain(' open=""');
+    expect(repliesTag).not.toContain(' open=""');
+    expect(html).toMatch(
+      /<summary(?=[^>]*data-disclosure-summary="links")[^>]*>Links \(1\)<\/summary>/,
+    );
+    expect(html).toMatch(
+      /<summary(?=[^>]*data-disclosure-summary="replies")[^>]*>Replies \(2\)<\/summary>/,
+    );
+    expect(html).toContain('class="card-section card-disclosure card-links"');
+    expect(html).toContain('class="card-section card-disclosure card-replies"');
+    expect(html).toMatch(
+      /<div(?=[^>]*class="card-disclosure-body")[^>]*>[\s\S]*data-reply-list=""/,
+    );
+  });
+
+  test("reports an empty Replies summary when there are no messages", () => {
+    const card = makeCard({ id: "dec-1", title: "Quiet card" });
+    const html = renderToStaticMarkup(
+      <CardHostChrome card={card} messages={[]} projects={PROJECTS} />,
+    );
+
+    expect(html).toMatch(
+      /<summary(?=[^>]*data-disclosure-summary="replies")[^>]*>Replies \(none yet\)<\/summary>/,
+    );
+    expect(html).toContain(getMessage("cards.replies.summaryEmpty"));
+  });
+
   test("renders the file viewer contents when provided", () => {
     const card = makeCard({ id: "dec-1", title: "File card" });
     const html = renderToStaticMarkup(

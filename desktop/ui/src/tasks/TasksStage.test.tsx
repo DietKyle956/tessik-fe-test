@@ -294,7 +294,7 @@ describe("TasksStage list and filters", () => {
       />,
     );
     expect(emptyHtml).toContain(
-      `<p class="shell-stage-empty" data-stage-empty="">${getMessage("shell.stage.tasks.empty")}</p>`,
+      `<p class="shell-stage-empty" data-stage-empty="" data-tasks-list-empty="scope">${getMessage("shell.stage.tasks.empty")}</p>`,
     );
   });
 
@@ -366,10 +366,116 @@ describe("TasksStage list and filters", () => {
     );
 
     expect(html).toContain(
-      `<p class="shell-stage-empty" data-stage-empty="">${getMessage("tasks.list.empty")}</p>`,
+      `<p class="shell-stage-empty" data-stage-empty="" data-tasks-list-empty="filter">${getMessage("tasks.list.empty")}</p>`,
     );
     expect(html).toContain(getMessage("tasks.list.selectHint"));
     expect(html).not.toContain('data-task-detail=""');
+  });
+
+  test("filter empty message and select hint live in distinct panes and render once", () => {
+    const closed = makeTask({
+      id: "only-closed",
+      key: "TSK-9",
+      title: "Closed only",
+      status: "dropped",
+      outcome: "dropped",
+    });
+    const html = renderToStaticMarkup(
+      <TasksStage
+        tasks={[closed]}
+        drones={[]}
+        cards={[]}
+        projects={PROJECTS}
+        projectFocus={null}
+        initialFilter="ready"
+      />,
+    );
+
+    expect(html).toContain('data-tasks-list-pane=""');
+    expect(html).toContain('data-tasks-detail-pane=""');
+
+    const listStart = html.indexOf('<aside class="tasks-list-pane"');
+    const listEnd = html.indexOf("</aside>", listStart);
+    const detailStart = html.indexOf(
+      '<div class="tasks-detail-pane" data-tasks-detail-pane="">',
+    );
+    expect(listStart).toBeGreaterThanOrEqual(0);
+    expect(listEnd).toBeGreaterThan(listStart);
+    expect(detailStart).toBeGreaterThan(listEnd);
+
+    const listPaneHtml = html.slice(listStart, listEnd);
+    const detailPaneHtml = html.slice(detailStart);
+    const listEmpty = getMessage("tasks.list.empty");
+    const selectHint = getMessage("tasks.list.selectHint");
+
+    expect(listPaneHtml).toContain('data-tasks-list-empty="filter"');
+    expect(listPaneHtml).toContain(listEmpty);
+    expect(listPaneHtml).not.toContain(selectHint);
+    expect(detailPaneHtml).toContain('data-task-select-hint=""');
+    expect(detailPaneHtml).toContain(selectHint);
+    expect(detailPaneHtml).not.toContain(listEmpty);
+    expect(detailPaneHtml).not.toContain("data-tasks-list-empty=");
+    expect(html.split(listEmpty).length - 1).toBe(1);
+    expect(html.split(selectHint).length - 1).toBe(1);
+    expect(html).not.toContain('data-task-detail=""');
+  });
+
+  test("project focus empty state lives in the list pane with scope marker and preserves detail title hierarchy", () => {
+    const alphaTask = makeTask({
+      id: "alpha-task",
+      key: "ALP-1",
+      title: "Alpha task",
+      projectId: "p1",
+    });
+    const html = renderToStaticMarkup(
+      <TasksStage
+        tasks={[alphaTask]}
+        drones={[]}
+        cards={[]}
+        projects={PROJECTS}
+        projectFocus="p2"
+      />,
+    );
+
+    const listStart = html.indexOf('<aside class="tasks-list-pane"');
+    const listEnd = html.indexOf("</aside>", listStart);
+    const detailStart = html.indexOf(
+      '<div class="tasks-detail-pane" data-tasks-detail-pane="">',
+    );
+    const listPaneHtml = html.slice(listStart, listEnd);
+    const detailPaneHtml = html.slice(detailStart);
+    const scopeEmpty = getMessage("shell.stage.tasks.empty");
+
+    expect(listPaneHtml).toContain('data-tasks-list-empty="scope"');
+    expect(listPaneHtml).toContain(scopeEmpty);
+    expect(listPaneHtml).not.toContain('data-tasks-list-empty="filter"');
+    expect(detailPaneHtml).toContain('data-task-select-hint=""');
+    expect(detailPaneHtml).not.toContain(scopeEmpty);
+    expect(html.split(scopeEmpty).length - 1).toBe(1);
+  });
+
+  test("detail title is the single h2 with tasks-detail-title class", () => {
+    const task = makeTask({
+      id: "title-task",
+      key: "TSK-3",
+      title: "Title hierarchy",
+    });
+    const html = renderToStaticMarkup(
+      <TasksStage
+        tasks={[task]}
+        drones={[]}
+        cards={[]}
+        projects={PROJECTS}
+        projectFocus={null}
+        initialSelectedTaskId={task.id}
+      />,
+    );
+
+    expect(html).toContain(
+      `<h2 class="tasks-detail-title">${task.title}</h2>`,
+    );
+    expect(html).not.toContain("tasks-overview-title");
+    expect(html.split('class="tasks-detail-title"').length - 1).toBe(1);
   });
 });
 

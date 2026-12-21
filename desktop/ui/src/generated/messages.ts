@@ -57,6 +57,7 @@ export const MESSAGE_IDS = [
   "cards.checks.status.running",
   "cards.checks.status.skipped",
   "cards.checks.status.unknown",
+  "cards.checks.summary",
   "cards.detail.error",
   "cards.detail.loading",
   "cards.detail.retry",
@@ -94,6 +95,7 @@ export const MESSAGE_IDS = [
   "cards.kind.note",
   "cards.links.heading",
   "cards.links.open",
+  "cards.links.summary",
   "cards.pager.label",
   "cards.pager.next",
   "cards.pager.position",
@@ -108,6 +110,8 @@ export const MESSAGE_IDS = [
   "cards.replies.placeholder",
   "cards.replies.sending",
   "cards.replies.submit",
+  "cards.replies.summary",
+  "cards.replies.summaryEmpty",
   "cards.scope.conversation",
   "cards.scope.drone",
   "cards.scope.task",
@@ -372,6 +376,7 @@ export type MessageParams = {
   "cards.checks.status.running": Record<never, never>;
   "cards.checks.status.skipped": Record<never, never>;
   "cards.checks.status.unknown": Record<never, never>;
+  "cards.checks.summary": { "count": string | number };
   "cards.detail.error": Record<never, never>;
   "cards.detail.loading": Record<never, never>;
   "cards.detail.retry": Record<never, never>;
@@ -409,6 +414,7 @@ export type MessageParams = {
   "cards.kind.note": Record<never, never>;
   "cards.links.heading": Record<never, never>;
   "cards.links.open": { "url": string | number };
+  "cards.links.summary": { "count": string | number };
   "cards.pager.label": Record<never, never>;
   "cards.pager.next": Record<never, never>;
   "cards.pager.position": { "current": string | number; "total": string | number };
@@ -423,6 +429,8 @@ export type MessageParams = {
   "cards.replies.placeholder": Record<never, never>;
   "cards.replies.sending": Record<never, never>;
   "cards.replies.submit": Record<never, never>;
+  "cards.replies.summary": { "count": string | number };
+  "cards.replies.summaryEmpty": Record<never, never>;
   "cards.scope.conversation": Record<never, never>;
   "cards.scope.drone": { "id": string | number };
   "cards.scope.task": { "id": string | number };
@@ -687,6 +695,7 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "cards.checks.status.running": "Running",
     "cards.checks.status.skipped": "Skipped",
     "cards.checks.status.unknown": "Unknown",
+    "cards.checks.summary": "Checks ({count})",
     "cards.detail.error": "Could not load this Card. Try again.",
     "cards.detail.loading": "Loading Card...",
     "cards.detail.retry": "Try again",
@@ -724,6 +733,7 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "cards.kind.note": "Note",
     "cards.links.heading": "Links",
     "cards.links.open": "Open {url}",
+    "cards.links.summary": "Links ({count})",
     "cards.pager.label": "Card pager",
     "cards.pager.next": "Next Card",
     "cards.pager.position": "{current} of {total}",
@@ -738,6 +748,8 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "cards.replies.placeholder": "Write a reply",
     "cards.replies.sending": "Sending...",
     "cards.replies.submit": "Send reply",
+    "cards.replies.summary": "Replies ({count})",
+    "cards.replies.summaryEmpty": "Replies (none yet)",
     "cards.scope.conversation": "Conversation",
     "cards.scope.drone": "Drone: {id}",
     "cards.scope.task": "Task: {id}",
