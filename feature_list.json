@@ -747,14 +747,18 @@
       "area": "design-system",
       "title": "Rework the shell workspace allocation with destination-aware panel widths",
       "user_visible_behavior": "The workspace gives Cards, Tasks, Settings, Activity, and Conversation destination-aware opaque inset panels wide enough for readable content while keeping the particle field visible around them and the composer on the field, with no document overflow at 1024x768, 1280x800, 1440x900, or 1600x900, and Cards keeps its pinned footer, Expand viewer, and expanded Evidence and Checks defaults.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "At 1280x800, 1440x900, and 1600x900 verify each destination panel width stays within its configured clamp, the field region remains visibly non-zero around panels, and the composer does not overlap the panel.",
         "At all four supported viewports verify zero document horizontal or vertical overflow across destinations and no drag resize divider is introduced.",
         "On Cards verify the wider host and iframe remain readable while the pinned decision footer, primary actions, Withdraw, Expand, and expanded-by-default Evidence and Checks behavior remain intact.",
         "Verify existing 5px radii, 1px boundaries, opaque warm surfaces, dark-only theme, semantic accent roles, and particle field behavior are unchanged, and existing destination preferences still load."
       ],
-      "evidence": [],
+      "evidence": [
+        "[2026-12-22T14:02:19Z] Implemented destination-aware workspace allocation: .app root now carries data-active-destination; styles.css defines --shell-destination-panel-width clamps (cards clamp(480px,46vw,720px), tasks clamp(560px,48vw,760px), settings clamp(520px,48vw,720px), activity/conversation clamp(440px,40vw,640px)) bounded by workspace minus 320px field minimum; narrow drawer uses the same clamp bounded by viewport minus rail; no new tokens, drag dividers, or particle changes.",
+        "[2026-12-22T14:02:19Z] Added browser-tests/suites/layout.ts (registered in run.ts) with 360 checks: destination rail/panel widths within clamps and fill at 1280/1440/1600, visible non-zero field and non-overlapping composer, zero document overflow at 1024/1280/1440/1600 across all destinations, no resize dividers, Cards readable wider host/iframe with pinned footer, actions, Withdraw, Expand viewer open/close, and Evidence/Checks expanded defaults, 5px radius/1px border/opaque warm panel/canvas intact, and stored destination + Project focus preferences restore.",
+        "[2026-12-22T14:02:19Z] ./init.sh passes: drift checks (tokens/messages/bridge/contract mirror 80 files), strict tsc --noEmit exit 0, 1341 Bun tests pass / 0 fail across 63 files (362968 expect calls), browser suite 736/736 checks across 6 suites (particles 44/44, accessibility 130/130, notifications 18/18, containment-bridge 20/20, navigation 164/164, layout 360/360), verify-state all checks passed."
+      ],
       "notes": "Blocked by: none (can start immediately). Uses destination-aware widths: Cards clamp(480px, 46vw, 720px), Tasks clamp(560px, 48vw, 760px), Settings clamp(520px, 48vw, 720px), Activity and Conversation clamp(440px, 40vw, 640px), each bounded by available workspace minus margins. No drag-resizable dividers, no new tokens or elevation register, and no particle changes."
     },
     {
