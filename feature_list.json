@@ -849,15 +849,20 @@
       "area": "conversation",
       "title": "Make Conversation a live transcript with focus retention, bottom follow, and Jump to latest",
       "user_visible_behavior": "Sending a Message keeps focus in the composer textarea, the transcript follows new and streaming content while pinned to the bottom, scrolling up pauses follow and shows a Jump to latest affordance with a new-message count, activating it returns to the live edge and places focus on the transcript, and You and Mind messages have distinct non-color-only structure with ordered-list and region semantics.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Send with Enter and with the Send button and verify focus remains in the composer textarea without moving to the transcript.",
         "With an overflowing seeded transcript verify initial bottom pinning, auto-follow on append, streaming delta, text wrapping, and resize, and verify scrolling up pauses follow and reveals Jump to latest.",
         "While scrolled up receive new items and verify the new-message indicator count increments, activating Jump to latest scrolls to the bottom, resumes follow, clears the count, and moves focus to the keyboard-focusable transcript scroll region.",
         "Verify each timestamped message renders its time element, You and Mind differ structurally beyond color, the transcript keeps region and ordered-list semantics without an assertive live region, and axe is clean."
       ],
-      "evidence": [],
-      "notes": "Blocked by: fe-030 (Add timestamps to Conversation messages with a shared reply timestamp formatter) and fe-032 (Lift per-destination view state into session-scoped shell state). Implement the follow state as a pure model with a 24px bottom threshold plus component wiring; restore saved scroll or bottom pin across destination switches; keep marker items, live status region, loading/error/retry branches, and streaming markers; announce only discrete new-message status."
+      "evidence": [
+        "[2026-12-22T15:58:02Z] Implemented conversationFollow pure model (24px pin threshold, clamp/restore/scroll-patch, countNewConversationMessages, reduceUnseenMessageCount) and ConversationStage live transcript: focusable region scroll container, pinned bottom follow on appends/streaming deltas/wrapping/ResizeObserver resizes, unpinned pause with unseen count, Jump to latest button with catalog count labels and polite sr-only status that scrolls to bottom, resumes pin, clears count, and focuses the stage; preserved loading/error/empty/markers/timestamps/live status.",
+        "[2026-12-22T15:58:02Z] Structural You/Mind differentiation via mirrored citizen right-aligned border-right/meta flex-end and mind left-aligned border-left/meta flex-start blocks using existing tokens; App handleSubmit no longer blurs and explicitly focuses the composer textarea for Enter and Send submissions while keeping particle inputFocused signals consistent.",
+        "[2026-12-22T15:58:02Z] Added conversationFollow and ConversationStage SSR tests plus new built-UI conversation Playwright suite (42 checks: pinning, follow on submit/streaming/resize, focus retention, unseen count progression, Jump focus/resume, timestamps, speaker structure, axe clean).",
+        "[2026-12-22T15:58:02Z] ./init.sh passed: tokens/messages/bridge/contract mirror drift clean, tsc --noEmit exit 0, 1349 Bun tests pass across 64 files (363261 expect calls), browser suite 1008/1008 checks across 8 suites (particles 44, accessibility 137, notifications 18, containment-bridge 20, navigation 164, layout 494, settings 89, conversation 42) with zero page/console errors and clean axe scans; verify-state all pass."
+      ],
+      "notes": "Blocked by: fe-030 (Add timestamps to Conversation messages with a shared reply timestamp formatter) and fe-032 (Lift per-destination view state into session-scoped shell state). Implement the follow state as a pure model with a 24px bottom threshold plus component wiring; restore saved scroll or bottom pin across destination switches; keep marker items, live status region, loading/error/retry branches, and streaming markers; announce only discrete new-message status.\n[2026-12-22T15:53:24Z] Started fe-038: live Conversation transcript follow model, focus retention, Jump to latest with unseen count, structural speaker differentiation, and regression coverage."
     },
     {
       "id": "fe-039",

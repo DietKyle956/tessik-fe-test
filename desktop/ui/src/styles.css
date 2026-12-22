@@ -517,7 +517,7 @@ body {
 .shell-content-rail .shell-stage-body > .cards-stage,
 .shell-content-rail .shell-stage-body > .tasks-stage,
 .shell-content-rail .shell-stage-body > .activity-stage,
-.shell-content-rail .shell-stage-body > .conversation-stage,
+.shell-content-rail .shell-stage-body > .conversation-shell,
 .shell-content-rail .shell-stage-body > .settings-stage {
   flex: 1 1 auto;
   width: 100%;
@@ -562,7 +562,7 @@ body {
 .shell-stage-body > .cards-stage,
 .shell-stage-body > .tasks-stage,
 .shell-stage-body > .activity-stage,
-.shell-stage-body > .conversation-stage,
+.shell-stage-body > .conversation-shell,
 .shell-stage-body > .settings-stage {
   flex: 0 1 auto;
 }
@@ -2894,13 +2894,28 @@ button.activity-line:hover {
 
 /* Conversation */
 
-.conversation-stage {
+.conversation-shell {
+  position: relative;
   pointer-events: auto;
   width: min(100%, calc(var(--space-8) * 18));
   height: min(100%, calc(var(--space-8) * 14));
   max-height: min(100%, calc(var(--space-8) * 14));
+  min-width: 0;
   min-height: 0;
   margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.conversation-stage {
+  pointer-events: auto;
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -2913,6 +2928,20 @@ button.activity-line:hover {
   font-family: var(--font-family-sans);
   font-size: var(--font-size-body);
   line-height: var(--line-height-body);
+}
+
+.conversation-stage:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.conversation-content {
+  flex: 1 0 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
 }
 
 .conversation-list {
@@ -2931,22 +2960,31 @@ button.activity-line:hover {
   padding: var(--space-3) 0;
   background: transparent;
   border: none;
-  border-bottom: var(--border-width) solid var(--border-subtle);
   border-radius: 0;
 }
 
-.conversation-item:last-child {
-  border-bottom: none;
-}
-
 .conversation-item-citizen {
+  align-items: flex-end;
+  text-align: right;
+  padding-right: var(--space-3);
+  border-right: var(--border-width) solid var(--border-subtle);
   background: transparent;
-  border-color: var(--border-subtle);
 }
 
 .conversation-item-mind {
+  align-items: flex-start;
+  text-align: left;
+  padding-left: var(--space-3);
+  border-left: var(--border-width) solid var(--border-subtle);
   background: transparent;
-  border-color: var(--border-subtle);
+}
+
+.conversation-item-citizen .conversation-meta {
+  justify-content: flex-end;
+}
+
+.conversation-item-mind .conversation-meta {
+  justify-content: flex-start;
 }
 
 .conversation-meta {
@@ -3013,6 +3051,44 @@ button.activity-line:hover {
 
 .conversation-live-status {
   color: var(--text-muted);
+}
+
+.conversation-jump-to-latest {
+  position: absolute;
+  right: var(--space-4);
+  bottom: var(--space-4);
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  max-width: calc(100% - (2 * var(--space-4)));
+  padding: var(--space-1) var(--space-3);
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius-control);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-metadata);
+  line-height: var(--line-height-metadata);
+  cursor: pointer;
+  transition:
+    background var(--motion-duration-fast) var(--motion-easing),
+    border-color var(--motion-duration-fast) var(--motion-easing),
+    color var(--motion-duration-fast) var(--motion-easing);
+}
+
+.conversation-jump-to-latest:hover {
+  border-color: var(--accent-primary);
+}
+
+.conversation-jump-to-latest:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.conversation-jump-to-latest [data-conversation-unseen-label] {
+  color: var(--text-secondary);
 }
 
 .conversation-error {

@@ -141,11 +141,16 @@ export const MESSAGE_IDS = [
   "composer.steering.region",
   "conversation.empty",
   "conversation.error",
+  "conversation.jumpToLatest",
+  "conversation.jumpToLatestAria",
+  "conversation.jumpToLatestAriaOne",
   "conversation.loading",
   "conversation.marker.contextCompacted",
   "conversation.marker.modelChanged",
   "conversation.marker.notice",
   "conversation.marker.turnFailed",
+  "conversation.newMessageCount",
+  "conversation.newMessagesCount",
   "conversation.region",
   "conversation.retry",
   "conversation.speaker.citizen",
@@ -613,11 +618,16 @@ export type MessageParams = {
   "composer.steering.region": Record<never, never>;
   "conversation.empty": Record<never, never>;
   "conversation.error": Record<never, never>;
+  "conversation.jumpToLatest": Record<never, never>;
+  "conversation.jumpToLatestAria": { "count": string | number };
+  "conversation.jumpToLatestAriaOne": Record<never, never>;
   "conversation.loading": Record<never, never>;
   "conversation.marker.contextCompacted": Record<never, never>;
   "conversation.marker.modelChanged": Record<never, never>;
   "conversation.marker.notice": Record<never, never>;
   "conversation.marker.turnFailed": Record<never, never>;
+  "conversation.newMessageCount": Record<never, never>;
+  "conversation.newMessagesCount": { "count": string | number };
   "conversation.region": Record<never, never>;
   "conversation.retry": Record<never, never>;
   "conversation.speaker.citizen": Record<never, never>;
@@ -1085,11 +1095,16 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "composer.steering.region": "Message delivery state",
     "conversation.empty": "No conversation yet.",
     "conversation.error": "Could not load the conversation.",
+    "conversation.jumpToLatest": "Jump to latest",
+    "conversation.jumpToLatestAria": "Jump to latest, {count} new messages",
+    "conversation.jumpToLatestAriaOne": "Jump to latest, 1 new message",
     "conversation.loading": "Loading conversation...",
     "conversation.marker.contextCompacted": "Earlier conversation was summarized.",
     "conversation.marker.modelChanged": "The model for the Mind changed.",
     "conversation.marker.notice": "Notice",
     "conversation.marker.turnFailed": "The last turn did not finish.",
+    "conversation.newMessageCount": "1 new message",
+    "conversation.newMessagesCount": "{count} new messages",
     "conversation.region": "Conversation",
     "conversation.retry": "Try again",
     "conversation.speaker.citizen": "You",
