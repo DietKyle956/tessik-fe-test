@@ -18,6 +18,7 @@ import {
   type DroneStatus,
   type DroneTranscriptEntry,
   type ProjectRecord,
+  type SettleGate,
   type SettleTaskCommand,
   type SteerDroneCommand,
   type TaskActionPlan,
@@ -584,6 +585,19 @@ export function deriveTaskReadiness(
     ready,
     blocked,
     reasons: { unresolvedBlockerIds, hold, curvedRefusing },
+    activeDrone,
+  };
+}
+
+export function deriveSettleGate(readiness: TaskReadiness): SettleGate {
+  const unresolvedBlockerIds = [...readiness.reasons.unresolvedBlockerIds];
+  const hold = readiness.reasons.hold;
+  const activeDrone = readiness.activeDrone;
+  return {
+    allowed:
+      unresolvedBlockerIds.length === 0 && !hold && !activeDrone,
+    unresolvedBlockerIds,
+    hold,
     activeDrone,
   };
 }

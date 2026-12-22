@@ -15,8 +15,10 @@ import {
   type TasksViewState,
 } from "../shell/viewState";
 import TasksStage, { TaskDetailChrome } from "./TasksStage";
+import { TaskCommandError } from "./taskWire";
 import type {
   DroneRecord,
+  TaskDataSource,
   TaskRecord,
   TaskTimelineEntry,
 } from "./taskWire";
@@ -1807,6 +1809,276 @@ describe("TaskDetailChrome actions", () => {
     expect(html).toMatch(
       /<button(?=[^>]*data-task-cancel-drone="")(?=[^>]*disabled="")[^>]*>/,
     );
+  });
+
+  test("unresolved blocker, hold, and active drone disable settle with ordered explanation", () => {
+    const blocker = makeTask({
+      id: "blocker-1",
+      key: "TSK-2",
+      title: "Blocker task",
+    });
+    const task = makeTask({
+      id: "task-gated",
+      key: "TSK-1",
+      title: "Gated task",
+      held: true,
+      links: [
+        {
+          id: "link-block",
+          kind: "blocks",
+          subjectTaskId: blocker.id,
+          objectTaskId: "task-gated",
+        },
+      ],
+    });
+    const drone = makeDrone({
+      id: "drone-active",
+      taskId: task.id,
+      status: "running",
+    });
+    const html = renderToStaticMarkup(
+      <TaskDetailChrome
+        task={task}
+        allTasks={[blocker, task]}
+        drones={[drone]}
+        cards={[]}
+        projects={PROJECTS}
+        activeTab="overview"
+      />,
+    );
+
+    for (const attribute of [
+      'data-task-settle-done=""',
+      'data-task-settle-dropped=""',
+    ]) {
+      expect(html).toMatch(
+        new RegExp(
+          `<button(?=[^>]*${attribute})(?=[^>]*disabled="")(?=[^>]*aria-describedby="task-settle-gate-reasons")[^>]*>`,
+        ),
+      );
+    }
+    expect(html).toContain('id="task-settle-gate-reasons"');
+    expect(html).toContain('data-task-settle-gate="blocked"');
+    expect(html).toContain('data-task-settle-explanation=""');
+    expect(html).toContain(getMessage("tasks.actions.settleUnavailable"));
+
+    const blockerCopy = formatMessage("tasks.overview.waitingOn", {
+      task: `${blocker.key} ${blocker.title}`,
+    });
+    const holdCopy = getMessage("tasks.overview.hold");
+    const droneCopy = getMessage("tasks.overview.activeDrone");
+    expect(html).toContain(`data-task-settle-reason="blocker"`);
+    expect(html).toContain(`data-task-settle-reason="hold"`);
+    expect(html).toContain(`data-task-settle-reason="activeDrone"`);
+    expect(html).toContain(blockerCopy);
+    expect(html).toContain(holdCopy);
+    expect(html).toContain(droneCopy);
+    const blockerIndex = html.indexOf('data-task-settle-reason="blocker"');
+    const holdIndex = html.indexOf('data-task-settle-reason="hold"');
+    const droneIndex = html.indexOf('data-task-settle-reason="activeDrone"');
+    expect(blockerIndex).toBeGreaterThan(-1);
+    expect(holdIndex).toBeGreaterThan(blockerIndex);
+    expect(droneIndex).toBeGreaterThan(holdIndex);
+  });
+
+  test("ready open task keeps settle enabled with no explanation or describedby", () => {
+    const task = makeTask({ id: "task-ready", key: "TSK-1", title: "Task" });
+    const html = renderToStaticMarkup(
+      <TaskDetailChrome
+        task={task}
+        allTasks={[task]}
+        drones={[]}
+        cards={[]}
+        projects={PROJECTS}
+        activeTab="overview"
+      />,
+    );
+
+    expect(html).toMatch(
+      /<button(?=[^>]*data-task-settle-done="")(?![^>]*disabled)[^>]*>/,
+    );
+    expect(html).toMatch(
+      /<button(?=[^>]*data-task-settle-dropped="")(?![^>]*disabled)[^>]*>/,
+    );
+    expect(html).not.toContain(
+      'aria-describedby="task-settle-gate-reasons"',
+    );
+    expect(html).not.toContain("task-settle-gate-reasons");
+    expect(html).not.toContain('data-task-settle-gate="blocked"');
+    expect(html).not.toContain('data-task-settle-explanation=""');
+    expect(html).not.toContain(getMessage("tasks.actions.settleUnavailable"));
+  });
+
+  test("Curved refusal alone does not gate settle actions", () => {
+    const task = makeTask({
+      id: "task-curved",
+      key: "TSK-1",
+      title: "Curved task",
+      curvedLinked: true,
+      curvedStatus: "in_progress",
+    });
+    const html = renderToStaticMarkup(
+      <TaskDetailChrome
+        task={task}
+        allTasks={[task]}
+        drones={[]}
+        cards={[]}
+        projects={PROJECTS}
+        activeTab="overview"
+      />,
+    );
+
+    expect(html).toContain('data-task-readiness="blocked"');
+    expect(html).toContain("data-task-blocked-reason=\"curvedRefusing\"");
+    expect(html).toMatch(
+      /<button(?=[^>]*data-task-settle-done="")(?![^>]*disabled)[^>]*>/,
+    );
+    expect(html).toMatch(
+      /<button(?=[^>]*data-task-settle-dropped="")(?![^>]*disabled)[^>]*>/,
+    );
+    expect(html).not.toContain(
+      'aria-describedby="task-settle-gate-reasons"',
+    );
+    expect(html).not.toContain('data-task-settle-gate="blocked"');
+    expect(html).not.toContain(getMessage("tasks.actions.settleUnavailable"));
+  });
+
+  test("readiness facts update settle gating across rerenders without stale state", () => {
+    const blocker = makeTask({
+      id: "blocker-1",
+      key: "TSK-2",
+      title: "Blocker task",
+    });
+    const blockedTask = makeTask({
+      id: "task-rerender",
+      key: "TSK-1",
+      title: "Rerender task",
+      held: true,
+      links: [
+        {
+          id: "link-block",
+          kind: "blocks",
+          subjectTaskId: blocker.id,
+          objectTaskId: "task-rerender",
+        },
+      ],
+    });
+    const readyTask = makeTask({
+      id: "task-rerender",
+      key: "TSK-1",
+      title: "Rerender task",
+    });
+    const drone = makeDrone({
+      id: "drone-active",
+      taskId: blockedTask.id,
+      status: "running",
+    });
+    let viewState: TasksViewState = {
+      filter: "blocked",
+      selectedTaskId: blockedTask.id,
+      activeTab: "overview",
+    };
+    const harness = createTasksStageTestHarness();
+    const renderStage = (tasks: TaskRecord[], drones: DroneRecord[]) => {
+      const tree = harness.render({
+        tasks,
+        drones,
+        cards: [],
+        projects: PROJECTS,
+        projectFocus: null,
+        viewState,
+        onViewStateChange: (patch) => {
+          viewState = patchTasksViewState(viewState, patch);
+        },
+      });
+      return renderToStaticMarkup(tree as React.ReactElement);
+    };
+
+    const blockedHtml = renderStage([blocker, blockedTask], [drone]);
+    expect(blockedHtml).toMatch(
+      /<button(?=[^>]*data-task-settle-done="")(?=[^>]*disabled="")[^>]*>/,
+    );
+    expect(blockedHtml).toContain('data-task-settle-gate="blocked"');
+    expect(blockedHtml).toContain('data-task-settle-reason="blocker"');
+    expect(blockedHtml).toContain('data-task-settle-reason="hold"');
+    expect(blockedHtml).toContain('data-task-settle-reason="activeDrone"');
+    expect(viewState.selectedTaskId).toBe(blockedTask.id);
+
+    viewState = {
+      filter: "ready",
+      selectedTaskId: readyTask.id,
+      activeTab: "overview",
+    };
+    const readyHtml = renderStage([blocker, readyTask], []);
+    expect(readyHtml).toMatch(
+      /<button(?=[^>]*data-task-settle-done="")(?![^>]*disabled)[^>]*>/,
+    );
+    expect(readyHtml).not.toContain('data-task-settle-gate="blocked"');
+    expect(readyHtml).not.toContain('data-task-settle-reason="');
+    expect(readyHtml).not.toContain(
+      'aria-describedby="task-settle-gate-reasons"',
+    );
+
+    viewState = {
+      filter: "blocked",
+      selectedTaskId: blockedTask.id,
+      activeTab: "overview",
+    };
+    const blockedAgainHtml = renderStage([blocker, blockedTask], [drone]);
+    expect(blockedAgainHtml).toMatch(
+      /<button(?=[^>]*data-task-settle-dropped="")(?=[^>]*disabled="")[^>]*>/,
+    );
+    expect(blockedAgainHtml).toContain('data-task-settle-gate="blocked"');
+    expect(blockedAgainHtml).toContain('data-task-settle-reason="blocker"');
+    expect(viewState.selectedTaskId).toBe(blockedTask.id);
+  });
+
+  test("race-time active drone refusal maps to the error alert after client gating", async () => {
+    const task = makeTask({
+      id: "task-race",
+      key: "TSK-1",
+      title: "Race task",
+    });
+    const dataSource: TaskDataSource = {
+      fetchTaskTimeline: () => Promise.resolve([]),
+      fetchDroneTranscript: () => Promise.resolve([]),
+      fetchArtifact: () => Promise.reject(new Error("unused")),
+      settleTask: () =>
+        Promise.reject(
+          new TaskCommandError("active_drone", "active drone", "active_drone"),
+        ),
+      steerDrone: () => Promise.reject(new Error("unused")),
+      cancelDrone: () => Promise.reject(new Error("unused")),
+    };
+    const harness = createTasksStageTestHarness();
+    const props: TasksStageInput = {
+      tasks: [task],
+      drones: [],
+      cards: [],
+      projects: PROJECTS,
+      projectFocus: null,
+      initialSelectedTaskId: task.id,
+      dataSource,
+    };
+    const tree = harness.render(props);
+    const chrome = findStageElement(
+      tree,
+      (element) => element.type === TaskDetailChrome,
+    );
+    expect(chrome).not.toBeNull();
+    const onSettleDone = chrome?.props.onSettleDone;
+    expect(typeof onSettleDone).toBe("function");
+    (onSettleDone as () => void)();
+
+    const flush = Promise.withResolvers<void>();
+    setTimeout(flush.resolve, 0);
+    await flush.promise;
+
+    const updatedTree = harness.render(props);
+    const html = renderToStaticMarkup(updatedTree as React.ReactElement);
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('data-task-action-error="active_drone"');
+    expect(html).toContain(getMessage("tasks.error.activeDrone"));
   });
 });
 
