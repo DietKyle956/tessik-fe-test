@@ -2388,6 +2388,9 @@ export default function CardsStage({
         !event.altKey &&
         !event.shiftKey
       ) {
+        if (isEditableTarget(event.target)) {
+          return;
+        }
         event.preventDefault();
         event.stopPropagation();
         applyViewStatePatch({ findOpen: true });

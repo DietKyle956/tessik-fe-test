@@ -1370,9 +1370,118 @@ async function runBehaviorChecks(
       `closed=${findClosed} restored=${findTriggerFocused}`,
     );
 
+    const bracketStartId = await page.evaluate(
+      () =>
+        document.querySelector("[data-card-id]")?.getAttribute("data-card-id") ??
+        null,
+    );
+    await page.locator("[data-composer-input]").first().focus();
+    await page.keyboard.press("]");
+    await page.waitForTimeout(100);
+    const bracketAfterComposer = await page.evaluate(
+      () =>
+        document.querySelector("[data-card-id]")?.getAttribute("data-card-id") ??
+        null,
+    );
+    await page.evaluate(() => {
+      const editable = document.createElement("div");
+      editable.contentEditable = "true";
+      editable.textContent = "editable";
+      editable.setAttribute("data-bracket-editable", "");
+      document.body.append(editable);
+      editable.focus();
+    });
+    await page.keyboard.press("]");
+    await page.waitForTimeout(100);
+    const bracketAfterContentEditable = await page.evaluate(
+      () =>
+        document.querySelector("[data-card-id]")?.getAttribute("data-card-id") ??
+        null,
+    );
+    await page.evaluate(() => {
+      document.querySelectorAll("[data-bracket-editable]").forEach((el) => {
+        el.remove();
+      });
+      const active = document.activeElement;
+      if (active instanceof HTMLElement) {
+        active.blur();
+      }
+    });
+    await page.keyboard.press("]");
+    await page.waitForTimeout(100);
+    const bracketAfterOutside = await page.evaluate(
+      () =>
+        document.querySelector("[data-card-id]")?.getAttribute("data-card-id") ??
+        null,
+    );
+    checker.check(
+      "Bracket navigation is guarded in editable targets and works outside",
+      bracketStartId !== null &&
+        bracketAfterComposer === bracketStartId &&
+        bracketAfterContentEditable === bracketStartId &&
+        bracketAfterOutside !== null &&
+        bracketAfterOutside !== bracketStartId,
+      `start=${bracketStartId} composer=${bracketAfterComposer} editable=${bracketAfterContentEditable} outside=${bracketAfterOutside}`,
+    );
+    await page.keyboard.press("[");
+    await page.waitForTimeout(100);
+    const bracketRestored = await page.evaluate(
+      () =>
+        document.querySelector("[data-card-id]")?.getAttribute("data-card-id") ??
+        null,
+    );
+    checker.check(
+      "Bracket navigation returns to the original Card",
+      bracketRestored === bracketStartId,
+      `expected=${bracketStartId} restored=${bracketRestored}`,
+    );
+
     const composerInput = page.locator("[data-composer-input]").first();
     await composerInput.focus();
     await page.keyboard.type("12");
+    await page.evaluate(() => {
+      const state = window as typeof window & {
+        __tessikModFPrevented?: boolean;
+      };
+      state.__tessikModFPrevented = undefined;
+      const onKeyDown = (event: KeyboardEvent) => {
+        if (
+          event.key.toLowerCase() === "f" &&
+          (event.ctrlKey || event.metaKey) &&
+          !event.altKey &&
+          !event.shiftKey
+        ) {
+          state.__tessikModFPrevented = event.defaultPrevented;
+        }
+      };
+      window.addEventListener("keydown", onKeyDown);
+      (
+        window as typeof window & {
+          __tessikModFCleanup?: () => void;
+        }
+      ).__tessikModFCleanup = () =>
+        window.removeEventListener("keydown", onKeyDown);
+    });
+    await page.keyboard.press("Control+F");
+    await page.waitForTimeout(100);
+    const composerModF = await page.evaluate(() => {
+      const state = window as typeof window & {
+        __tessikModFPrevented?: boolean;
+      };
+      return {
+        prevented: state.__tessikModFPrevented === true,
+        findOpen: document.querySelector("[data-card-find-input]") !== null,
+        focused:
+          document.activeElement?.matches("[data-composer-input]") ?? false,
+      };
+    });
+    checker.check(
+      "Ctrl+F stays native in the composer and does not open Card find",
+      !composerModF.prevented &&
+        !composerModF.findOpen &&
+        composerModF.focused,
+      `prevented=${composerModF.prevented} findOpen=${composerModF.findOpen} focused=${composerModF.focused}`,
+    );
     const paletteBeforeSuppressed = await page
       .locator("[data-command-palette]")
       .count();
@@ -1410,6 +1519,75 @@ async function runBehaviorChecks(
       "Ctrl+Shift+M is suppressed while typing in the composer",
       stillCardsAfterM === 1,
     );
+
+    for (const kind of ["input", "select", "contenteditable"] as const) {
+      await page.evaluate((targetKind: string) => {
+        document.querySelectorAll("[data-test-editable-target]").forEach((el) => {
+          el.remove();
+        });
+        let target: HTMLElement;
+        if (targetKind === "input") {
+          const input = document.createElement("input");
+          input.type = "text";
+          input.value = "editable";
+          target = input;
+        } else if (targetKind === "select") {
+          const select = document.createElement("select");
+          const option = document.createElement("option");
+          option.textContent = "Option";
+          select.append(option);
+          target = select;
+        } else {
+          const editable = document.createElement("div");
+          editable.contentEditable = "true";
+          editable.textContent = "editable";
+          target = editable;
+        }
+        target.setAttribute("data-test-editable-target", targetKind);
+        document.body.append(target);
+        target.focus();
+        (window as typeof window & { __tessikModFPrevented?: boolean }).__tessikModFPrevented =
+          undefined;
+      }, kind);
+      const focusedBefore = await page.evaluate(
+        (targetKind: string) =>
+          document.activeElement?.getAttribute("data-test-editable-target") ===
+          targetKind,
+        kind,
+      );
+      await page.keyboard.press("Control+F");
+      await page.waitForTimeout(100);
+      const guard = await page.evaluate((targetKind: string) => {
+        const state = window as typeof window & {
+          __tessikModFPrevented?: boolean;
+        };
+        return {
+          prevented: state.__tessikModFPrevented === true,
+          findOpen: document.querySelector("[data-card-find-input]") !== null,
+          focused:
+            document.activeElement?.getAttribute("data-test-editable-target") ===
+            targetKind,
+        };
+      }, kind);
+      checker.check(
+        `Ctrl+F stays native in a ${kind} editable target`,
+        focusedBefore &&
+          !guard.prevented &&
+          !guard.findOpen &&
+          guard.focused,
+        `focusedBefore=${focusedBefore} prevented=${guard.prevented} findOpen=${guard.findOpen} focused=${guard.focused}`,
+      );
+    }
+    await page.evaluate(() => {
+      document.querySelectorAll("[data-test-editable-target]").forEach((el) => {
+        el.remove();
+      });
+      (
+        window as typeof window & {
+          __tessikModFCleanup?: () => void;
+        }
+      ).__tessikModFCleanup?.();
+    });
 
     await composerInput.fill("");
     await page.evaluate(() => {

@@ -870,15 +870,19 @@
       "area": "accessibility",
       "title": "Keep Ctrl/Cmd+F native inside editable targets while preserving Card Find",
       "user_visible_behavior": "Pressing Ctrl+F or Cmd+F while typing in the composer or any editable target stays native and does not open Card Find or steal focus, while the same shortcut outside editable targets still opens Card Find and focuses its input.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Focus the composer textarea, press Ctrl/Cmd+F, and verify the default is not prevented, Card Find does not open, and focus stays in the textarea.",
         "Repeat with a text-like input, select, and contenteditable target and verify the same guard behavior.",
         "Focus Cards outside editable targets, press Ctrl/Cmd+F, and verify Card Find opens with focus in its input, Escape closes it, and focus restoration remains intact.",
         "Verify Card bracket navigation remains guarded in editable targets."
       ],
-      "evidence": [],
-      "notes": "Blocked by: none (can start immediately). Reuse the existing editable-target guard from the Cards keydown handler; do not add new global shortcuts."
+      "evidence": [
+        "[2026-12-22T16:12:19Z] CardsStage handleKeyDown now checks isEditableTarget(event.target) inside the Mod+F branch before preventDefault/stopPropagation and opening find, while Escape close and focus restoration, the existing bracket-nav editable guard, and non-editable Ctrl/Cmd+F Card Find behavior are unchanged.",
+        "[2026-12-22T16:12:19Z] Browser accessibility suite (143/143 checks, +6): Ctrl+F in the composer stays native with defaultPrevented false, no find input, and focus retained; same verified for injected text input, select, and contenteditable targets; Ctrl+F outside editable targets still opens Card Find, focuses its input, and Escape closes with trigger focus restored; bracket navigation is guarded in the composer and contenteditable but changes Cards outside editable targets and restores.",
+        "[2026-12-22T16:12:19Z] ./init.sh passed: tokens/messages drift up to date, bridge:check ok (6222f5067de66bfbf75117968d11268efe50c261b20075cac8795fad2f654b95), contract:mirror:check ok (80 files), tsc --noEmit exit 0, 1349 Bun tests pass / 0 fail across 64 files; browser suite 1014/1014 checks across 8 suites (particles 44, accessibility 143, notifications 18, containment-bridge 20, navigation 164, layout 494, settings 89, conversation 42) with zero failures, clean axe scans, and zero page/console errors; verify-state all pass."
+      ],
+      "notes": "Blocked by: none (can start immediately). Reuse the existing editable-target guard from the Cards keydown handler; do not add new global shortcuts.\n[2026-12-22T16:12:19Z] Started fe-039: guard the Card Find Mod+F shortcut with the existing editable-target guard and add browser regression coverage."
     },
     {
       "id": "fe-040",
