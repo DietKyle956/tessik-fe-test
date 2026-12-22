@@ -932,14 +932,18 @@
       "area": "accessibility",
       "title": "Declare the document language in generated Card frame documents",
       "user_visible_behavior": "Generated Card body documents declare lang en in their html element for both srcdoc and loopback frames so assistive technology announces the document language, while the host iframe title, containment, CSP, sandbox, bridge, and themed stylesheet remain unchanged.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Verify frame policy unit tests assert lang en on the generated html element for both srcdoc and loopback documents.",
         "Open a Card in the built UI and verify the frame document declares lang while the host iframe title remains present.",
         "Verify containment, CSP, sandbox, hash-pinned bridge, and generated stylesheet behavior and their existing tests remain green."
       ],
-      "evidence": [],
-      "notes": "Blocked by: none (can start immediately). Preserve ADR 0006 containment and CSP rules; no host iframe title change; no changes to frame protocol."
+      "evidence": [
+        "[2026-12-22T16:49:10Z] framePolicy unit tests assert <html lang=\"en\"> on both srcdoc and loopback assembled documents (26/26 framePolicy tests pass).",
+        "[2026-12-22T16:49:10Z] Built-UI accessibility suite runCardFrameLanguageChecks verifies the Card iframe document declares lang en, host iframe title remains Card content, and sandbox=allow-scripts/srcdoc containment attributes remain intact; accessibility suite 151/151 checks pass with zero page/console errors.",
+        "[2026-12-22T16:49:10Z] ./init.sh passes: tokens/messages drift up to date, bridge:check ok, contract:mirror:check ok (80 files), tsc --noEmit exit 0, 1374 Bun tests pass / 0 fail, browser suite 1217/1217 checks across 10 suites, verify-state all pass."
+      ],
+      "notes": "Blocked by: none (can start immediately). Preserve ADR 0006 containment and CSP rules; no host iframe title change; no changes to frame protocol.\n[2026-12-22T16:49:10Z] Added lang=\"en\" to the assembled Card frame <html> template used by both srcdoc and loopback vehicles; updated frame policy unit tests and added a built-UI accessibility suite check."
     },
     {
       "id": "fe-043",

@@ -208,7 +208,7 @@ export function assembleFrameDocument(
   );
 
   const html = `<!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
 ${headElements.join("\n")}
 </head><body>

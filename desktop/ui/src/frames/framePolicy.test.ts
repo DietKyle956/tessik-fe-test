@@ -245,7 +245,8 @@ describe("assembleFrameDocument", () => {
     expect(doc.scriptHashes).toEqual([]);
     expect(doc.csp).toBe(frameCsp([]));
     expect(doc.html).toContain("<!DOCTYPE html>");
-    expect(doc.html).toContain("<html>");
+    expect(doc.html).toContain('<html lang="en">');
+    expect(doc.html).not.toContain("<html>\n");
     expect(doc.html).toContain('<meta charset="utf-8">');
     expect(doc.html).toContain(
       `<meta http-equiv="Content-Security-Policy" content="${doc.csp}">`,
@@ -277,6 +278,7 @@ describe("assembleFrameDocument", () => {
     ]);
     expect(doc.csp).toBe(frameCsp(doc.scriptHashes));
     expect(doc.csp).toContain(cspSha256Source(doc.scriptHashes[0]));
+    expect(doc.html).toContain('<html lang="en">');
     expect(doc.html).toContain(
       `<meta http-equiv="Content-Security-Policy" content="${doc.csp}">`,
     );

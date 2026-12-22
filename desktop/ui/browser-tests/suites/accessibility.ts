@@ -2203,6 +2203,97 @@ async function runConversationTimestampChecks(
   }
 }
 
+async function runCardFrameLanguageChecks(
+  context: BrowserSuiteContext,
+  checker: Checker,
+): Promise<void> {
+  const handle = await context.openApp({
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: "reduce",
+  });
+  const { page } = handle;
+  try {
+    const cardsReady = await waitForStageReady(page, "cards");
+    checker.check(
+      "card frame language setup: Cards stage loaded",
+      cardsReady,
+    );
+    if (!cardsReady) {
+      return;
+    }
+
+    const frameState = await waitForCondition(page, async () => {
+      const locator = page
+        .locator(".card-body-frame .card-frame-iframe")
+        .first();
+      if ((await locator.count()) === 0) {
+        return null;
+      }
+      const iframe = await locator.elementHandle();
+      if (iframe === null) {
+        return null;
+      }
+      const title = await iframe.getAttribute("title");
+      const sandbox = await iframe.getAttribute("sandbox");
+      const hasSrcdoc = (await iframe.getAttribute("srcdoc")) !== null;
+      const frame = await iframe.contentFrame();
+      if (frame === null) {
+        return null;
+      }
+      let lang: string | null = null;
+      try {
+        lang = await frame.evaluate(() =>
+          document.documentElement.getAttribute("lang"),
+        );
+      } catch {
+        return null;
+      }
+      if (lang === null) {
+        return null;
+      }
+      return { title, sandbox, hasSrcdoc, lang };
+    });
+
+    checker.check(
+      "card frame language: generated frame document declares lang en",
+      frameState !== null && frameState.lang === "en",
+      JSON.stringify(frameState),
+    );
+    checker.check(
+      "card frame language: host iframe title remains present",
+      frameState !== null && frameState.title === "Card content",
+      JSON.stringify(frameState),
+    );
+    checker.check(
+      "card frame language: containment attributes remain intact",
+      frameState !== null &&
+        frameState.sandbox === "allow-scripts" &&
+        frameState.hasSrcdoc,
+      JSON.stringify(frameState),
+    );
+  } catch (error) {
+    checker.fail("card frame language suite unexpected error", String(error));
+  } finally {
+    checkHandleErrors(
+      handle,
+      checker,
+      context,
+      "card frame language handle",
+    );
+    checker.check(
+      "card frame language: zero page errors",
+      handle.pageErrors.length === 0,
+      handle.pageErrors.slice(0, 5).join(" | "),
+    );
+    checker.check(
+      "card frame language: zero console errors",
+      handle.consoleErrors.length === 0,
+      handle.consoleErrors.slice(0, 5).join(" | "),
+    );
+    await handle.close().catch(() => undefined);
+  }
+}
+
 export const accessibilitySuite: BrowserSuite = {
   name: "accessibility",
   async run(context: BrowserSuiteContext): Promise<SuiteReport> {
@@ -2215,6 +2306,8 @@ export const accessibilitySuite: BrowserSuite = {
     await runBehaviorChecks(context, checker);
     context.log("accessibility: running conversation timestamp checks");
     await runConversationTimestampChecks(context, checker);
+    context.log("accessibility: running card frame language checks");
+    await runCardFrameLanguageChecks(context, checker);
     context.log(
       `accessibility: ${checker.report.passed}/${checker.report.checks} checks passed`,
     );
