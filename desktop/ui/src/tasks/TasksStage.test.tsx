@@ -390,6 +390,18 @@ describe("TasksStage list and filters", () => {
         `<aside(?=[^>]*class="tasks-list-pane")(?=[^>]*aria-label="${getMessage("tasks.list.region")}")[^>]*>`,
       ),
     );
+    const filtersStart = html.indexOf('<div class="tasks-filters"');
+    const asideStart = html.indexOf('<aside class="tasks-list-pane"');
+    expect(filtersStart).toBeGreaterThanOrEqual(0);
+    expect(asideStart).toBeGreaterThan(filtersStart);
+    const filtersEnd = html.indexOf("</div>", filtersStart);
+    const filtersHtml = html.slice(filtersStart, filtersEnd);
+    expect(filtersHtml).toContain(getMessage("tasks.filter.label"));
+    expect(filtersHtml).toContain("data-task-filter=");
+    const listEnd = html.indexOf("</aside>", asideStart);
+    const listPaneHtml = html.slice(asideStart, listEnd);
+    expect(listPaneHtml).not.toContain("tasks-filters");
+    expect(listPaneHtml).not.toContain("data-task-filter=");
     expect(html).toContain('data-task-id="task-ready"');
     expect(html).toContain('data-task-key="TSK-1"');
     expect(html).toContain('data-task-status="open"');

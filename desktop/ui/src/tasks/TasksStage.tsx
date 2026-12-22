@@ -2377,39 +2377,39 @@ export default function TasksStage({
 
   return (
     <div className="tasks-stage" data-tasks-stage="">
+      <div
+        className="tasks-filters"
+        role="group"
+        aria-label={getMessage("tasks.filter.label")}
+      >
+        {TASK_FILTERS.map((nextFilter) => (
+          <button
+            key={nextFilter}
+            type="button"
+            className={`tasks-filter${
+              filter === nextFilter ? " tasks-filter-active" : ""
+            }`}
+            data-task-filter={nextFilter}
+            aria-pressed={filter === nextFilter}
+            onClick={() => handleFilterChange(nextFilter)}
+          >
+            <span className="tasks-filter-label">
+              {getMessage(FILTER_LABEL_IDS[nextFilter])}
+            </span>
+            <span
+              className="tasks-filter-count"
+              data-task-filter-count={filterCounts[nextFilter]}
+            >
+              {filterCounts[nextFilter]}
+            </span>
+          </button>
+        ))}
+      </div>
       <aside
         className="tasks-list-pane"
         data-tasks-list-pane=""
         aria-label={getMessage("tasks.list.region")}
       >
-        <div
-          className="tasks-filters"
-          role="group"
-          aria-label={getMessage("tasks.filter.label")}
-        >
-          {TASK_FILTERS.map((nextFilter) => (
-            <button
-              key={nextFilter}
-              type="button"
-              className={`tasks-filter${
-                filter === nextFilter ? " tasks-filter-active" : ""
-              }`}
-              data-task-filter={nextFilter}
-              aria-pressed={filter === nextFilter}
-              onClick={() => handleFilterChange(nextFilter)}
-            >
-              <span className="tasks-filter-label">
-                {getMessage(FILTER_LABEL_IDS[nextFilter])}
-              </span>
-              <span
-                className="tasks-filter-count"
-                data-task-filter-count={filterCounts[nextFilter]}
-              >
-                {filterCounts[nextFilter]}
-              </span>
-            </button>
-          ))}
-        </div>
         {scopedTasks.length === 0 ? (
           <p
             className="shell-stage-empty"
