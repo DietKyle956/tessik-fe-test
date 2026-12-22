@@ -38,6 +38,10 @@ import {
   resolveProjectName,
   type ProjectOption,
 } from "../shell/shellData";
+import {
+  patchCardsViewState,
+  type CardsViewState,
+} from "../shell/viewState";
 import type { DroneRecord, TaskRecord } from "../tasks/taskWire";
 import { buildCardFrameSurface } from "./cardFrameSurface";
 import {
@@ -75,6 +79,8 @@ export interface CardsStageProps {
   dataSource?: CardDataSource | null;
   initialCardId?: string | null;
   initialCardRequestId?: number;
+  viewState?: CardsViewState;
+  onViewStateChange?: (patch: Partial<CardsViewState>) => void;
   onOpenExternalLink?: (url: string) => void;
   onCardEffect?: (intent: CardEffectIntent) => void;
   onCardDetail?: (card: CardSnapshot) => void;
@@ -199,6 +205,75 @@ const DEFAULT_FIND: CardFindState = {
   ranges: [],
   currentIndex: 0,
 };
+
+export function cardsHistoryTogglePatch(
+  view: Pick<CardsViewState, "historyMode">,
+): Partial<CardsViewState> {
+  return { historyMode: !view.historyMode };
+}
+
+export function cardsSelectionPatch(
+  historyMode: boolean,
+  nextId: string,
+): Partial<CardsViewState> {
+  return historyMode
+    ? { historySelectedId: nextId }
+    : { openSelectedId: nextId };
+}
+
+export function cardsFindQueryPatch(value: string): Partial<CardsViewState> {
+  return { findQuery: value, findIndex: 0 };
+}
+
+export function cardsFindStepIndex(
+  currentIndex: number,
+  total: number,
+  direction: -1 | 1,
+): number {
+  if (total <= 0) {
+    return 0;
+  }
+  const clamped = Math.min(Math.max(currentIndex, 0), total - 1);
+  return (clamped + direction + total) % total;
+}
+
+export function cardsFindIndexResetPatch(input: {
+  previousActiveId: string | null;
+  activeId: string | null;
+  previousRevisionId: string | null;
+  revisionId: string | null;
+}): Partial<CardsViewState> | null {
+  if (input.activeId !== input.previousActiveId) {
+    return { findIndex: 0 };
+  }
+  if (
+    input.previousRevisionId !== null &&
+    input.revisionId !== null &&
+    input.previousRevisionId !== input.revisionId
+  ) {
+    return { findIndex: 0 };
+  }
+  return null;
+}
+
+export function reconcileCardsViewSelectionPatch(
+  selectedId: string | null,
+  field: "openSelectedId" | "historySelectedId",
+  previousIds: readonly string[],
+  currentIds: readonly string[],
+): Partial<CardsViewState> | null {
+  const reconciled = reconcileCardSelection(
+    previousIds,
+    selectedId,
+    currentIds,
+  );
+  if (reconciled === selectedId) {
+    return null;
+  }
+  return field === "openSelectedId"
+    ? { openSelectedId: reconciled }
+    : { historySelectedId: reconciled };
+}
 
 const EMPTY_FRAME_DRAFT: Record<string, string> = {};
 const EMPTY_CARD_ACTIONS: CardSnapshot["actions"] = [];
@@ -1417,6 +1492,8 @@ export default function CardsStage({
   dataSource = null,
   initialCardId = null,
   initialCardRequestId,
+  viewState,
+  onViewStateChange,
   onOpenExternalLink,
   onCardEffect,
   onCardDetail,
@@ -1447,35 +1524,80 @@ export default function CardsStage({
     !initialCardIsOpen &&
     historyCards.some((card) => card.id === initialCardId);
 
-  const [historyMode, setHistoryMode] = useState(initialCardIsHistory);
-  const [openSelectedId, setOpenSelectedId] = useState<string | null>(() =>
-    initialCardIsOpen ? initialCardId : (openCards[0]?.id ?? null),
+  const [localViewState, setLocalViewState] = useState<CardsViewState>(() => ({
+    historyMode: initialCardIsHistory,
+    openSelectedId: initialCardIsOpen
+      ? initialCardId
+      : (openCards[0]?.id ?? null),
+    historySelectedId: initialCardIsHistory
+      ? initialCardId
+      : (historyCards[0]?.id ?? null),
+    findOpen: false,
+    findQuery: "",
+    findIndex: 0,
+  }));
+  const controlled = viewState !== undefined;
+  const resolvedViewState = viewState ?? localViewState;
+  const controlledRef = useRef(controlled);
+  controlledRef.current = controlled;
+  const viewStateRef = useRef(resolvedViewState);
+  viewStateRef.current = resolvedViewState;
+  const onViewStateChangeRef = useRef(onViewStateChange);
+  onViewStateChangeRef.current = onViewStateChange;
+  const applyViewStatePatch = useCallback(
+    (patch: Partial<CardsViewState>) => {
+      if (controlledRef.current) {
+        onViewStateChangeRef.current?.(patch);
+        return;
+      }
+      setLocalViewState((current) => patchCardsViewState(current, patch));
+    },
+    [],
   );
-  const [historySelectedId, setHistorySelectedId] = useState<string | null>(
-    () =>
-      initialCardIsHistory ? initialCardId : (historyCards[0]?.id ?? null),
-  );
+  const {
+    historyMode,
+    openSelectedId,
+    historySelectedId,
+    findOpen,
+    findQuery,
+    findIndex,
+  } = resolvedViewState;
   const prevOpenIdsRef = useRef<readonly string[]>(openIds);
   const prevHistoryIdsRef = useRef<readonly string[]>(historyIds);
 
   useEffect(() => {
     const previousIds = prevOpenIdsRef.current;
     prevOpenIdsRef.current = openIds;
-    setOpenSelectedId((current) =>
-      reconcileCardSelection(previousIds, current, openIds),
+    const patch = reconcileCardsViewSelectionPatch(
+      openSelectedId,
+      "openSelectedId",
+      previousIds,
+      openIds,
     );
-  }, [openIds]);
+    if (patch !== null) {
+      applyViewStatePatch(patch);
+    }
+  }, [openIds, openSelectedId, applyViewStatePatch]);
 
   useEffect(() => {
     const previousIds = prevHistoryIdsRef.current;
     prevHistoryIdsRef.current = historyIds;
-    setHistorySelectedId((current) =>
-      reconcileCardSelection(previousIds, current, historyIds),
+    const patch = reconcileCardsViewSelectionPatch(
+      historySelectedId,
+      "historySelectedId",
+      previousIds,
+      historyIds,
     );
-  }, [historyIds]);
+    if (patch !== null) {
+      applyViewStatePatch(patch);
+    }
+  }, [historyIds, historySelectedId, applyViewStatePatch]);
 
   const initialCardTokenRef = useRef<string | null>(null);
   useEffect(() => {
+    if (controlledRef.current) {
+      return;
+    }
     if (initialCardId === null) {
       initialCardTokenRef.current = null;
       return;
@@ -1485,15 +1607,25 @@ export default function CardsStage({
       return;
     }
     if (openIds.includes(initialCardId)) {
-      setHistoryMode(false);
-      setOpenSelectedId(initialCardId);
+      applyViewStatePatch({
+        historyMode: false,
+        openSelectedId: initialCardId,
+      });
       initialCardTokenRef.current = token;
     } else if (historyIds.includes(initialCardId)) {
-      setHistoryMode(true);
-      setHistorySelectedId(initialCardId);
+      applyViewStatePatch({
+        historyMode: true,
+        historySelectedId: initialCardId,
+      });
       initialCardTokenRef.current = token;
     }
-  }, [initialCardId, initialCardRequestId, openIds, historyIds]);
+  }, [
+    initialCardId,
+    initialCardRequestId,
+    openIds,
+    historyIds,
+    applyViewStatePatch,
+  ]);
 
   const queue = historyMode ? historyCards : openCards;
   const queueIds = historyMode ? historyIds : openIds;
@@ -1644,9 +1776,13 @@ export default function CardsStage({
   const [replyDraft, setReplyDraft] = useState("");
   const [replySubmitting, setReplySubmitting] = useState(false);
   const [replyError, setReplyError] = useState<string | null>(null);
-  const [findOpen, setFindOpen] = useState(false);
-  const [findQuery, setFindQuery] = useState("");
-  const [findCurrentIndex, setFindCurrentIndex] = useState(0);
+  const findResetRef = useRef<{
+    activeId: string | null;
+    revisionId: string | null;
+  }>({
+    activeId,
+    revisionId: revision?.revisionId ?? null,
+  });
   const [expanded, setExpanded] = useState(false);
   const replyTokenRef = useRef(0);
   const [artifactUrls, setArtifactUrls] = useState<
@@ -1682,8 +1818,22 @@ export default function CardsStage({
   }, [activeId, renderedRevisionId]);
 
   useEffect(() => {
-    setFindCurrentIndex(0);
-  }, [activeId, revision?.revisionId, findQuery]);
+    const previous = findResetRef.current;
+    const next = {
+      activeId,
+      revisionId: revision?.revisionId ?? null,
+    };
+    findResetRef.current = next;
+    const patch = cardsFindIndexResetPatch({
+      previousActiveId: previous.activeId,
+      activeId: next.activeId,
+      previousRevisionId: previous.revisionId,
+      revisionId: next.revisionId,
+    });
+    if (patch !== null) {
+      applyViewStatePatch(patch);
+    }
+  }, [activeId, revision?.revisionId, applyViewStatePatch]);
 
   useEffect(() => {
     return () => {
@@ -1696,6 +1846,16 @@ export default function CardsStage({
     () => findTextRanges(revision?.body ?? "", findQuery),
     [revision?.body, findQuery],
   );
+  useEffect(() => {
+    if (findRanges.length === 0) {
+      return;
+    }
+    if (findIndex >= 0 && findIndex < findRanges.length) {
+      return;
+    }
+    const clamped = Math.min(Math.max(findIndex, 0), findRanges.length - 1);
+    applyViewStatePatch({ findIndex: clamped });
+  }, [findRanges.length, findIndex, applyViewStatePatch]);
   const externalLinks = useMemo(
     () => extractSafeLinks(revision?.body ?? ""),
     [revision?.body],
@@ -1788,22 +1948,18 @@ export default function CardsStage({
     if (nextId === null || nextId === activeCard.id) {
       return;
     }
-    if (historyMode) {
-      setHistorySelectedId(nextId);
-    } else {
-      setOpenSelectedId(nextId);
-    }
+    applyViewStatePatch(cardsSelectionPatch(historyMode, nextId));
   }
 
   function advanceOpenAfterClose(closedId: string) {
     const nextId = stepCardSelection(openIds, closedId, 1);
     if (nextId !== null && nextId !== closedId) {
-      setOpenSelectedId(nextId);
+      applyViewStatePatch({ openSelectedId: nextId });
     }
   }
 
   function handleToggleHistory() {
-    setHistoryMode((mode) => !mode);
+    applyViewStatePatch(cardsHistoryTogglePatch(viewStateRef.current));
     setActionError(null);
     setRefusalReason(null);
   }
@@ -2195,20 +2351,22 @@ export default function CardsStage({
   }
 
   function handleFindPrev() {
-    setFindCurrentIndex((current) => {
-      if (findRanges.length === 0) {
-        return 0;
-      }
-      return (current - 1 + findRanges.length) % findRanges.length;
+    applyViewStatePatch({
+      findIndex: cardsFindStepIndex(
+        viewStateRef.current.findIndex,
+        findRanges.length,
+        -1,
+      ),
     });
   }
 
   function handleFindNext() {
-    setFindCurrentIndex((current) => {
-      if (findRanges.length === 0) {
-        return 0;
-      }
-      return (current + 1) % findRanges.length;
+    applyViewStatePatch({
+      findIndex: cardsFindStepIndex(
+        viewStateRef.current.findIndex,
+        findRanges.length,
+        1,
+      ),
     });
   }
 
@@ -2232,7 +2390,7 @@ export default function CardsStage({
       ) {
         event.preventDefault();
         event.stopPropagation();
-        setFindOpen(true);
+        applyViewStatePatch({ findOpen: true });
         return;
       }
       if (key === "Escape") {
@@ -2254,7 +2412,7 @@ export default function CardsStage({
         if (findOpen) {
           event.preventDefault();
           event.stopPropagation();
-          setFindOpen(false);
+          applyViewStatePatch({ findOpen: false });
           restoreFindTriggerFocus();
           return;
         }
@@ -2279,17 +2437,22 @@ export default function CardsStage({
       if (nextId === null || nextId === activeCard.id) {
         return;
       }
-      if (historyMode) {
-        setHistorySelectedId(nextId);
-      } else {
-        setOpenSelectedId(nextId);
-      }
+      applyViewStatePatch(cardsSelectionPatch(historyMode, nextId));
     }
     document.addEventListener("keydown", handleKeyDown);
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isMac, expanded, artifactViewer, findOpen, activeCard, queueIds, historyMode]);
+  }, [
+    isMac,
+    expanded,
+    artifactViewer,
+    findOpen,
+    activeCard,
+    queueIds,
+    historyMode,
+    applyViewStatePatch,
+  ]);
 
   if (error) {
     return (
@@ -2392,7 +2555,7 @@ export default function CardsStage({
         open: findOpen,
         query: findQuery,
         ranges: findRanges,
-        currentIndex: findCurrentIndex,
+        currentIndex: findIndex,
       }}
       artifactUrls={artifactUrls}
       artifactViewer={artifactViewer}
@@ -2421,14 +2584,13 @@ export default function CardsStage({
       onWithdraw={handleWithdraw}
       onReplyDraftChange={setReplyDraft}
       onReplySubmit={handleReplySubmit}
-      onFindOpen={() => setFindOpen(true)}
-      onFindChange={(value) => {
-        setFindQuery(value);
-        setFindCurrentIndex(0);
-      }}
+      onFindOpen={() => applyViewStatePatch({ findOpen: true })}
+      onFindChange={(value) =>
+        applyViewStatePatch(cardsFindQueryPatch(value))
+      }
       onFindPrev={handleFindPrev}
       onFindNext={handleFindNext}
-      onFindClose={() => setFindOpen(false)}
+      onFindClose={() => applyViewStatePatch({ findOpen: false })}
       onExpand={() => setExpanded(true)}
       onCollapse={() => setExpanded(false)}
       onArtifactOpen={openArtifact}

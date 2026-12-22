@@ -13,11 +13,12 @@ import type {
 } from "../cards/cardWire";
 import { formatMessage, getMessage, type MessageId } from "../generated/messages";
 import { formatDate, formatTime } from "../lib/format";
-import {
-  reconcileTaskViewSelection,
-  type TaskNavigationRequest,
-} from "../shell/navigationTarget";
+import { reconcileTaskViewSelection } from "../shell/navigationTarget";
 import { normalizeProjectFocus, type ProjectOption } from "../shell/shellData";
+import {
+  patchTasksViewState,
+  type TasksViewState,
+} from "../shell/viewState";
 import {
   classifyTaskFilter,
   deriveTaskReadiness,
@@ -165,10 +166,11 @@ export interface TasksStageProps {
   projects: readonly ProjectOption[];
   projectFocus: string | null;
   dataSource?: TaskDataSource | null;
+  viewState?: TasksViewState;
+  onViewStateChange?: (patch: Partial<TasksViewState>) => void;
   initialFilter?: TaskFilter;
   initialSelectedTaskId?: string | null;
   initialTab?: TaskTab;
-  navigationRequest?: TaskNavigationRequest | null;
   initialCardsHistoryOpen?: boolean;
   initialDropConfirmOpen?: boolean;
   loading?: boolean;
@@ -1621,10 +1623,11 @@ export default function TasksStage({
   projects,
   projectFocus,
   dataSource = null,
+  viewState,
+  onViewStateChange,
   initialFilter = "ready",
   initialSelectedTaskId = null,
   initialTab = "overview",
-  navigationRequest = null,
   initialCardsHistoryOpen = false,
   initialDropConfirmOpen = false,
   loading = false,
@@ -1633,32 +1636,34 @@ export default function TasksStage({
   onAnnounce,
 }: TasksStageProps) {
   const focus = normalizeProjectFocus(projectFocus);
-  const initialNavigationSelectedTaskId =
-    navigationRequest !== null
-      ? navigationRequest.selectedTaskId
-      : initialSelectedTaskId;
-  const [filter, setFilter] = useState<TaskFilter>(() => {
-    if (navigationRequest !== null && navigationRequest.filter !== null) {
-      return navigationRequest.filter;
-    }
-    if (initialNavigationSelectedTaskId !== null) {
+  const [localViewState, setLocalViewState] = useState<TasksViewState>(() => {
+    let initialViewFilter = initialFilter;
+    if (initialSelectedTaskId !== null) {
       const selected = tasks.find(
-        (task) => task.id === initialNavigationSelectedTaskId,
+        (task) => task.id === initialSelectedTaskId,
       );
       if (selected !== undefined) {
-        return classifyTaskFilter(selected, tasks, drones);
+        initialViewFilter = classifyTaskFilter(selected, tasks, drones);
       }
     }
-    return initialFilter;
+    return {
+      filter: initialViewFilter,
+      selectedTaskId: initialSelectedTaskId,
+      activeTab: initialTab,
+    };
   });
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(
-    initialNavigationSelectedTaskId,
-  );
-  const [activeTab, setActiveTab] = useState<TaskTab>(
-    navigationRequest !== null ? navigationRequest.activeTab : initialTab,
-  );
-  const lastNavigationRequestIdRef = useRef<number | null>(
-    navigationRequest !== null ? navigationRequest.requestId : null,
+  const controlledView = viewState !== undefined;
+  const currentView = controlledView ? viewState : localViewState;
+  const { filter, selectedTaskId, activeTab } = currentView;
+  const applyViewPatch = useCallback(
+    (patch: Partial<TasksViewState>) => {
+      if (controlledView) {
+        onViewStateChange?.(patch);
+        return;
+      }
+      setLocalViewState((previous) => patchTasksViewState(previous, patch));
+    },
+    [controlledView, onViewStateChange],
   );
   const [cardsHistoryOpen, setCardsHistoryOpen] = useState(
     initialCardsHistoryOpen,
@@ -1750,33 +1755,22 @@ export default function TasksStage({
   }, []);
 
   useEffect(() => {
-    if (
-      navigationRequest !== null &&
-      navigationRequest.requestId !== lastNavigationRequestIdRef.current
-    ) {
-      lastNavigationRequestIdRef.current = navigationRequest.requestId;
-      clearSelectionState();
-      if (navigationRequest.filter !== null) {
-        setFilter(navigationRequest.filter);
-      }
-      setSelectedTaskId(navigationRequest.selectedTaskId);
-      setActiveTab(navigationRequest.activeTab);
-      return;
-    }
     const reconciled = reconcileTaskViewSelection(
       { filter, selectedTaskId, activeTab },
       { tasks, drones, projectFocus: focus },
     );
     if (
-      reconciled.selectedTaskId !== selectedTaskId ||
-      reconciled.activeTab !== activeTab
+      reconciled.selectedTaskId === selectedTaskId &&
+      reconciled.activeTab === activeTab
     ) {
-      clearSelectionState();
-      setSelectedTaskId(reconciled.selectedTaskId);
-      setActiveTab(reconciled.activeTab);
+      return;
     }
+    clearSelectionState();
+    applyViewPatch({
+      selectedTaskId: reconciled.selectedTaskId,
+      activeTab: reconciled.activeTab,
+    });
   }, [
-    navigationRequest,
     tasks,
     drones,
     focus,
@@ -1784,11 +1778,11 @@ export default function TasksStage({
     selectedTaskId,
     activeTab,
     clearSelectionState,
+    applyViewPatch,
   ]);
 
   const handleFilterChange = useCallback(
     (nextFilter: TaskFilter) => {
-      setFilter(nextFilter);
       const reconciled = reconcileTaskViewSelection(
         { filter: nextFilter, selectedTaskId, activeTab },
         { tasks, drones, projectFocus: focus },
@@ -1798,11 +1792,24 @@ export default function TasksStage({
         reconciled.activeTab !== activeTab
       ) {
         clearSelectionState();
-        setSelectedTaskId(reconciled.selectedTaskId);
-        setActiveTab(reconciled.activeTab);
+        applyViewPatch({
+          filter: nextFilter,
+          selectedTaskId: reconciled.selectedTaskId,
+          activeTab: reconciled.activeTab,
+        });
+        return;
       }
+      applyViewPatch({ filter: nextFilter });
     },
-    [tasks, drones, focus, selectedTaskId, activeTab, clearSelectionState],
+    [
+      tasks,
+      drones,
+      focus,
+      selectedTaskId,
+      activeTab,
+      clearSelectionState,
+      applyViewPatch,
+    ],
   );
 
   const handleSelectTask = useCallback(
@@ -1811,17 +1818,22 @@ export default function TasksStage({
         return;
       }
       clearSelectionState();
-      setSelectedTaskId(taskId);
-      setActiveTab("overview");
+      applyViewPatch({ selectedTaskId: taskId, activeTab: "overview" });
     },
-    [tasks, clearSelectionState],
+    [tasks, clearSelectionState, applyViewPatch],
+  );
+
+  const handleTabChange = useCallback(
+    (tab: TaskTab) => {
+      applyViewPatch({ activeTab: tab });
+    },
+    [applyViewPatch],
   );
 
   const handleBack = useCallback(() => {
     const closedTaskId = selectedTaskId;
     clearSelectionState();
-    setSelectedTaskId(null);
-    setActiveTab("overview");
+    applyViewPatch({ selectedTaskId: null, activeTab: "overview" });
     if (closedTaskId === null || typeof document === "undefined") {
       return;
     }
@@ -1850,7 +1862,7 @@ export default function TasksStage({
     } else {
       restoreFocus();
     }
-  }, [clearSelectionState, selectedTaskId]);
+  }, [clearSelectionState, selectedTaskId, applyViewPatch]);
 
   useEffect(() => {
     if (selectedTaskId === null || typeof document === "undefined") {
@@ -2499,7 +2511,7 @@ export default function TasksStage({
             steerMessage={steerMessage}
             dropConfirmOpen={dropConfirmOpen}
             onBack={handleBack}
-            onTabChange={setActiveTab}
+            onTabChange={handleTabChange}
             onSelectTask={handleSelectTask}
             onTimelineRetry={handleTimelineRetry}
             onToggleCardsHistory={handleToggleCardsHistory}

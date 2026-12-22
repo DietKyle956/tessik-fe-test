@@ -66,6 +66,151 @@ const DRONE_CARD_REVISION = {
   sha256: DRONE_CARD_REVISION_SHA256,
 };
 
+const VIEW_STATE_CARD_SHA256 =
+  "7f83b1657ff1fc53b92dc18148a1d65dfc2d4b1fa3d677284addd200126d9069";
+const VIEW_STATE_CARD_BODY =
+  "<p>Review again: check again and retry again.</p>";
+const VIEW_STATE_PREFERENCES_KEY = "tessik.shell.preferences.v1";
+
+interface ViewStateCardSeed {
+  id: string;
+  revisionId: string;
+  title: string;
+  status: "open" | "answered";
+  author: "host" | "mind";
+  actions: readonly unknown[];
+  createdAt: string;
+  closedAt?: string;
+}
+
+function makeViewStateCard(seed: ViewStateCardSeed) {
+  const closed = seed.closedAt ?? null;
+  const actions = seed.actions.map((action) => ({
+    ...(action as Record<string, unknown>),
+  }));
+  const snapshot = {
+    actions,
+    answeredAt: seed.status === "answered" ? closed : null,
+    author: seed.author,
+    createdAt: seed.createdAt,
+    currentRevisionId: seed.revisionId,
+    droneId: null,
+    id: seed.id,
+    projectId: SEED_IDS.projectCore,
+    readAt: null,
+    sessionId: null,
+    status: seed.status,
+    taskId: SEED_IDS.taskBuild,
+    title: seed.title,
+    updatedAt: closed ?? seed.createdAt,
+    withdrawnAt: null,
+  };
+  const detail = {
+    ...snapshot,
+    actions: seed.actions.map((action) => ({
+      ...(action as Record<string, unknown>),
+    })),
+    evidence: null,
+  };
+  const revision = {
+    body: VIEW_STATE_CARD_BODY,
+    cardId: seed.id,
+    createdAt: seed.createdAt,
+    revisionId: seed.revisionId,
+    revisionNumber: 1,
+    sha256: VIEW_STATE_CARD_SHA256,
+  };
+  return {
+    snapshot,
+    detail,
+    revision,
+    revisionKey: `${seed.id}:${seed.revisionId}`,
+  };
+}
+
+const VIEW_STATE_CARD_FIXTURES = [
+  makeViewStateCard({
+    id: "0190d8f0-0000-7000-8000-000000000601",
+    revisionId: "0190d8f0-0000-7000-8000-000000000602",
+    title: "Open decision card",
+    status: "open",
+    author: "host",
+    actions: [
+      {
+        default: true,
+        id: "action_wait",
+        label: "Keep waiting",
+      },
+    ],
+    createdAt: "2026-12-16T17:00:00.000Z",
+  }),
+  makeViewStateCard({
+    id: "0190d8f0-0000-7000-8000-000000000611",
+    revisionId: "0190d8f0-0000-7000-8000-000000000612",
+    title: "Open note card",
+    status: "open",
+    author: "mind",
+    actions: [],
+    createdAt: "2026-12-16T17:01:00.000Z",
+  }),
+  makeViewStateCard({
+    id: "0190d8f0-0000-7000-8000-000000000621",
+    revisionId: "0190d8f0-0000-7000-8000-000000000622",
+    title: "History newest card",
+    status: "answered",
+    author: "host",
+    actions: [],
+    createdAt: "2026-12-16T17:02:00.000Z",
+    closedAt: "2026-12-16T17:10:00.000Z",
+  }),
+  makeViewStateCard({
+    id: "0190d8f0-0000-7000-8000-000000000631",
+    revisionId: "0190d8f0-0000-7000-8000-000000000632",
+    title: "History older card",
+    status: "answered",
+    author: "mind",
+    actions: [],
+    createdAt: "2026-12-16T17:03:00.000Z",
+    closedAt: "2026-12-16T17:05:00.000Z",
+  }),
+];
+
+const VIEW_STATE_CARD_SEED = {
+  hubCards: VIEW_STATE_CARD_FIXTURES.map((fixture) => fixture.snapshot),
+  cardDetails: Object.fromEntries(
+    VIEW_STATE_CARD_FIXTURES.map((fixture) => [
+      fixture.snapshot.id,
+      fixture.detail,
+    ]),
+  ),
+  cardRevisions: Object.fromEntries(
+    VIEW_STATE_CARD_FIXTURES.map((fixture) => [
+      fixture.revisionKey,
+      fixture.revision,
+    ]),
+  ),
+};
+
+function buildLongConversationTranscript(count: number) {
+  return {
+    entries: Array.from({ length: count }, (_, index) => {
+      const suffix = String(index + 1).padStart(12, "0");
+      const isUser = index % 2 === 0;
+      return {
+        id: `0190d8f0-0000-7000-8000-${suffix}`,
+        type: isUser ? "user_message" : "assistant_message",
+        content: {
+          messageId: `0190d8f0-0000-7001-8000-${suffix}`,
+          text: `${isUser ? "Citizen" : "Mind"} message ${index + 1}: this is a deliberately long conversation line so the transcript overflows the stage viewport and exercises scroll restoration across destination changes.`,
+        },
+        createdAt: new Date(
+          Date.UTC(2026, 11, 16, 17, 0, index),
+        ).toISOString(),
+      };
+    }),
+  };
+}
+
 async function waitForCondition<T>(
   page: Page,
   condition: () => Promise<T | null | undefined | false>,
@@ -219,6 +364,80 @@ async function waitForCardTitle(
       return false;
     }
     return (await heading.innerText()).includes(title);
+  });
+  return result === true;
+}
+
+async function waitForActiveCard(
+  page: Page,
+  cardId: string,
+  history: boolean,
+): Promise<boolean> {
+  const result = await waitForCondition(page, async () => {
+    const card = page.locator(`[data-card-id="${cardId}"]`).first();
+    if ((await card.count()) === 0 || !(await card.isVisible())) {
+      return false;
+    }
+    const historyAttr = await card.getAttribute("data-card-history");
+    return history ? historyAttr === "true" : historyAttr === null;
+  });
+  return result === true;
+}
+
+async function waitForText(
+  page: Page,
+  selector: string,
+  expected: string,
+): Promise<boolean> {
+  const result = await waitForCondition(page, async () => {
+    const element = page.locator(selector).first();
+    if ((await element.count()) === 0 || !(await element.isVisible())) {
+      return false;
+    }
+    return (await element.innerText()).trim() === expected;
+  });
+  return result === true;
+}
+
+async function waitForTaskTabSelected(
+  page: Page,
+  tab: string,
+): Promise<boolean> {
+  const result = await waitForCondition(page, async () => {
+    const tabButton = page.locator(`[data-task-tab="${tab}"]`).first();
+    const panel = page.locator(`[data-task-panel="${tab}"]`).first();
+    if ((await tabButton.count()) === 0 || !(await tabButton.isVisible())) {
+      return false;
+    }
+    if ((await panel.count()) === 0 || !(await panel.isVisible())) {
+      return false;
+    }
+    return (await tabButton.getAttribute("aria-selected")) === "true";
+  });
+  return result === true;
+}
+
+async function waitForSettingsSection(
+  page: Page,
+  section: string,
+): Promise<boolean> {
+  const result = await waitForCondition(page, async () => {
+    const tab = page.locator(`[data-settings-tab="${section}"]`).first();
+    const panel = page.locator(`[data-settings-panel="${section}"]`).first();
+    if ((await tab.count()) === 0 || !(await tab.isVisible())) {
+      return false;
+    }
+    if ((await panel.count()) === 0 || !(await panel.isVisible())) {
+      return false;
+    }
+    if ((await tab.getAttribute("aria-selected")) !== "true") {
+      return false;
+    }
+    const sectionAttr = await page
+      .locator('section[data-shell-destination="settings"]')
+      .first()
+      .getAttribute("data-settings-section");
+    return sectionAttr === section;
   });
   return result === true;
 }
@@ -822,6 +1041,594 @@ export const navigationSuite: BrowserSuite = {
             SEED_IDS.cardDecision,
             SEED_TEXT.cardDecisionTitle,
           ),
+        );
+      },
+    );
+
+    // 7. Cards view state persists across destination switches.
+    await withApp(
+      context,
+      checker,
+      "cards-view-state",
+      VIEW_STATE_CARD_SEED,
+      async ({ page }) => {
+        checker.check(
+          "cards-view-state: app opens on Cards",
+          await waitForShellView(page, "cards"),
+        );
+        checker.check(
+          "cards-view-state: default open decision card visible",
+          await waitForActiveCard(
+            page,
+            "0190d8f0-0000-7000-8000-000000000601",
+            false,
+          ),
+        );
+        await page.locator("[data-pager-next]").first().click();
+        checker.check(
+          "cards-view-state: pager selects non-default open card",
+          await waitForActiveCard(
+            page,
+            "0190d8f0-0000-7000-8000-000000000611",
+            false,
+          ),
+        );
+        checker.check(
+          "cards-view-state: open pager position advanced",
+          await waitForText(page, "[data-pager-position]", "2 of 2"),
+        );
+        await page.locator("[data-history-toggle]").first().click();
+        checker.check(
+          "cards-view-state: history mode selects newest history card",
+          await waitForActiveCard(
+            page,
+            "0190d8f0-0000-7000-8000-000000000621",
+            true,
+          ),
+        );
+        await page.locator("[data-pager-next]").first().click();
+        checker.check(
+          "cards-view-state: pager selects older history card",
+          await waitForActiveCard(
+            page,
+            "0190d8f0-0000-7000-8000-000000000631",
+            true,
+          ),
+        );
+        checker.check(
+          "cards-view-state: history pager position settled",
+          await waitForText(page, "[data-pager-position]", "2 of 2"),
+        );
+        checker.check(
+          "cards-view-state: find trigger visible",
+          await waitForVisible(page, "[data-card-find-open]"),
+        );
+        await page.locator("[data-card-find-open]").first().click();
+        checker.check(
+          "cards-view-state: find input opens",
+          await waitForVisible(page, "[data-card-find-input]"),
+        );
+        await page.locator("[data-card-find-input]").first().fill("again");
+        checker.check(
+          "cards-view-state: find reports first match",
+          await waitForText(page, "[data-find-count]", "1 of 3"),
+        );
+        await page.locator("[data-find-next]").first().click();
+        checker.check(
+          "cards-view-state: find advances to second match",
+          await waitForText(page, "[data-find-count]", "2 of 3"),
+        );
+
+        await page
+          .locator('button[data-shell-destination="tasks"]')
+          .first()
+          .click();
+        checker.check(
+          "cards-view-state: rail opens Tasks",
+          await waitForShellView(page, "tasks"),
+        );
+        await page
+          .locator('button[data-shell-destination="cards"]')
+          .first()
+          .click();
+        checker.check(
+          "cards-view-state: rail returns to Cards",
+          await waitForShellView(page, "cards"),
+        );
+        checker.check(
+          "cards-view-state: history mode and selection restored",
+          await waitForActiveCard(
+            page,
+            "0190d8f0-0000-7000-8000-000000000631",
+            true,
+          ),
+        );
+        checker.check(
+          "cards-view-state: pager position restored",
+          await waitForText(page, "[data-pager-position]", "2 of 2"),
+        );
+        checker.check(
+          "cards-view-state: find panel stays open",
+          await waitForVisible(page, "[data-card-find-input]"),
+        );
+        const restoredFindQuery = await page
+          .locator("[data-card-find-input]")
+          .first()
+          .inputValue();
+        checker.check(
+          "cards-view-state: find query restored",
+          restoredFindQuery === "again",
+          `query=${JSON.stringify(restoredFindQuery)}`,
+        );
+        checker.check(
+          "cards-view-state: find match index restored",
+          await waitForText(page, "[data-find-count]", "2 of 3"),
+        );
+        await page.locator("[data-history-toggle]").first().click();
+        checker.check(
+          "cards-view-state: open card selection restored after history toggle",
+          await waitForActiveCard(
+            page,
+            "0190d8f0-0000-7000-8000-000000000611",
+            false,
+          ),
+        );
+        checker.check(
+          "cards-view-state: open pager position restored after history toggle",
+          await waitForText(page, "[data-pager-position]", "2 of 2"),
+        );
+      },
+    );
+
+    // 8. Tasks view state persists and reconciles hidden selections.
+    await withApp(
+      context,
+      checker,
+      "tasks-view-state",
+      {},
+      async ({ page }) => {
+        checker.check(
+          "tasks-view-state: app opens on Cards",
+          await waitForShellView(page, "cards"),
+        );
+        await page
+          .locator('button[data-shell-destination="tasks"]')
+          .first()
+          .click();
+        checker.check(
+          "tasks-view-state: rail opens Tasks",
+          await waitForShellView(page, "tasks"),
+        );
+        await page.locator('[data-task-filter="blocked"]').first().click();
+        checker.check(
+          "tasks-view-state: blocked filter active",
+          await waitForFilterPressed(page, "blocked"),
+        );
+        const blockedRow = page
+          .locator(`button[data-task-id="${SEED_IDS.taskBlocked}"]`)
+          .first();
+        checker.check(
+          "tasks-view-state: taskBlocked row visible in blocked filter",
+          await waitForVisible(
+            page,
+            `button[data-task-id="${SEED_IDS.taskBlocked}"]`,
+          ),
+        );
+        await blockedRow.click();
+        checker.check(
+          "tasks-view-state: taskBlocked selected",
+          await waitForRowSelected(page, SEED_IDS.taskBlocked),
+        );
+        checker.check(
+          "tasks-view-state: taskBlocked detail visible",
+          await waitForDetailTitle(page, SEED_TEXT.taskBlockedTitle),
+        );
+        await page.locator('[data-task-tab="timeline"]').first().click();
+        checker.check(
+          "tasks-view-state: timeline tab active",
+          await waitForTaskTabSelected(page, "timeline"),
+        );
+
+        await page
+          .locator('button[data-shell-destination="cards"]')
+          .first()
+          .click();
+        checker.check(
+          "tasks-view-state: rail opens Cards",
+          await waitForShellView(page, "cards"),
+        );
+        await page
+          .locator('button[data-shell-destination="tasks"]')
+          .first()
+          .click();
+        checker.check(
+          "tasks-view-state: rail returns to Tasks",
+          await waitForShellView(page, "tasks"),
+        );
+        checker.check(
+          "tasks-view-state: blocked filter restored",
+          await waitForFilterPressed(page, "blocked"),
+        );
+        checker.check(
+          "tasks-view-state: taskBlocked selection restored",
+          await waitForRowSelected(page, SEED_IDS.taskBlocked),
+        );
+        checker.check(
+          "tasks-view-state: taskBlocked detail restored",
+          await waitForDetailTitle(page, SEED_TEXT.taskBlockedTitle),
+        );
+        checker.check(
+          "tasks-view-state: timeline tab restored",
+          await waitForTaskTabSelected(page, "timeline"),
+        );
+
+        checker.check(
+          "tasks-view-state: focus changes to CORE",
+          await selectProjectFocus(page, SEED_IDS.projectCore),
+        );
+        checker.check(
+          "tasks-view-state: hidden selection removes detail",
+          await waitForAbsent(page, "[data-task-detail]"),
+        );
+        checker.check(
+          "tasks-view-state: select hint visible after focus change",
+          await waitForVisible(page, "[data-task-select-hint]"),
+        );
+        checker.check(
+          "tasks-view-state: blocked filter preserved after reconciliation",
+          await waitForFilterPressed(page, "blocked"),
+        );
+        checker.check(
+          "tasks-view-state: no selected task row after reconciliation",
+          (await page
+            .locator(
+              `button[data-task-id="${SEED_IDS.taskBlocked}"][data-task-selected]`,
+            )
+            .count()) === 0,
+        );
+        checker.check(
+          "tasks-view-state: no hidden task detail after reconciliation",
+          !(await hasHiddenDetail(page)),
+        );
+      },
+    );
+
+    // 9. Conversation draft and scroll position persist across destinations.
+    await withApp(
+      context,
+      checker,
+      "conversation-view-state",
+      {
+        conversationTranscripts: {
+          [SEED_IDS.sessionMind]: buildLongConversationTranscript(48),
+        },
+      },
+      async ({ page }) => {
+        checker.check(
+          "conversation-view-state: app opens on Cards",
+          await waitForShellView(page, "cards"),
+        );
+        await page
+          .locator("button[data-open-conversation]")
+          .first()
+          .click();
+        checker.check(
+          "conversation-view-state: header opens Conversation",
+          await waitForShellView(page, "conversation"),
+        );
+        checker.check(
+          "conversation-view-state: conversation stage visible",
+          await waitForVisible(page, "[data-conversation-stage]"),
+        );
+        const transcriptLoaded = await waitForVisible(
+          page,
+          "[data-conversation-list]",
+        );
+        const stageOverflows = await waitForCondition(page, async () =>
+          await page.evaluate(() => {
+            const stage = document.querySelector("[data-conversation-stage]");
+            if (!(stage instanceof HTMLElement)) {
+              return false;
+            }
+            return stage.scrollHeight > stage.clientHeight + 40;
+          }),
+        );
+        checker.check(
+          "conversation-view-state: long transcript overflows stage",
+          transcriptLoaded && stageOverflows === true,
+        );
+        const bottomPinned = await waitForCondition(page, async () =>
+          await page.evaluate(() => {
+            const stage = document.querySelector("[data-conversation-stage]");
+            if (!(stage instanceof HTMLElement)) {
+              return false;
+            }
+            const maxScroll = Math.max(
+              0,
+              stage.scrollHeight - stage.clientHeight,
+            );
+            if (maxScroll <= 0) {
+              return false;
+            }
+            return Math.abs(stage.scrollTop - maxScroll) <= 2;
+          }),
+        );
+        checker.check(
+          "conversation-view-state: fresh conversation defaults to bottom",
+          bottomPinned === true,
+        );
+
+        const draftText = "draft preserved across navigation";
+        const composerInput = page
+          .locator("[data-composer-input]")
+          .first();
+        await composerInput.fill(draftText);
+
+        const midScroll = await page.evaluate(async () => {
+          const stage = document.querySelector("[data-conversation-stage]");
+          if (!(stage instanceof HTMLElement)) {
+            return null;
+          }
+          const waitFrame = () => {
+            const { promise, resolve } = Promise.withResolvers<void>();
+            window.requestAnimationFrame(() => resolve());
+            return promise;
+          };
+          await waitFrame();
+          await waitFrame();
+          const maxScroll = Math.max(
+            0,
+            stage.scrollHeight - stage.clientHeight,
+          );
+          if (maxScroll <= 4) {
+            return null;
+          }
+          const target = Math.floor(maxScroll / 2);
+          stage.scrollTop = target;
+          stage.dispatchEvent(new Event("scroll"));
+          await waitFrame();
+          await waitFrame();
+          return {
+            actual: Math.round(stage.scrollTop),
+            maxScroll,
+            target,
+          };
+        });
+        await page.waitForTimeout(150);
+        checker.check(
+          "conversation-view-state: stage scrolled to mid offset",
+          midScroll !== null &&
+            midScroll.actual === midScroll.target &&
+            midScroll.target > 0 &&
+            midScroll.target < midScroll.maxScroll,
+          JSON.stringify(midScroll),
+        );
+        const targetScrollTop = midScroll?.target ?? 0;
+
+        await page
+          .locator('button[data-shell-destination="tasks"]')
+          .first()
+          .click();
+        checker.check(
+          "conversation-view-state: rail opens Tasks",
+          await waitForShellView(page, "tasks"),
+        );
+        await page
+          .locator("button[data-open-conversation]")
+          .first()
+          .click();
+        checker.check(
+          "conversation-view-state: header reopens Conversation",
+          await waitForShellView(page, "conversation"),
+        );
+        checker.check(
+          "conversation-view-state: conversation stage visible again",
+          await waitForVisible(page, "[data-conversation-stage]"),
+        );
+        const restoredDraft = await page
+          .locator("[data-composer-input]")
+          .first()
+          .inputValue();
+        checker.check(
+          "conversation-view-state: composer draft preserved",
+          restoredDraft === draftText,
+          `value=${JSON.stringify(restoredDraft)}`,
+        );
+        const scrollRestored = await waitForCondition(page, async () =>
+          await page.evaluate((target: number) => {
+            const stage = document.querySelector("[data-conversation-stage]");
+            if (!(stage instanceof HTMLElement)) {
+              return false;
+            }
+            const maxScroll = Math.max(
+              0,
+              stage.scrollHeight - stage.clientHeight,
+            );
+            const expected = Math.min(target, maxScroll);
+            return Math.abs(stage.scrollTop - expected) <= 2;
+          }, targetScrollTop),
+        );
+        const restoredScrollMetrics = await page.evaluate(() => {
+          const stage = document.querySelector("[data-conversation-stage]");
+          if (!(stage instanceof HTMLElement)) {
+            return null;
+          }
+          return {
+            clientHeight: stage.clientHeight,
+            scrollHeight: stage.scrollHeight,
+            scrollTop: Math.round(stage.scrollTop),
+          };
+        });
+        checker.check(
+          "conversation-view-state: stage scrollTop restored",
+          scrollRestored === true && targetScrollTop > 0,
+          `target=${targetScrollTop} metrics=${JSON.stringify(restoredScrollMetrics)}`,
+        );
+      },
+    );
+
+    // 10. Settings section persists across destination switches.
+    await withApp(
+      context,
+      checker,
+      "settings-section",
+      {},
+      async ({ page }) => {
+        checker.check(
+          "settings-section: app opens on Cards",
+          await waitForShellView(page, "cards"),
+        );
+        await page
+          .locator('button[data-shell-destination="settings"]')
+          .first()
+          .click();
+        checker.check(
+          "settings-section: rail opens Settings",
+          await waitForShellView(page, "settings"),
+        );
+        await page.locator('[data-settings-tab="providers"]').first().click();
+        checker.check(
+          "settings-section: providers section active",
+          await waitForSettingsSection(page, "providers"),
+        );
+        await page
+          .locator('button[data-shell-destination="cards"]')
+          .first()
+          .click();
+        checker.check(
+          "settings-section: rail opens Cards",
+          await waitForShellView(page, "cards"),
+        );
+        await page
+          .locator('button[data-shell-destination="settings"]')
+          .first()
+          .click();
+        checker.check(
+          "settings-section: rail returns to Settings",
+          await waitForShellView(page, "settings"),
+        );
+        checker.check(
+          "settings-section: providers section restored",
+          await waitForSettingsSection(page, "providers"),
+        );
+      },
+    );
+
+    // 11. Preferences load destination/focus and do not persist view state.
+    await withApp(
+      context,
+      checker,
+      "preferences-load",
+      {
+        localStorage: {
+          [VIEW_STATE_PREFERENCES_KEY]: JSON.stringify({
+            destination: "tasks",
+            projectFocus: SEED_IDS.projectHarbor,
+          }),
+        },
+      },
+      async ({ page }) => {
+        checker.check(
+          "preferences-load: opens Tasks view",
+          await waitForShellView(page, "tasks"),
+        );
+        const harborFocused = await waitForCondition(
+          page,
+          async () =>
+            (await projectFocusValue(page)) === SEED_IDS.projectHarbor,
+        );
+        checker.check(
+          "preferences-load: restores Harbor project focus",
+          harborFocused === true,
+          `focus=${await projectFocusValue(page)}`,
+        );
+        const storedAtBoot = await waitForCondition(page, async () => {
+          const raw = await page.evaluate(
+            (key: string) => window.localStorage.getItem(key),
+            VIEW_STATE_PREFERENCES_KEY,
+          );
+          if (typeof raw !== "string") {
+            return null;
+          }
+          try {
+            const parsed = JSON.parse(raw) as Record<string, unknown>;
+            const keys = Object.keys(parsed).sort().join(",");
+            return parsed.destination === "tasks" &&
+              parsed.projectFocus === SEED_IDS.projectHarbor &&
+              keys === "destination,projectFocus"
+              ? parsed
+              : null;
+          } catch {
+            return null;
+          }
+        });
+        checker.check(
+          "preferences-load: localStorage holds destination and projectFocus only",
+          storedAtBoot !== null,
+        );
+
+        await page
+          .locator('button[data-shell-destination="settings"]')
+          .first()
+          .click();
+        checker.check(
+          "preferences-load: rail opens Settings",
+          await waitForShellView(page, "settings"),
+        );
+        await page.locator('[data-settings-tab="providers"]').first().click();
+        checker.check(
+          "preferences-load: providers section active",
+          await waitForSettingsSection(page, "providers"),
+        );
+        await page
+          .locator('button[data-shell-destination="cards"]')
+          .first()
+          .click();
+        checker.check(
+          "preferences-load: rail opens Cards",
+          await waitForShellView(page, "cards"),
+        );
+        await page.locator("[data-card-find-open]").first().click();
+        checker.check(
+          "preferences-load: find input opens on Cards",
+          await waitForVisible(page, "[data-card-find-input]"),
+        );
+        await page.locator("[data-card-find-input]").first().fill("again");
+        checker.check(
+          "preferences-load: find query produces match",
+          await waitForText(page, "[data-find-count]", "1 of 1"),
+        );
+        await page
+          .locator('button[data-shell-destination="tasks"]')
+          .first()
+          .click();
+        checker.check(
+          "preferences-load: rail returns to Tasks",
+          await waitForShellView(page, "tasks"),
+        );
+        const persistedAfterSwitch = await waitForCondition(page, async () => {
+          const raw = await page.evaluate(
+            (key: string) => window.localStorage.getItem(key),
+            VIEW_STATE_PREFERENCES_KEY,
+          );
+          if (typeof raw !== "string") {
+            return false;
+          }
+          try {
+            const parsed = JSON.parse(raw) as Record<string, unknown>;
+            const keys = Object.keys(parsed).sort().join(",");
+            return (
+              parsed.destination === "tasks" &&
+              parsed.projectFocus === SEED_IDS.projectHarbor &&
+              keys === "destination,projectFocus"
+            );
+          } catch {
+            return false;
+          }
+        });
+        checker.check(
+          "preferences-load: localStorage keeps destination/focus and omits view state",
+          persistedAfterSwitch === true,
         );
       },
     );

@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  CardAuthor,
+  CardStatus,
+  type CardSnapshot,
+} from "../contract/generated";
+import type { DroneRecord, TaskRecord } from "../tasks/taskWire";
+import {
   DEFAULT_SHELL_DESTINATION,
   SHELL_DESTINATIONS,
   SHELL_PREFERENCES_KEY,
@@ -19,6 +25,50 @@ import {
   type ShellState,
   type ShellView,
 } from "./shellState";
+import {
+  createShellViewState,
+  DEFAULT_SHELL_VIEW_STATE,
+} from "./viewState";
+
+function makeCard(
+  overrides: Partial<CardSnapshot> & { id: string },
+): CardSnapshot {
+  return {
+    author: CardAuthor.Host,
+    title: `Card ${overrides.id}`,
+    status: CardStatus.Open,
+    currentRevisionId: `rev-${overrides.id}`,
+    actions: [],
+    createdAt: "2026-12-16T00:00:00.000Z",
+    updatedAt: "2026-12-16T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function makeTask(
+  overrides: Partial<TaskRecord> & { id: string },
+): TaskRecord {
+  return {
+    projectId: "p1",
+    key: overrides.id.toUpperCase(),
+    title: `Task ${overrides.id}`,
+    description: "",
+    status: "open",
+    outcome: null,
+    summary: null,
+    parentId: null,
+    repoId: null,
+    repoName: null,
+    links: [],
+    held: false,
+    curvedLinked: false,
+    curvedStatus: null,
+    createdAt: "2026-12-16T00:00:00.000Z",
+    updatedAt: "2026-12-16T00:00:00.000Z",
+    settledAt: null,
+    ...overrides,
+  };
+}
 
 function keyInput(overrides: Partial<ShellKeyInput> = {}): ShellKeyInput {
   return {
@@ -52,6 +102,7 @@ describe("createShellState", () => {
       projectFocus: null,
       paletteOpen: false,
       settingsSection: "general",
+      viewState: DEFAULT_SHELL_VIEW_STATE,
     });
   });
 
@@ -62,6 +113,7 @@ describe("createShellState", () => {
       projectFocus: "Alpha",
       paletteOpen: false,
       settingsSection: "general",
+      viewState: DEFAULT_SHELL_VIEW_STATE,
     });
   });
 
@@ -81,6 +133,20 @@ describe("createShellState", () => {
       createShellState({ settingsSection: "bogus" as never }).settingsSection,
     ).toBe("general");
   });
+
+  test("initializes viewState and mirrors settingsSection", () => {
+    const defaults = createShellState();
+    expect(defaults.viewState).toEqual(DEFAULT_SHELL_VIEW_STATE);
+    expect(defaults.viewState.settings.section).toBe(defaults.settingsSection);
+
+    const providers = createShellState({ settingsSection: "providers" });
+    expect(providers.settingsSection).toBe("providers");
+    expect(providers.viewState.settings.section).toBe("providers");
+
+    const invalid = createShellState({ settingsSection: "bogus" as never });
+    expect(invalid.settingsSection).toBe("general");
+    expect(invalid.viewState.settings.section).toBe("general");
+  });
 });
 
 describe("reduceShellState", () => {
@@ -91,6 +157,7 @@ describe("reduceShellState", () => {
       projectFocus: "Alpha",
       paletteOpen: true,
       settingsSection: "general",
+      viewState: createShellViewState(),
     };
 
     const next = reduceShellState(state, {
@@ -104,6 +171,7 @@ describe("reduceShellState", () => {
       projectFocus: "Alpha",
       paletteOpen: false,
       settingsSection: "general",
+      viewState: DEFAULT_SHELL_VIEW_STATE,
     });
     expect(state.view).toBe("conversation");
     expect(state.paletteOpen).toBe(true);
@@ -174,6 +242,7 @@ describe("reduceShellState", () => {
       projectFocus: null,
       paletteOpen: true,
       settingsSection: "general",
+      viewState: createShellViewState(),
     };
 
     const next = reduceShellState(state, { type: "openConversation" });
@@ -190,6 +259,7 @@ describe("reduceShellState", () => {
       projectFocus: null,
       paletteOpen: false,
       settingsSection: "general",
+      viewState: createShellViewState(),
     };
 
     expect(reduceShellState(state, { type: "openConversation" })).toBe(state);
@@ -202,6 +272,7 @@ describe("reduceShellState", () => {
       projectFocus: null,
       paletteOpen: true,
       settingsSection: "general",
+      viewState: createShellViewState(),
     };
 
     const next = reduceShellState(state, { type: "openConversation" });
@@ -217,6 +288,7 @@ describe("reduceShellState", () => {
       projectFocus: "Beta",
       paletteOpen: false,
       settingsSection: "general",
+      viewState: createShellViewState(),
     };
 
     const next = reduceShellState(state, { type: "closeConversation" });
@@ -275,6 +347,7 @@ describe("reduceShellState", () => {
       projectFocus: null,
       paletteOpen: true,
       settingsSection: "general",
+      viewState: createShellViewState(),
     };
 
     const paletteClosed = reduceShellState(state, { type: "escape" });
@@ -293,6 +366,7 @@ describe("reduceShellState", () => {
       projectFocus: null,
       paletteOpen: true,
       settingsSection: "general",
+      viewState: createShellViewState(),
     };
 
     const next = reduceShellState(state, { type: "escape" });
@@ -304,6 +378,149 @@ describe("reduceShellState", () => {
     expect(reduceShellState(state, { type: "escape" })).toBe(state);
   });
 
+  test("navigate to settings keeps viewState.settings synced with settingsSection", () => {
+    const state = createShellState();
+
+    const providers = reduceShellState(state, {
+      type: "navigate",
+      destination: "settings",
+      settingsSection: "providers",
+    });
+    expect(providers.settingsSection).toBe("providers");
+    expect(providers.viewState.settings).toEqual({ section: "providers" });
+
+    const same = reduceShellState(providers, {
+      type: "navigate",
+      destination: "settings",
+      settingsSection: "providers",
+    });
+    expect(same).toBe(providers);
+
+    const devices = reduceShellState(providers, {
+      type: "navigate",
+      destination: "settings",
+      settingsSection: "devices",
+    });
+    expect(devices.settingsSection).toBe("devices");
+    expect(devices.viewState.settings).toEqual({ section: "devices" });
+  });
+
+  test("patchCardsView updates the cards slice and is reference stable on no-op", () => {
+    const state = createShellState();
+    const next = reduceShellState(state, {
+      type: "patchCardsView",
+      patch: { findOpen: true, findQuery: "needle", openSelectedId: "card-1" },
+    });
+    expect(next.viewState.cards).toEqual({
+      ...state.viewState.cards,
+      findOpen: true,
+      findQuery: "needle",
+      openSelectedId: "card-1",
+    });
+    expect(next.viewState.tasks).toBe(state.viewState.tasks);
+    expect(
+      reduceShellState(next, {
+        type: "patchCardsView",
+        patch: { findOpen: true, findQuery: "needle", openSelectedId: "card-1" },
+      }),
+    ).toBe(next);
+    expect(reduceShellState(next, { type: "patchCardsView", patch: {} })).toBe(next);
+  });
+
+  test("patchTasksView updates the tasks slice and is reference stable on no-op", () => {
+    const state = createShellState();
+    const next = reduceShellState(state, {
+      type: "patchTasksView",
+      patch: { filter: "active", selectedTaskId: "task-1", activeTab: "timeline" },
+    });
+    expect(next.viewState.tasks).toEqual({
+      filter: "active",
+      selectedTaskId: "task-1",
+      activeTab: "timeline",
+    });
+    expect(next.viewState.cards).toBe(state.viewState.cards);
+    expect(
+      reduceShellState(next, {
+        type: "patchTasksView",
+        patch: { filter: "active", selectedTaskId: "task-1", activeTab: "timeline" },
+      }),
+    ).toBe(next);
+    expect(
+      reduceShellState(next, {
+        type: "patchTasksView",
+        patch: { filter: "bogus" as never, activeTab: "bogus" as never },
+      }),
+    ).toBe(next);
+  });
+
+  test("patchConversationView updates the conversation slice and is reference stable on no-op", () => {
+    const state = createShellState();
+    const next = reduceShellState(state, {
+      type: "patchConversationView",
+      patch: { scrollTop: 240, pinnedToBottom: false },
+    });
+    expect(next.viewState.conversation).toEqual({
+      scrollTop: 240,
+      pinnedToBottom: false,
+    });
+    expect(next.viewState.cards).toBe(state.viewState.cards);
+    expect(
+      reduceShellState(next, {
+        type: "patchConversationView",
+        patch: { scrollTop: 240, pinnedToBottom: false },
+      }),
+    ).toBe(next);
+  });
+
+  test("reconcileViewState clears a stored task selection when project focus changes", () => {
+    const tasks = [
+      makeTask({ id: "t1", projectId: "p1" }),
+      makeTask({ id: "t2", projectId: "p2" }),
+    ];
+    const drones: DroneRecord[] = [];
+    const cards: CardSnapshot[] = [];
+
+    let state = createShellState({ projectFocus: "p1" });
+    state = reduceShellState(state, {
+      type: "patchTasksView",
+      patch: { selectedTaskId: "t1", activeTab: "timeline" },
+    });
+
+    const unchanged = reduceShellState(state, {
+      type: "reconcileViewState",
+      cards,
+      tasks,
+      drones,
+    });
+    expect(unchanged).toBe(state);
+
+    const focused = reduceShellState(state, {
+      type: "setProjectFocus",
+      projectId: "p2",
+    });
+    const reconciled = reduceShellState(focused, {
+      type: "reconcileViewState",
+      cards,
+      tasks,
+      drones,
+    });
+    expect(reconciled.viewState.tasks).toEqual({
+      filter: "ready",
+      selectedTaskId: null,
+      activeTab: "overview",
+    });
+    expect(reconciled.viewState.cards).toBe(focused.viewState.cards);
+    expect(reconciled.viewState.settings.section).toBe(reconciled.settingsSection);
+    expect(
+      reduceShellState(reconciled, {
+        type: "reconcileViewState",
+        cards,
+        tasks,
+        drones,
+      }),
+    ).toBe(reconciled);
+  });
+
   test("does not mutate the input state", () => {
     const state = Object.freeze({
       view: "cards" as const,
@@ -311,6 +528,7 @@ describe("reduceShellState", () => {
       projectFocus: "Alpha",
       paletteOpen: false,
       settingsSection: "general",
+      viewState: createShellViewState(),
     });
 
     expect(() => reduceShellState(state, { type: "navigate", destination: "settings" })).not.toThrow();

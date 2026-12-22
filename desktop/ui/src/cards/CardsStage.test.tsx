@@ -19,6 +19,12 @@ import {
 import { formatReplyTimestamp } from "../lib/format";
 import CardsStage, {
   CardHostChrome,
+  cardsFindIndexResetPatch,
+  cardsFindQueryPatch,
+  cardsFindStepIndex,
+  cardsHistoryTogglePatch,
+  cardsSelectionPatch,
+  reconcileCardsViewSelectionPatch,
   resolveActionRevisionId,
 } from "./CardsStage";
 
@@ -370,6 +376,239 @@ describe("CardsStage initial card selection", () => {
 
     expect(html).toContain('data-card-id="open-2"');
     expect(html).not.toContain("First open");
+  });
+});
+
+describe("CardsStage controlled view state", () => {
+  const cards: readonly CardSnapshot[] = [
+    makeCard({
+      id: "open-1",
+      title: "First open",
+      createdAt: "2026-12-15T09:00:00.000Z",
+    }),
+    makeCard({
+      id: "open-2",
+      title: "Second open",
+      createdAt: "2026-12-16T09:00:00.000Z",
+    }),
+    makeCard({
+      id: "hist-1",
+      title: "Closed card",
+      status: CardStatus.Answered,
+      answeredAt: "2026-12-16T12:00:00.000Z",
+    }),
+  ];
+
+  test("renders the controlled open selection without initialCardId", () => {
+    const html = renderToStaticMarkup(
+      <CardsStage
+        cards={cards}
+        projects={PROJECTS}
+        isMac={false}
+        viewState={{
+          historyMode: false,
+          openSelectedId: "open-2",
+          historySelectedId: "hist-1",
+          findOpen: false,
+          findQuery: "",
+          findIndex: 0,
+        }}
+      />,
+    );
+
+    expect(html).toContain('data-card-id="open-2"');
+    expect(html).toContain("Second open");
+    expect(html).not.toContain("First open");
+    expect(html).not.toContain("Closed card");
+    expect(html).toContain(
+      formatMessage("cards.pager.position", { current: 2, total: 2 }),
+    );
+  });
+
+  test("renders the controlled history selection and history mode without initialCardId", () => {
+    const html = renderToStaticMarkup(
+      <CardsStage
+        cards={cards}
+        projects={PROJECTS}
+        isMac={false}
+        viewState={{
+          historyMode: true,
+          openSelectedId: "open-2",
+          historySelectedId: "hist-1",
+          findOpen: false,
+          findQuery: "",
+          findIndex: 0,
+        }}
+      />,
+    );
+
+    expect(html).toContain('data-card-id="hist-1"');
+    expect(html).toContain('data-card-history="true"');
+    expect(html).toContain("Closed card");
+    expect(html).not.toContain("Second open");
+    expect(html).toMatch(
+      /<button(?=[^>]*data-history-toggle="")(?=[^>]*aria-pressed="true")[^>]*>/,
+    );
+    expect(html).toContain(getMessage("cards.history.hide"));
+  });
+
+  test("does not let initialCardId override the controlled selection", () => {
+    const html = renderToStaticMarkup(
+      <CardsStage
+        cards={cards}
+        projects={PROJECTS}
+        isMac={false}
+        initialCardId="open-2"
+        viewState={{
+          historyMode: false,
+          openSelectedId: "open-1",
+          historySelectedId: null,
+          findOpen: false,
+          findQuery: "",
+          findIndex: 0,
+        }}
+      />,
+    );
+
+    expect(html).toContain('data-card-id="open-1"');
+    expect(html).toContain("First open");
+    expect(html).not.toContain("Second open");
+  });
+
+  test("renders controlled find state and query", () => {
+    const html = renderToStaticMarkup(
+      <CardsStage
+        cards={cards}
+        projects={PROJECTS}
+        isMac={false}
+        viewState={{
+          historyMode: false,
+          openSelectedId: "open-1",
+          historySelectedId: null,
+          findOpen: true,
+          findQuery: "alpha",
+          findIndex: 1,
+        }}
+      />,
+    );
+
+    expect(html).toContain('data-card-find=""');
+    const inputTag = html.match(
+      /<input(?=[^>]*data-card-find-input="")[^>]*>/,
+    )?.[0];
+    expect(inputTag).toBeDefined();
+    expect(inputTag).toContain('value="alpha"');
+  });
+
+  test("computes expected patches for history toggle, pager, and find callbacks", () => {
+    expect(cardsHistoryTogglePatch({ historyMode: false })).toEqual({
+      historyMode: true,
+    });
+    expect(cardsHistoryTogglePatch({ historyMode: true })).toEqual({
+      historyMode: false,
+    });
+    expect(cardsSelectionPatch(false, "open-2")).toEqual({
+      openSelectedId: "open-2",
+    });
+    expect(cardsSelectionPatch(true, "hist-1")).toEqual({
+      historySelectedId: "hist-1",
+    });
+    expect(cardsFindQueryPatch("beta")).toEqual({
+      findQuery: "beta",
+      findIndex: 0,
+    });
+    expect(cardsFindStepIndex(0, 3, 1)).toBe(1);
+    expect(cardsFindStepIndex(2, 3, 1)).toBe(0);
+    expect(cardsFindStepIndex(0, 3, -1)).toBe(2);
+    expect(cardsFindStepIndex(7, 3, -1)).toBe(1);
+    expect(cardsFindStepIndex(1, 0, 1)).toBe(0);
+  });
+
+  test("preserves find index on mount and initial revision load", () => {
+    expect(
+      cardsFindIndexResetPatch({
+        previousActiveId: "open-1",
+        activeId: "open-1",
+        previousRevisionId: null,
+        revisionId: "rev-1",
+      }),
+    ).toBeNull();
+    expect(
+      cardsFindIndexResetPatch({
+        previousActiveId: "open-1",
+        activeId: "open-1",
+        previousRevisionId: "rev-1",
+        revisionId: "rev-1",
+      }),
+    ).toBeNull();
+    expect(
+      cardsFindIndexResetPatch({
+        previousActiveId: "open-1",
+        activeId: "open-1",
+        previousRevisionId: "rev-1",
+        revisionId: "rev-2",
+      }),
+    ).toEqual({ findIndex: 0 });
+    expect(
+      cardsFindIndexResetPatch({
+        previousActiveId: "open-1",
+        activeId: "open-2",
+        previousRevisionId: "rev-1",
+        revisionId: "rev-1",
+      }),
+    ).toEqual({ findIndex: 0 });
+  });
+
+  test("reconciles conflicting invalid selection with neighbor preservation", () => {
+    const html = renderToStaticMarkup(
+      <CardsStage
+        cards={cards}
+        projects={PROJECTS}
+        isMac={false}
+        viewState={{
+          historyMode: false,
+          openSelectedId: "missing",
+          historySelectedId: null,
+          findOpen: false,
+          findQuery: "",
+          findIndex: 0,
+        }}
+      />,
+    );
+
+    expect(html).toContain('data-card-id="open-1"');
+    expect(
+      reconcileCardsViewSelectionPatch(
+        "missing",
+        "openSelectedId",
+        ["open-1", "open-2"],
+        ["open-1", "open-2"],
+      ),
+    ).toEqual({ openSelectedId: "open-1" });
+    expect(
+      reconcileCardsViewSelectionPatch(
+        "open-2",
+        "openSelectedId",
+        ["open-1", "open-2"],
+        ["open-1", "open-2"],
+      ),
+    ).toBeNull();
+    expect(
+      reconcileCardsViewSelectionPatch(
+        "open-2",
+        "openSelectedId",
+        ["open-1", "open-2"],
+        ["open-1", "open-3"],
+      ),
+    ).toEqual({ openSelectedId: "open-3" });
+    expect(
+      reconcileCardsViewSelectionPatch(
+        "hist-1",
+        "historySelectedId",
+        ["hist-1"],
+        [],
+      ),
+    ).toEqual({ historySelectedId: null });
   });
 });
 

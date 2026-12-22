@@ -45,10 +45,6 @@ export interface TaskViewSelection {
   activeTab: TaskTab;
 }
 
-export interface TaskNavigationRequest extends TaskViewTarget {
-  requestId: number;
-}
-
 export function resolveNavigationTarget(
   target: NavigationTarget,
   context: NavigationContext,
