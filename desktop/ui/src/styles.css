@@ -80,6 +80,11 @@ body {
   --shell-destination-panel-width: clamp(440px, 40vw, 640px);
 }
 
+.app :where(button, select, input, textarea, summary, [role="tab"], [role="option"]) {
+  min-height: var(--space-6);
+  min-width: var(--space-6);
+}
+
 /* Rail */
 
 .shell-rail {
@@ -129,6 +134,7 @@ body {
   align-items: center;
   gap: var(--space-3);
   width: 100%;
+  min-height: var(--space-8);
   padding: var(--space-2) var(--space-3);
   background: transparent;
   color: var(--text-secondary);
@@ -314,6 +320,7 @@ body {
 
 .shell-project-focus-select {
   min-width: 0;
+  min-height: var(--space-8);
   max-width: calc(var(--space-8) * 5);
   padding: var(--space-1) var(--space-2);
   background: var(--surface-elevated);
@@ -338,6 +345,7 @@ body {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  min-height: var(--space-8);
   padding: var(--space-1) var(--space-3);
   background: var(--surface-elevated);
   color: var(--text-secondary);
@@ -370,6 +378,7 @@ body {
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
+  min-height: var(--space-8);
   padding: var(--space-1) var(--space-2);
   background: var(--surface-elevated);
   color: var(--text-secondary);
@@ -436,10 +445,10 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: var(--space-6);
-  height: var(--space-6);
-  min-width: var(--space-6);
-  min-height: var(--space-6);
+  width: var(--space-8);
+  height: var(--space-8);
+  min-width: var(--space-8);
+  min-height: var(--space-8);
   padding: 0;
   background: var(--surface-elevated);
   color: var(--text-secondary);
@@ -708,6 +717,7 @@ body {
 
 .app-composer-send {
   flex: 0 0 auto;
+  min-height: var(--space-8);
   padding: var(--space-2) var(--space-4);
   background: var(--accent-primary);
   color: var(--text-on-accent);
@@ -781,6 +791,7 @@ body {
   font-family: var(--font-family-sans);
   font-size: var(--font-size-metadata);
   line-height: var(--line-height-metadata);
+  min-height: var(--space-6);
   padding: var(--space-1) 0;
   user-select: none;
   transition: color var(--motion-duration-fast) var(--motion-easing);
@@ -816,6 +827,7 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-height: calc(var(--space-6) + var(--space-1));
   padding: var(--space-1) var(--space-3);
   background: var(--surface-elevated);
   color: var(--text-secondary);
@@ -892,8 +904,9 @@ body {
 }
 
 .shell-palette-input {
-  width: 100%;
-  padding: var(--space-2) calc(var(--space-8) + var(--space-2)) var(--space-2) var(--space-3);
+  width: calc(100% - (var(--space-8) + var(--space-1)));
+  min-height: calc(var(--space-8) + var(--space-1));
+  padding: var(--space-1) var(--space-3);
   background: var(--surface-elevated);
   color: var(--text-primary);
   border: var(--border-width) solid var(--border-strong);
@@ -909,13 +922,15 @@ body {
 
 .shell-palette-close {
   position: absolute;
-  top: var(--space-4);
-  right: var(--space-4);
+  top: var(--space-2);
+  right: var(--space-2);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: calc(var(--icon-size-medium) + var(--space-1));
-  height: calc(var(--icon-size-medium) + var(--space-1));
+  width: var(--space-8);
+  height: var(--space-8);
+  min-width: var(--space-8);
+  min-height: var(--space-8);
   padding: 0;
   background: transparent;
   color: var(--text-secondary);
@@ -951,6 +966,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+  min-height: var(--space-8);
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-control);
   color: var(--text-secondary);
@@ -1068,6 +1084,7 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-height: var(--space-8);
   padding: var(--space-1) var(--space-2);
   background: var(--surface-panel);
   color: var(--text-secondary);
@@ -1115,6 +1132,15 @@ body {
   gap: var(--space-1);
 }
 
+.cards-pager-button,
+.cards-find-button {
+  width: var(--space-8);
+  height: var(--space-8);
+  min-width: var(--space-8);
+  min-height: var(--space-8);
+  padding: 0;
+}
+
 .cards-pager-position,
 .cards-find-count,
 .cards-version {
@@ -1144,6 +1170,7 @@ body {
 .cards-find-input {
   flex: 1 1 auto;
   min-width: 0;
+  min-height: var(--space-8);
   padding: var(--space-1) var(--space-2);
   background: var(--surface-elevated);
   color: var(--text-primary);
@@ -1309,6 +1336,7 @@ body {
 
 .card-disclosure-summary {
   cursor: pointer;
+  min-height: var(--space-6);
   color: var(--text-primary);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-title);
@@ -1456,6 +1484,7 @@ body {
 
 .card-link-button {
   max-width: 100%;
+  min-height: var(--space-8);
   padding: var(--space-1) var(--space-2);
   background: transparent;
   color: var(--accent-primary);
@@ -1691,6 +1720,7 @@ body {
 }
 
 .card-reply-submit {
+  min-height: var(--space-8);
   padding: var(--space-2) var(--space-3);
   background: var(--accent-primary);
   color: var(--text-on-accent);
@@ -1729,6 +1759,7 @@ body {
 }
 
 .card-action {
+  min-height: var(--space-8);
   padding: var(--space-2) var(--space-3);
   background: var(--surface-elevated);
   color: var(--text-primary);
@@ -1776,6 +1807,7 @@ body {
 
 .card-withdraw {
   align-self: flex-start;
+  min-height: var(--space-8);
   padding: var(--space-1) var(--space-3);
   background: transparent;
   color: var(--state-error);
@@ -2008,6 +2040,7 @@ body {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  min-height: var(--space-8);
   padding: var(--space-1) var(--space-2);
   background: transparent;
   color: var(--text-secondary);
@@ -2064,6 +2097,7 @@ body {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: var(--space-1) var(--space-2);
+  min-height: var(--space-8);
   padding: var(--space-2);
   background: transparent;
   color: var(--text-secondary);
@@ -2197,6 +2231,7 @@ body {
 }
 
 .tasks-tab {
+  min-height: calc(var(--space-8) + var(--space-1));
   padding: var(--space-2) var(--space-3);
   background: transparent;
   color: var(--text-secondary);
@@ -2318,7 +2353,7 @@ body {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: var(--space-6);
+  min-height: var(--space-8);
   padding: 0;
   background: transparent;
   color: var(--accent-primary);
@@ -2365,6 +2400,7 @@ body {
 
 .tasks-button {
   align-self: flex-start;
+  min-height: var(--space-8);
   padding: var(--space-1) var(--space-3);
   background: var(--surface-elevated);
   color: var(--text-primary);
@@ -2836,6 +2872,7 @@ body {
 }
 
 button.activity-line {
+  min-height: var(--space-8);
   border-color: var(--border-strong);
   cursor: pointer;
   transition:
@@ -2890,6 +2927,7 @@ button.activity-line:hover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-height: var(--space-8);
   padding: var(--space-1) var(--space-3);
   background: var(--surface-elevated);
   color: var(--text-primary);
@@ -3096,6 +3134,7 @@ button.activity-line:hover {
   justify-content: center;
   gap: var(--space-1);
   max-width: calc(100% - (2 * var(--space-4)));
+  min-height: var(--space-8);
   padding: var(--space-1) var(--space-3);
   background: var(--surface-elevated);
   color: var(--text-primary);
@@ -3149,6 +3188,7 @@ button.activity-line:hover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-height: var(--space-8);
   padding: var(--space-1) var(--space-3);
   background: var(--surface-elevated);
   color: var(--text-primary);
@@ -3235,6 +3275,8 @@ button.activity-line:hover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-height: var(--space-6);
+  min-width: var(--space-6);
   padding: var(--space-1) var(--space-2);
   background: var(--surface-panel);
   color: var(--text-secondary);
@@ -3963,6 +4005,8 @@ button.activity-line:hover {
 
 .card-scope-button {
   appearance: none;
+  min-height: calc(var(--space-6) + var(--space-1));
+  min-width: var(--space-6);
   border-color: var(--border-strong);
   cursor: pointer;
   transition:
