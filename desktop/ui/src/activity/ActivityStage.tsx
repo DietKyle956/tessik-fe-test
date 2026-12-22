@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import type { CardSnapshot } from "../contract/generated";
 import { getMessage } from "../generated/messages";
+import { ChevronRightIcon } from "../shell/Icons";
 import type { DroneRecord, TaskRecord } from "../tasks/taskWire";
 import type { ActivityEventRecord, ActivityTarget } from "./activityWire";
 import { buildActivityFeed } from "./activityModel";
@@ -107,7 +108,16 @@ export default function ActivityStage({
                       }`}
                       onClick={() => onOpenTarget?.(target)}
                     >
-                      {item.text}
+                      <span className="activity-line-label">
+                        {item.text}
+                      </span>
+                      <span
+                        className="activity-open-indicator"
+                        data-activity-open-indicator=""
+                        aria-hidden="true"
+                      >
+                        <ChevronRightIcon />
+                      </span>
                     </button>
                   ) : (
                     <span className="activity-line">{item.text}</span>

@@ -24,6 +24,7 @@ import { paletteSuite } from "./suites/palette";
 import { settleGateSuite } from "./suites/settleGate";
 import { controlBoundarySuite } from "./suites/borderContrast";
 import { targetSizesSuite } from "./suites/targetSizes";
+import { activityAffordanceSuite } from "./suites/activityAffordance";
 
 const uiRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const appConfig = path.join(uiRoot, "vite.config.ts");
@@ -161,6 +162,7 @@ async function main(): Promise<number> {
       settleGateSuite,
       controlBoundarySuite,
       targetSizesSuite,
+      activityAffordanceSuite,
     ];
 
     const filter = process.env.TESSIK_BROWSER_SUITE?.trim();
