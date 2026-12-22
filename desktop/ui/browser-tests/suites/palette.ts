@@ -225,6 +225,57 @@ async function comboboxActiveDescendant(page: Page): Promise<string | null> {
   return await input.getAttribute("aria-activedescendant");
 }
 
+async function readPaletteAriaState(page: Page) {
+  return await page.evaluate(() => {
+    const input = document.querySelector(".shell-palette-input");
+    const options = Array.from(
+      document.querySelectorAll("[data-palette-command]"),
+    );
+    const selected = options.filter(
+      (option) => option.getAttribute("aria-selected") === "true",
+    );
+    const ariaControls = input?.getAttribute("aria-controls") ?? null;
+    const listboxes = Array.from(
+      document.querySelectorAll('[role="listbox"]'),
+    );
+    const listbox =
+      ariaControls === null
+        ? null
+        : listboxes.find((element) => element.id === ariaControls) ?? null;
+    return {
+      comboboxRole: input?.getAttribute("role") ?? null,
+      ariaExpanded: input?.getAttribute("aria-expanded") ?? null,
+      ariaAutocomplete: input?.getAttribute("aria-autocomplete") ?? null,
+      ariaLabel: input?.getAttribute("aria-label") ?? null,
+      ariaControls,
+      ariaActiveDescendant: input?.getAttribute("aria-activedescendant") ?? null,
+      listboxExists: listbox !== null,
+      listboxId: listbox?.id ?? null,
+      listboxOptionCount:
+        listbox === null
+          ? 0
+          : listbox.querySelectorAll("[data-palette-command]").length,
+      optionRoles: options.map((option) => option.getAttribute("role")),
+      optionIds: options.map((option) => option.id),
+      selectedOptionCount: selected.length,
+      selectedOptionId: selected.length === 1 ? selected[0].id : null,
+      unselectedOptionCount: options.filter(
+        (option) => option.getAttribute("aria-selected") === "false",
+      ).length,
+    };
+  });
+}
+
+async function selectedOptionElementId(page: Page): Promise<string | null> {
+  const selected = page.locator(
+    '[data-palette-command][aria-selected="true"]',
+  );
+  if ((await selected.count()) !== 1) {
+    return null;
+  }
+  return await selected.first().getAttribute("id");
+}
+
 async function waitForSelectedOption(
   page: Page,
   commandId: string,
@@ -652,10 +703,66 @@ export const paletteSuite: BrowserSuite = {
           `descendant=${String(initialDescendant)}`,
         );
 
+        const paletteAria = await readPaletteAriaState(page);
+        checker.check(
+          "expanded-palette-keyboard: palette input exposes combobox ARIA attributes",
+          paletteAria.comboboxRole === "combobox" &&
+            paletteAria.ariaExpanded === "true" &&
+            paletteAria.ariaAutocomplete === "list" &&
+            paletteAria.ariaLabel !== null &&
+            paletteAria.ariaLabel.trim().length > 0,
+          `role=${String(paletteAria.comboboxRole)} expanded=${String(paletteAria.ariaExpanded)} autocomplete=${String(paletteAria.ariaAutocomplete)} label=${JSON.stringify(paletteAria.ariaLabel)}`,
+        );
+        checker.check(
+          "expanded-palette-keyboard: input aria-controls references populated listbox",
+          paletteAria.ariaControls !== null &&
+            paletteAria.ariaControls.length > 0 &&
+            paletteAria.listboxExists &&
+            paletteAria.listboxId === paletteAria.ariaControls &&
+            paletteAria.listboxOptionCount > 0 &&
+            paletteAria.listboxOptionCount === paletteAria.optionIds.length,
+          `controls=${String(paletteAria.ariaControls)} listbox=${String(paletteAria.listboxId)} listboxOptions=${paletteAria.listboxOptionCount} options=${paletteAria.optionIds.length}`,
+        );
+        checker.check(
+          "expanded-palette-keyboard: every palette option has role=option and a unique id",
+          paletteAria.optionRoles.length > 0 &&
+            paletteAria.optionRoles.every((role) => role === "option") &&
+            paletteAria.optionIds.every((id) => id.length > 0) &&
+            new Set(paletteAria.optionIds).size === paletteAria.optionIds.length,
+          `roles=${JSON.stringify(paletteAria.optionRoles)} ids=${JSON.stringify(paletteAria.optionIds)}`,
+        );
+        checker.check(
+          "expanded-palette-keyboard: selected option exposes aria-selected wiring",
+          paletteAria.selectedOptionCount === 1 &&
+            paletteAria.selectedOptionId !== null &&
+            paletteAria.unselectedOptionCount > 0 &&
+            paletteAria.ariaActiveDescendant === paletteAria.selectedOptionId,
+          `selected=${String(paletteAria.selectedOptionId)} selectedCount=${paletteAria.selectedOptionCount} unselected=${paletteAria.unselectedOptionCount} descendant=${String(paletteAria.ariaActiveDescendant)}`,
+        );
+        const initialSelectedOptionId = await selectedOptionElementId(page);
+        checker.check(
+          "expanded-palette-keyboard: aria-activedescendant equals selected option id",
+          initialDescendant !== null &&
+            initialDescendant === initialSelectedOptionId,
+          `descendant=${String(initialDescendant)} selected=${String(initialSelectedOptionId)}`,
+        );
+
         await page.keyboard.press("ArrowDown");
+        const arrowDownSelected = await waitForSelectedOption(
+          page,
+          "destination:tasks",
+        );
         checker.check(
           "expanded-palette-keyboard: ArrowDown moves to second command",
-          await waitForSelectedOption(page, "destination:tasks"),
+          arrowDownSelected,
+        );
+        const arrowDownDescendant = await comboboxActiveDescendant(page);
+        const arrowDownSelectedOptionId = await selectedOptionElementId(page);
+        checker.check(
+          "expanded-palette-keyboard: ArrowDown aria-activedescendant equals selected option id",
+          arrowDownDescendant !== null &&
+            arrowDownDescendant === arrowDownSelectedOptionId,
+          `descendant=${String(arrowDownDescendant)} selected=${String(arrowDownSelectedOptionId)}`,
         );
         await page.keyboard.press("ArrowUp");
         checker.check(
@@ -673,9 +780,17 @@ export const paletteSuite: BrowserSuite = {
           await waitForSelectedOption(page, "destination:cards"),
         );
         await page.keyboard.press("End");
+        const endSelected = await waitForSelectedOption(page, lastOptionId);
         checker.check(
           "expanded-palette-keyboard: End selects last command",
-          await waitForSelectedOption(page, lastOptionId),
+          endSelected,
+        );
+        const endDescendant = await comboboxActiveDescendant(page);
+        const endSelectedOptionId = await selectedOptionElementId(page);
+        checker.check(
+          "expanded-palette-keyboard: End aria-activedescendant equals selected option id",
+          endDescendant !== null && endDescendant === endSelectedOptionId,
+          `descendant=${String(endDescendant)} selected=${String(endSelectedOptionId)}`,
         );
         await page.keyboard.press("Home");
         checker.check(

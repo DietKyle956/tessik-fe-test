@@ -21,18 +21,36 @@ const ACTIVE_DRONE_REASON = "A Drone is active.";
 
 const TASK_CREATED_AT = "2026-12-16T16:50:00.000Z";
 
+const BLOCKER_READY_TASK_ID = "0190d8f0-0000-7000-8000-000000000031";
+const BLOCKER_GATED_TASK_ID = "0190d8f0-0000-7000-8000-000000000032";
+const HELD_ONLY_TASK_ID = "0190d8f0-0000-7000-8000-000000000033";
+const DRONE_ONLY_TASK_ID = "0190d8f0-0000-7000-8000-000000000034";
+const DRONE_RECOVERY_ID = "0190d8f0-0000-7000-8000-000000000035";
+
+interface TaskFixtureLink {
+  id: string;
+  kind: "blocks";
+  subjectTaskId: string;
+  objectTaskId: string;
+}
+
 interface TaskFixtureOverrides {
+  id?: string;
+  key?: string;
+  title?: string;
   status?: string;
   outcome?: string | null;
   settledAt?: string | null;
+  links?: readonly TaskFixtureLink[];
+  held?: boolean;
 }
 
 function buildTaskFixture(overrides: TaskFixtureOverrides = {}) {
   return {
-    id: SEED_IDS.taskBlocked,
+    id: overrides.id ?? SEED_IDS.taskBlocked,
     projectId: SEED_IDS.projectHarbor,
-    key: SEED_TEXT.taskBlockedKey,
-    title: SEED_TEXT.taskBlockedTitle,
+    key: overrides.key ?? SEED_TEXT.taskBlockedKey,
+    title: overrides.title ?? SEED_TEXT.taskBlockedTitle,
     description: "",
     status: overrides.status ?? "open",
     outcome: overrides.outcome ?? null,
@@ -40,8 +58,8 @@ function buildTaskFixture(overrides: TaskFixtureOverrides = {}) {
     parentId: null,
     repoId: null,
     repoName: null,
-    links: [],
-    held: false,
+    links: overrides.links !== undefined ? [...overrides.links] : [],
+    held: overrides.held ?? false,
     curvedLinked: false,
     curvedStatus: null,
     createdAt: TASK_CREATED_AT,
@@ -322,6 +340,95 @@ async function reasonText(
   return (await locator.innerText()).trim();
 }
 
+async function settleReasonKinds(page: Page): Promise<string[]> {
+  return await page
+    .locator("[data-task-settle-reason]")
+    .evaluateAll((elements) =>
+      elements.map(
+        (element) => element.getAttribute("data-task-settle-reason") ?? "",
+      ),
+    );
+}
+
+async function waitForSettleReasonKinds(
+  page: Page,
+  expected: readonly string[],
+): Promise<string[] | null> {
+  const result = await waitForCondition(page, async () => {
+    const actual = await settleReasonKinds(page);
+    if (actual.length !== expected.length) {
+      return false;
+    }
+    for (let index = 0; index < expected.length; index += 1) {
+      if (actual[index] !== expected[index]) {
+        return false;
+      }
+    }
+    return actual;
+  });
+  return result ?? null;
+}
+
+async function checkIsolatedGate(
+  page: Page,
+  checker: Checker,
+  label: string,
+  taskId: string,
+  title: string,
+  expectedReasonKind: string,
+): Promise<void> {
+  const selection = await selectFilterTask(page, "blocked", taskId, title);
+  checker.check(`${label}: blocked filter active`, selection.filterPressed);
+  checker.check(
+    `${label}: task row visible in blocked filter`,
+    selection.rowVisible,
+  );
+  checker.check(`${label}: task selected`, selection.rowSelected);
+  checker.check(`${label}: task detail visible`, selection.detailVisible);
+
+  const buttons = await waitForSettleButtonsDisabled(page);
+  checker.check(
+    `${label}: settle done button disabled`,
+    buttons.done.exists && buttons.done.disabled,
+    `exists=${buttons.done.exists} disabled=${buttons.done.disabled}`,
+  );
+  checker.check(
+    `${label}: settle dropped button disabled`,
+    buttons.dropped.exists && buttons.dropped.disabled,
+    `exists=${buttons.dropped.exists} disabled=${buttons.dropped.disabled}`,
+  );
+  checker.check(
+    `${label}: settle done aria-describedby references explanation`,
+    referencesExplanation(buttons.done.describedBy),
+    `aria-describedby=${JSON.stringify(buttons.done.describedBy)}`,
+  );
+  checker.check(
+    `${label}: settle dropped aria-describedby references explanation`,
+    referencesExplanation(buttons.dropped.describedBy),
+    `aria-describedby=${JSON.stringify(buttons.dropped.describedBy)}`,
+  );
+  checker.check(
+    `${label}: explanation element exists`,
+    await page.evaluate(
+      (id) => document.getElementById(id) !== null,
+      EXPLANATION_ID,
+    ),
+  );
+  checker.check(
+    `${label}: explanation visible`,
+    await waitForVisible(
+      page,
+      `#${EXPLANATION_ID}[data-task-settle-explanation][data-task-settle-gate="blocked"]`,
+    ),
+  );
+  const kinds = await waitForSettleReasonKinds(page, [expectedReasonKind]);
+  checker.check(
+    `${label}: rendered reasons are exactly ${expectedReasonKind}`,
+    kinds !== null,
+    `kinds=${JSON.stringify(await settleReasonKinds(page))}`,
+  );
+}
+
 export const settleGateSuite: BrowserSuite = {
   name: "settle-gate",
   async run(context: BrowserSuiteContext) {
@@ -546,7 +653,220 @@ export const settleGateSuite: BrowserSuite = {
       },
     );
 
-    // 3. Terminal task renders no task actions or settle buttons.
+    // 3. Isolated gate causes classify in the blocked filter with exactly one reason each.
+    await withApp(
+      context,
+      checker,
+      "isolated-gates",
+      {
+        hubTasks: [
+          buildTaskFixture({
+            id: BLOCKER_READY_TASK_ID,
+            key: "HARBOR-10",
+            title: "Ready blocker task",
+          }),
+          buildTaskFixture({
+            id: BLOCKER_GATED_TASK_ID,
+            key: "HARBOR-11",
+            title: "Blocker gated task",
+            links: [
+              {
+                id: `blocks:${BLOCKER_READY_TASK_ID}:${BLOCKER_GATED_TASK_ID}`,
+                kind: "blocks",
+                subjectTaskId: BLOCKER_READY_TASK_ID,
+                objectTaskId: BLOCKER_GATED_TASK_ID,
+              },
+            ],
+          }),
+          buildTaskFixture({
+            id: HELD_ONLY_TASK_ID,
+            key: "HARBOR-12",
+            title: "Held only task",
+            held: true,
+          }),
+          buildTaskFixture({
+            id: DRONE_ONLY_TASK_ID,
+            key: "HARBOR-13",
+            title: "Drone only task",
+          }),
+        ],
+        hubDrones: [
+          {
+            id: DRONE_RECOVERY_ID,
+            taskId: DRONE_ONLY_TASK_ID,
+            status: "running",
+            modelRole: "builder",
+            report: null,
+            evidence: null,
+            createdAt: TASK_CREATED_AT,
+            updatedAt: TASK_CREATED_AT,
+          },
+        ],
+      },
+      async ({ page }) => {
+        checker.check(
+          "isolated-gates: rail opens Tasks",
+          await openTasks(page),
+        );
+        await checkIsolatedGate(
+          page,
+          checker,
+          "isolated-blocker",
+          BLOCKER_GATED_TASK_ID,
+          "Blocker gated task",
+          "blocker",
+        );
+        await checkIsolatedGate(
+          page,
+          checker,
+          "isolated-hold",
+          HELD_ONLY_TASK_ID,
+          "Held only task",
+          "hold",
+        );
+        await checkIsolatedGate(
+          page,
+          checker,
+          "isolated-active-drone",
+          DRONE_ONLY_TASK_ID,
+          "Drone only task",
+          "activeDrone",
+        );
+      },
+    );
+
+    // 4. Cancelling the active drone restores settle readiness and removes the explanation.
+    await withApp(
+      context,
+      checker,
+      "drone-readiness-recovery",
+      {
+        hubTasks: [
+          buildTaskFixture({
+            id: DRONE_ONLY_TASK_ID,
+            key: "HARBOR-13",
+            title: "Drone only task",
+          }),
+        ],
+        hubDrones: [
+          {
+            id: DRONE_RECOVERY_ID,
+            taskId: DRONE_ONLY_TASK_ID,
+            status: "running",
+            modelRole: "builder",
+            report: null,
+            evidence: null,
+            createdAt: TASK_CREATED_AT,
+            updatedAt: TASK_CREATED_AT,
+          },
+        ],
+      },
+      async ({ page }) => {
+        checker.check(
+          "drone-recovery: rail opens Tasks",
+          await openTasks(page),
+        );
+        await checkIsolatedGate(
+          page,
+          checker,
+          "drone-recovery-gated",
+          DRONE_ONLY_TASK_ID,
+          "Drone only task",
+          "activeDrone",
+        );
+
+        await page.locator("[data-task-cancel-drone]").first().click();
+        checker.check(
+          "drone-recovery: cancel confirmation visible",
+          await waitForVisible(page, "[data-task-cancel-drone-confirm]"),
+        );
+        await page.locator("[data-task-cancel-drone-confirm]").first().click();
+
+        const readySelection = await selectFilterTask(
+          page,
+          "ready",
+          DRONE_ONLY_TASK_ID,
+          "Drone only task",
+        );
+        checker.check(
+          "drone-recovery: ready filter active after cancel",
+          readySelection.filterPressed,
+        );
+        checker.check(
+          "drone-recovery: task row visible in ready filter after cancel",
+          readySelection.rowVisible,
+        );
+        checker.check(
+          "drone-recovery: task selected in ready filter after cancel",
+          readySelection.rowSelected,
+        );
+        checker.check(
+          "drone-recovery: task detail visible after cancel",
+          readySelection.detailVisible,
+        );
+
+        const recovered = await waitForCondition<SettleButtonsState>(
+          page,
+          async () => {
+            const explanationCount = await page
+              .locator("[data-task-settle-explanation]")
+              .count();
+            if (explanationCount !== 0) {
+              return false;
+            }
+            const reasons = await settleReasonKinds(page);
+            if (reasons.length !== 0) {
+              return false;
+            }
+            const done = await settleButtonState(
+              page,
+              "[data-task-settle-done]",
+            );
+            const dropped = await settleButtonState(
+              page,
+              "[data-task-settle-dropped]",
+            );
+            if (
+              !done.exists ||
+              !dropped.exists ||
+              done.disabled ||
+              dropped.disabled ||
+              done.describedBy !== null ||
+              dropped.describedBy !== null
+            ) {
+              return false;
+            }
+            return { done, dropped };
+          },
+        );
+        checker.check(
+          "drone-recovery: explanation absent after cancel",
+          recovered !== null,
+          "settle explanation or activeDrone reason still present",
+        );
+        checker.check(
+          "drone-recovery: settle done enabled without aria-describedby",
+          recovered !== null &&
+            recovered.done.exists &&
+            !recovered.done.disabled &&
+            recovered.done.describedBy === null,
+        );
+        checker.check(
+          "drone-recovery: settle dropped enabled without aria-describedby",
+          recovered !== null &&
+            recovered.dropped.exists &&
+            !recovered.dropped.disabled &&
+            recovered.dropped.describedBy === null,
+        );
+        checker.check(
+          "drone-recovery: activeDrone reason gone",
+          (await reasonText(page, "activeDrone")) === null,
+          "data-task-settle-reason=activeDrone still present",
+        );
+      },
+    );
+
+    // 5. Terminal task renders no task actions or settle buttons.
     await withApp(
       context,
       checker,

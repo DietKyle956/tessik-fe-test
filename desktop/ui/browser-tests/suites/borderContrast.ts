@@ -22,6 +22,16 @@ interface ColorTokens {
   subtle: string;
   accent: string;
   error: string;
+  canvas: string;
+  panel: string;
+  elevated: string;
+}
+
+interface RgbColor {
+  r: number;
+  g: number;
+  b: number;
+  a: number;
 }
 
 interface BorderInfo {
@@ -94,6 +104,62 @@ async function waitForShellView(page: Page, view: string): Promise<boolean> {
   return await waitForVisible(page, `[data-shell-view="${view}"]`);
 }
 
+function parseRgb(color: string): RgbColor | null {
+  const match =
+    /^rgba?\(\s*([0-9.]+)\s*[,\s]\s*([0-9.]+)\s*[,\s]\s*([0-9.]+)(?:\s*[,\s/]\s*([0-9.]+%?))?\s*\)$/i.exec(
+      color.trim(),
+    );
+  if (match === null) {
+    return null;
+  }
+  const r = Number(match[1]);
+  const g = Number(match[2]);
+  const b = Number(match[3]);
+  const alphaPart = match[4];
+  const a =
+    alphaPart === undefined
+      ? 1
+      : alphaPart.endsWith("%")
+        ? Number(alphaPart.slice(0, -1)) / 100
+        : Number(alphaPart);
+  if (
+    !Number.isFinite(r) ||
+    !Number.isFinite(g) ||
+    !Number.isFinite(b) ||
+    !Number.isFinite(a)
+  ) {
+    return null;
+  }
+  return { r, g, b, a };
+}
+
+function relativeLuminance(color: RgbColor): number {
+  const linearize = (channel: number): number => {
+    const normalized = channel / 255;
+    return normalized <= 0.03928
+      ? normalized / 12.92
+      : Math.pow((normalized + 0.055) / 1.055, 2.4);
+  };
+  return (
+    0.2126 * linearize(color.r) +
+    0.7152 * linearize(color.g) +
+    0.0722 * linearize(color.b)
+  );
+}
+
+function contrastRatio(foreground: string, background: string): number | null {
+  const fg = parseRgb(foreground);
+  const bg = parseRgb(background);
+  if (fg === null || bg === null) {
+    return null;
+  }
+  const fgLuminance = relativeLuminance(fg);
+  const bgLuminance = relativeLuminance(bg);
+  const lighter = Math.max(fgLuminance, bgLuminance);
+  const darker = Math.min(fgLuminance, bgLuminance);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
 async function readTokens(page: Page): Promise<ColorTokens> {
   return await page.evaluate(() => {
     const probe = document.createElement("div");
@@ -106,11 +172,18 @@ async function readTokens(page: Page): Promise<ColorTokens> {
       probe.style.borderTop = `1px solid var(${token})`;
       return getComputedStyle(probe).borderTopColor;
     };
+    const resolveSurface = (token: string): string => {
+      probe.style.backgroundColor = `var(${token})`;
+      return getComputedStyle(probe).backgroundColor;
+    };
     const tokens = {
       strong: resolve("--border-strong"),
       subtle: resolve("--border-subtle"),
       accent: resolve("--accent-primary"),
       error: resolve("--state-error"),
+      canvas: resolveSurface("--surface-canvas"),
+      panel: resolveSurface("--surface-panel"),
+      elevated: resolveSurface("--surface-elevated"),
     };
     probe.remove();
     return tokens;
@@ -138,6 +211,31 @@ function checkTokens(checker: Checker, tokens: ColorTokens): void {
     tokens.error.length > 0,
     `got ${tokens.error}`,
   );
+
+  const surfaces: Array<[string, string]> = [
+    ["--surface-canvas", tokens.canvas],
+    ["--surface-panel", tokens.panel],
+    ["--surface-elevated", tokens.elevated],
+  ];
+  for (const [name, value] of surfaces) {
+    const parsed = parseRgb(value);
+    checker.check(
+      `control-boundary: ${name} resolves`,
+      parsed !== null && parsed.a > 0,
+      `got ${value}`,
+    );
+  }
+
+  for (const [name, value] of surfaces) {
+    const ratio = contrastRatio(tokens.strong, value);
+    checker.check(
+      `control-boundary: --border-strong contrast against ${name} is >= 3:1`,
+      ratio !== null && ratio >= 3,
+      ratio === null
+        ? `unable to parse ${tokens.strong} against ${value}`
+        : `ratio=${ratio.toFixed(2)}:1`,
+    );
+  }
 }
 
 async function resolveTokens(
@@ -255,6 +353,73 @@ async function checkSelectorBorder(
   checkBorder(checker, label, info, expected, tokenName, options);
 }
 
+async function readEffectiveBackground(
+  page: Page,
+  selector: string,
+  fallback: string,
+): Promise<string> {
+  return await page.evaluate(
+    ({ target, fallbackColor }) => {
+      const element = document.querySelector(target);
+      if (!(element instanceof HTMLElement)) {
+        return fallbackColor;
+      }
+      const isOpaque = (color: string): boolean => {
+        const match = /^rgba?\(([^)]+)\)$/i.exec(color.trim());
+        if (match === null) {
+          return false;
+        }
+        const parts = match[1].split(/[\s,/]+/).filter((part) => part.length > 0);
+        if (parts.length < 3) {
+          return false;
+        }
+        if (parts.length < 4) {
+          return true;
+        }
+        const alphaRaw = parts[3];
+        const alpha = alphaRaw.endsWith("%")
+          ? Number(alphaRaw.slice(0, -1)) / 100
+          : Number(alphaRaw);
+        return Number.isFinite(alpha) && alpha >= 1;
+      };
+      let current: Element | null = element;
+      while (current !== null) {
+        const background = getComputedStyle(current).backgroundColor;
+        if (isOpaque(background)) {
+          return background;
+        }
+        current = current.parentElement;
+      }
+      return fallbackColor;
+    },
+    { target: selector, fallbackColor: fallback },
+  );
+}
+
+async function checkControlContrast(
+  page: Page,
+  checker: Checker,
+  label: string,
+  selector: string,
+  tokens: ColorTokens,
+): Promise<void> {
+  await waitForVisible(page, selector);
+  const info = await readBorder(page, selector);
+  const background = await readEffectiveBackground(
+    page,
+    selector,
+    tokens.panel,
+  );
+  const ratio = contrastRatio(info.color, background);
+  checker.check(
+    `control-boundary: ${label} border contrast against effective background is >= 3:1`,
+    info.found && info.visible && ratio !== null && ratio >= 3,
+    ratio === null
+      ? `border=${JSON.stringify(info.color)} background=${JSON.stringify(background)}`
+      : `border=${info.color} background=${background} ratio=${ratio.toFixed(2)}:1`,
+  );
+}
+
 function checkHandleErrors(
   handle: AppPageHandle,
   checker: Checker,
@@ -346,6 +511,13 @@ export const controlBoundarySuite: BrowserSuite = {
           tokens.strong,
           "border-strong",
         );
+        await checkControlContrast(
+          page,
+          checker,
+          "select[data-project-focus]",
+          "select[data-project-focus]",
+          tokens,
+        );
 
         await waitForVisible(page, "button[data-open-conversation]");
         const conversationPressed = await page
@@ -364,6 +536,13 @@ export const controlBoundarySuite: BrowserSuite = {
           "button[data-open-conversation]",
           tokens.strong,
           "border-strong",
+        );
+        await checkControlContrast(
+          page,
+          checker,
+          "button[data-open-conversation]",
+          "button[data-open-conversation]",
+          tokens,
         );
 
         await checkSelectorBorder(
@@ -404,6 +583,13 @@ export const controlBoundarySuite: BrowserSuite = {
           ".cards-history-toggle",
           tokens.strong,
           "border-strong",
+        );
+        await checkControlContrast(
+          page,
+          checker,
+          ".cards-history-toggle",
+          ".cards-history-toggle",
+          tokens,
         );
         await checkSelectorBorder(
           page,
@@ -608,6 +794,13 @@ export const controlBoundarySuite: BrowserSuite = {
           tokens.strong,
           "border-strong",
         );
+        await checkControlContrast(
+          page,
+          checker,
+          '.tasks-filter[data-task-filter="ready"]',
+          '.tasks-filter[data-task-filter="ready"]',
+          tokens,
+        );
         await checkSelectorBorder(
           page,
           checker,
@@ -734,6 +927,13 @@ export const controlBoundarySuite: BrowserSuite = {
           tokens.strong,
           "border-strong",
         );
+        await checkControlContrast(
+          page,
+          checker,
+          "button.activity-line",
+          "button.activity-line",
+          tokens,
+        );
 
         const nonLastCount = await page
           .locator(".activity-item:not(:last-child)")
@@ -792,6 +992,13 @@ export const controlBoundarySuite: BrowserSuite = {
           "textarea[data-composer-input]",
           tokens.strong,
           "border-strong",
+        );
+        await checkControlContrast(
+          page,
+          checker,
+          "textarea[data-composer-input]",
+          "textarea[data-composer-input]",
+          tokens,
         );
         await checkSelectorBorder(
           page,
@@ -868,6 +1075,13 @@ export const controlBoundarySuite: BrowserSuite = {
           '[data-settings-tab="general"]',
           tokens.strong,
           "border-strong",
+        );
+        await checkControlContrast(
+          page,
+          checker,
+          '[data-settings-tab="general"]',
+          '[data-settings-tab="general"]',
+          tokens,
         );
         await checkSelectorBorder(
           page,
@@ -1039,6 +1253,13 @@ export const controlBoundarySuite: BrowserSuite = {
           "[data-content-toggle]",
           tokens.strong,
           "border-strong",
+        );
+        await checkControlContrast(
+          page,
+          checker,
+          "[data-content-toggle]",
+          "[data-content-toggle]",
+          tokens,
         );
       },
     );

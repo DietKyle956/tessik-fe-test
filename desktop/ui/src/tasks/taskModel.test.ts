@@ -828,6 +828,109 @@ describe("settle readiness gate", () => {
     });
   });
 
+  test("updates the gate from current readiness facts as each blocker clears", () => {
+    const task = makeTask({ id: "t1" });
+    const blockerLink = {
+      id: "link-1",
+      kind: "blocks" as const,
+      subjectTaskId: "t2",
+      objectTaskId: "t1",
+    };
+    const openBlocker = makeTask({ id: "t2", links: [blockerLink] });
+
+    const blockedReadiness = deriveTaskReadiness(
+      task,
+      [task, openBlocker],
+      [],
+    );
+    expect(blockedReadiness.blocked).toBe(true);
+    expect(blockedReadiness.reasons.unresolvedBlockerIds).toEqual(["t2"]);
+    expect(deriveSettleGate(blockedReadiness)).toEqual({
+      allowed: false,
+      unresolvedBlockerIds: ["t2"],
+      hold: false,
+      activeDrone: false,
+    });
+
+    for (const closedStatus of ["done", "dropped"] as const) {
+      const closedBlocker = makeTask({
+        id: "t2",
+        status: closedStatus,
+        outcome: closedStatus,
+        links: [blockerLink],
+      });
+      const clearedReadiness = deriveTaskReadiness(
+        task,
+        [task, closedBlocker],
+        [],
+      );
+      expect(clearedReadiness.blocked).toBe(false);
+      expect(clearedReadiness.reasons.unresolvedBlockerIds).toEqual([]);
+      expect(deriveSettleGate(clearedReadiness)).toEqual({
+        allowed: true,
+        unresolvedBlockerIds: [],
+        hold: false,
+        activeDrone: false,
+      });
+    }
+
+    const heldTask = makeTask({ id: "t1", held: true });
+    const heldReadiness = deriveTaskReadiness(heldTask, [heldTask], []);
+    expect(heldReadiness.reasons.hold).toBe(true);
+    expect(deriveSettleGate(heldReadiness)).toEqual({
+      allowed: false,
+      unresolvedBlockerIds: [],
+      hold: true,
+      activeDrone: false,
+    });
+
+    const releasedTask = makeTask({ id: "t1", held: false });
+    const releasedReadiness = deriveTaskReadiness(
+      releasedTask,
+      [releasedTask],
+      [],
+    );
+    expect(releasedReadiness.reasons.hold).toBe(false);
+    expect(deriveSettleGate(releasedReadiness)).toEqual({
+      allowed: true,
+      unresolvedBlockerIds: [],
+      hold: false,
+      activeDrone: false,
+    });
+
+    const runningDrone = makeDrone({
+      id: "d1",
+      taskId: "t1",
+      status: "running",
+    });
+    const runningReadiness = deriveTaskReadiness(task, [task], [runningDrone]);
+    expect(runningReadiness.activeDrone).toBe(true);
+    expect(deriveSettleGate(runningReadiness)).toEqual({
+      allowed: false,
+      unresolvedBlockerIds: [],
+      hold: false,
+      activeDrone: true,
+    });
+
+    const cancelledDrone = makeDrone({
+      id: "d1",
+      taskId: "t1",
+      status: "cancelled",
+    });
+    const cancelledReadiness = deriveTaskReadiness(
+      task,
+      [task],
+      [cancelledDrone],
+    );
+    expect(cancelledReadiness.activeDrone).toBe(false);
+    expect(deriveSettleGate(cancelledReadiness)).toEqual({
+      allowed: true,
+      unresolvedBlockerIds: [],
+      hold: false,
+      activeDrone: false,
+    });
+  });
+
   test("copies the readiness blocker array without sharing or mutating it", () => {
     const blockers = ["t2"];
     const readiness = {

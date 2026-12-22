@@ -521,6 +521,90 @@ describe("reduceShellState", () => {
     ).toBe(reconciled);
   });
 
+  test("preserves per-destination view state slices across destination switches", () => {
+    let state = createShellState();
+    state = reduceShellState(state, {
+      type: "patchCardsView",
+      patch: {
+        historyMode: true,
+        openSelectedId: "card-open",
+        historySelectedId: "card-history",
+        findOpen: true,
+        findQuery: "needle",
+        findIndex: 2,
+      },
+    });
+    state = reduceShellState(state, {
+      type: "patchTasksView",
+      patch: {
+        filter: "active",
+        selectedTaskId: "task-1",
+        activeTab: "timeline",
+      },
+    });
+    state = reduceShellState(state, {
+      type: "patchConversationView",
+      patch: { scrollTop: 240, pinnedToBottom: false },
+    });
+
+    const viewStateBeforeNavigate = state.viewState;
+
+    for (const destination of ["cards", "tasks", "activity"] as const) {
+      state = reduceShellState(state, { type: "navigate", destination });
+      expect(state.view).toBe(destination);
+      expect(state.viewState.cards).toBe(viewStateBeforeNavigate.cards);
+      expect(state.viewState.tasks).toBe(viewStateBeforeNavigate.tasks);
+      expect(state.viewState.conversation).toBe(
+        viewStateBeforeNavigate.conversation,
+      );
+    }
+
+    state = reduceShellState(state, {
+      type: "navigate",
+      destination: "settings",
+      settingsSection: "providers",
+    });
+    expect(state.view).toBe("settings");
+    expect(state.settingsSection).toBe("providers");
+    expect(state.viewState.settings).toEqual({ section: "providers" });
+    expect(state.viewState.cards).toBe(viewStateBeforeNavigate.cards);
+    expect(state.viewState.tasks).toBe(viewStateBeforeNavigate.tasks);
+    expect(state.viewState.conversation).toBe(
+      viewStateBeforeNavigate.conversation,
+    );
+
+    state = reduceShellState(state, { type: "openConversation" });
+    expect(state.view).toBe("conversation");
+    expect(state.returnDestination).toBe("settings");
+    expect(state.viewState.cards).toBe(viewStateBeforeNavigate.cards);
+    expect(state.viewState.tasks).toBe(viewStateBeforeNavigate.tasks);
+    expect(state.viewState.conversation).toBe(
+      viewStateBeforeNavigate.conversation,
+    );
+
+    state = reduceShellState(state, { type: "navigate", destination: "cards" });
+    expect(state.view).toBe("cards");
+    expect(state.settingsSection).toBe("providers");
+    expect(state.viewState.settings).toEqual({ section: "providers" });
+    expect(state.viewState.cards).toEqual({
+      historyMode: true,
+      openSelectedId: "card-open",
+      historySelectedId: "card-history",
+      findOpen: true,
+      findQuery: "needle",
+      findIndex: 2,
+    });
+    expect(state.viewState.tasks).toEqual({
+      filter: "active",
+      selectedTaskId: "task-1",
+      activeTab: "timeline",
+    });
+    expect(state.viewState.conversation).toEqual({
+      scrollTop: 240,
+      pinnedToBottom: false,
+    });
+  });
+
   test("does not mutate the input state", () => {
     const state = Object.freeze({
       view: "cards" as const,
