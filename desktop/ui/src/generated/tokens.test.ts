@@ -28,7 +28,7 @@ const PALETTE = {
   panel: "#1c1b1a",
   elevated: "#282726",
   line: "#343331",
-  lineStrong: "#575653",
+  lineStrong: "#7a7873",
   fg: "#e6dcc6",
   fgSecondary: "#b7b5ac",
   fgMuted: "#878580",
@@ -412,6 +412,20 @@ describe("WCAG 2.2 AA contrast", () => {
     for (const surface of Object.values(surfaces)) {
       expect(contrastRatio(ring, surface)).toBeGreaterThanOrEqual(3);
     }
+  });
+
+  test("control boundary token meets 3:1 against all three surfaces", () => {
+    const controlBoundary = variableValue("--border-strong");
+    expect(controlBoundary).toBe(PALETTE.lineStrong);
+    for (const surface of Object.values(surfaces)) {
+      expect(contrastRatio(controlBoundary, surface)).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  test("subtle border remains the palette line token below control contrast", () => {
+    const subtle = variableValue("--border-subtle");
+    expect(subtle).toBe(PALETTE.line);
+    expect(contrastRatio(subtle, surfaces.panel)).toBeLessThan(3);
   });
 });
 

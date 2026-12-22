@@ -132,7 +132,7 @@ body {
   padding: var(--space-2) var(--space-3);
   background: transparent;
   color: var(--text-secondary);
-  border: var(--border-width) solid transparent;
+  border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-control);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-body);
@@ -318,7 +318,7 @@ body {
   padding: var(--space-1) var(--space-2);
   background: var(--surface-elevated);
   color: var(--text-primary);
-  border: var(--border-width) solid var(--border-subtle);
+  border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-control);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-metadata);
@@ -341,7 +341,7 @@ body {
   padding: var(--space-1) var(--space-3);
   background: var(--surface-elevated);
   color: var(--text-secondary);
-  border: var(--border-width) solid var(--border-subtle);
+  border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-control);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-body);
@@ -373,7 +373,7 @@ body {
   padding: var(--space-1) var(--space-2);
   background: var(--surface-elevated);
   color: var(--text-secondary);
-  border: var(--border-width) solid var(--border-subtle);
+  border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-control);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-metadata);
@@ -443,7 +443,7 @@ body {
   padding: 0;
   background: var(--surface-elevated);
   color: var(--text-secondary);
-  border: var(--border-width) solid var(--border-subtle);
+  border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-control);
   cursor: pointer;
   transition:
@@ -669,7 +669,7 @@ body {
   width: min(100%, calc(var(--space-8) * 18));
   padding: var(--space-3);
   background: var(--surface-panel);
-  border: var(--border-width) solid var(--border-subtle);
+  border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-panel);
   pointer-events: auto;
 }
@@ -688,7 +688,7 @@ body {
   padding: var(--space-2) var(--space-3);
   background: var(--surface-elevated);
   color: var(--text-primary);
-  border: var(--border-width) solid var(--border-subtle);
+  border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-control);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-body);
@@ -819,7 +819,7 @@ body {
   padding: var(--space-1) var(--space-3);
   background: var(--surface-elevated);
   color: var(--text-secondary);
-  border: var(--border-width) solid var(--border-subtle);
+  border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-control);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-metadata);
@@ -896,7 +896,7 @@ body {
   padding: var(--space-2) calc(var(--space-8) + var(--space-2)) var(--space-2) var(--space-3);
   background: var(--surface-elevated);
   color: var(--text-primary);
-  border: var(--border-width) solid var(--border-subtle);
+  border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-control);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-body);
@@ -919,7 +919,7 @@ body {
   padding: 0;
   background: transparent;
   color: var(--text-secondary);
-  border: var(--border-width) solid transparent;
+  border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-control);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-title);
@@ -1071,7 +1071,7 @@ body {
   padding: var(--space-1) var(--space-2);
   background: var(--surface-panel);
   color: var(--text-secondary);
-  border: var(--border-width) solid var(--border-subtle);
+  border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-control);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-body);
@@ -1136,7 +1136,7 @@ body {
   gap: var(--space-1);
   padding: var(--space-1);
   background: var(--surface-panel);
-  border: var(--border-width) solid var(--border-subtle);
+  border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-control);
   pointer-events: auto;
 }
@@ -1147,7 +1147,7 @@ body {
   padding: var(--space-1) var(--space-2);
   background: var(--surface-elevated);
   color: var(--text-primary);
-  border: var(--border-width) solid var(--border-subtle);
+  border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-control);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-body);
@@ -1674,7 +1674,7 @@ body {
   padding: var(--space-2) var(--space-3);
   background: var(--surface-elevated);
   color: var(--text-primary);
-  border: var(--border-width) solid var(--border-subtle);
+  border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-control);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-body);
@@ -1732,7 +1732,7 @@ body {
   padding: var(--space-2) var(--space-3);
   background: var(--surface-elevated);
   color: var(--text-primary);
-  border: var(--border-width) solid var(--border-subtle);
+  border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-control);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-body);
@@ -2011,7 +2011,7 @@ body {
   padding: var(--space-1) var(--space-2);
   background: transparent;
   color: var(--text-secondary);
-  border: var(--border-width) solid var(--border-subtle);
+  border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-control);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-body);
@@ -2067,7 +2067,7 @@ body {
   padding: var(--space-2);
   background: transparent;
   color: var(--text-secondary);
-  border: var(--border-width) solid transparent;
+  border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-control);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-body);
@@ -2200,7 +2200,7 @@ body {
   padding: var(--space-2) var(--space-3);
   background: transparent;
   color: var(--text-secondary);
-  border: var(--border-width) solid transparent;
+  border: var(--border-width) solid var(--border-strong);
   border-bottom: none;
   border-radius: var(--radius-control) var(--radius-control) 0 0;
   font-family: var(--font-family-sans);
@@ -2221,7 +2221,7 @@ body {
 .tasks-tab[aria-selected="true"] {
   background: var(--surface-elevated);
   color: var(--text-primary);
-  border-color: var(--border-subtle);
+  border-color: var(--border-strong);
 }
 
 .tasks-panel {
@@ -2368,7 +2368,7 @@ body {
   padding: var(--space-1) var(--space-3);
   background: var(--surface-elevated);
   color: var(--text-primary);
-  border: var(--border-width) solid var(--border-subtle);
+  border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-control);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-body);
@@ -2407,7 +2407,7 @@ body {
   padding: var(--space-2);
   background: var(--surface-canvas);
   color: var(--text-primary);
-  border: var(--border-width) solid var(--border-subtle);
+  border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-control);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-body);
@@ -2836,6 +2836,7 @@ body {
 }
 
 button.activity-line {
+  border-color: var(--border-strong);
   cursor: pointer;
   transition:
     background var(--motion-duration-fast) var(--motion-easing),
@@ -2846,7 +2847,7 @@ button.activity-line {
 button.activity-line:hover {
   background: var(--surface-elevated);
   color: var(--text-primary);
-  border-color: var(--border-subtle);
+  border-color: var(--border-strong);
 }
 
 .activity-line:focus-visible,
@@ -2892,7 +2893,7 @@ button.activity-line:hover {
   padding: var(--space-1) var(--space-3);
   background: var(--surface-elevated);
   color: var(--text-primary);
-  border: var(--border-width) solid var(--border-subtle);
+  border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-control);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-body);
@@ -3151,7 +3152,7 @@ button.activity-line:hover {
   padding: var(--space-1) var(--space-3);
   background: var(--surface-elevated);
   color: var(--text-primary);
-  border: var(--border-width) solid var(--border-subtle);
+  border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-control);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-body);
@@ -3237,7 +3238,7 @@ button.activity-line:hover {
   padding: var(--space-1) var(--space-2);
   background: var(--surface-panel);
   color: var(--text-secondary);
-  border: var(--border-width) solid var(--border-subtle);
+  border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-control);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-metadata);
@@ -3309,7 +3310,7 @@ button.activity-line:hover {
   padding: var(--space-2) var(--space-3);
   background: transparent;
   color: var(--text-secondary);
-  border: var(--border-width) solid transparent;
+  border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-control);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-body);
@@ -3331,7 +3332,7 @@ button.activity-line:hover {
 .settings-subnav-tab[aria-selected="true"] {
   background: var(--surface-elevated);
   color: var(--text-primary);
-  border-color: var(--border-subtle);
+  border-color: var(--border-strong);
 }
 
 .settings-subnav-tab[aria-selected="true"]::before {
@@ -3429,7 +3430,7 @@ button.activity-line:hover {
   padding: var(--space-1) var(--space-2);
   background: var(--surface-canvas);
   color: var(--text-primary);
-  border: var(--border-width) solid var(--border-subtle);
+  border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-control);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-body);
@@ -3473,7 +3474,7 @@ button.activity-line:hover {
   padding: var(--space-1) var(--space-3);
   background: var(--surface-elevated);
   color: var(--text-primary);
-  border: var(--border-width) solid var(--border-subtle);
+  border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-control);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-body);
@@ -3574,7 +3575,7 @@ button.activity-line:hover {
   padding: var(--space-2) var(--space-3);
   background: var(--surface-elevated);
   color: var(--text-primary);
-  border: var(--border-width) solid var(--border-subtle);
+  border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-control);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-body);
@@ -3962,6 +3963,7 @@ button.activity-line:hover {
 
 .card-scope-button {
   appearance: none;
+  border-color: var(--border-strong);
   cursor: pointer;
   transition:
     border-color var(--motion-duration-fast) var(--motion-easing),
