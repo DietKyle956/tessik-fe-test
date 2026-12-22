@@ -932,7 +932,7 @@ export function CardHostChrome({
               ) : null}
               {sessionId !== null ? (
                 <span
-                  className="card-chip card-scope"
+                  className="card-meta-item card-scope-metadata"
                   data-scope-conversation=""
                 >
                   {getMessage("cards.scope.conversation")}

@@ -481,15 +481,6 @@ export const controlBoundarySuite: BrowserSuite = {
         await checkSelectorBorder(
           page,
           checker,
-          "span[data-scope-conversation]",
-          "span[data-scope-conversation]",
-          tokens.subtle,
-          "border-subtle",
-        );
-
-        await checkSelectorBorder(
-          page,
-          checker,
           '[data-card-action="action_retry"]',
           '[data-card-action="action_retry"]',
           tokens.strong,

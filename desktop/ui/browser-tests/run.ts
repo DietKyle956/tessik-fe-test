@@ -25,6 +25,7 @@ import { settleGateSuite } from "./suites/settleGate";
 import { controlBoundarySuite } from "./suites/borderContrast";
 import { targetSizesSuite } from "./suites/targetSizes";
 import { activityAffordanceSuite } from "./suites/activityAffordance";
+import { cardConversationMetadataSuite } from "./suites/cardConversationMetadata";
 
 const uiRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const appConfig = path.join(uiRoot, "vite.config.ts");
@@ -163,6 +164,7 @@ async function main(): Promise<number> {
       controlBoundarySuite,
       targetSizesSuite,
       activityAffordanceSuite,
+      cardConversationMetadataSuite,
     ];
 
     const filter = process.env.TESSIK_BROWSER_SUITE?.trim();

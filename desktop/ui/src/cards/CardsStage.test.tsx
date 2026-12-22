@@ -1292,8 +1292,12 @@ describe("CardHostChrome human scope chips", () => {
       formatMessage("cards.scope.drone", { task: "T-1 Fix pipeline" }),
     );
     expect(html).toMatch(
-      /<span(?=[^>]*data-scope-conversation="")[^>]*>[^<]*<\/span>/,
+      /<span(?=[^>]*data-scope-conversation="")(?=[^>]*class="card-meta-item card-scope-metadata")[^>]*>Conversation<\/span>/,
     );
+    expect(html).not.toMatch(
+      /<span(?=[^>]*data-scope-conversation="")[^>]*(?:card-chip|card-scope-button)[^>]*>/,
+    );
+    expect(html).not.toContain("s3");
   });
 
   test("uses generic fallbacks for unknown refs and never renders raw ids", () => {
