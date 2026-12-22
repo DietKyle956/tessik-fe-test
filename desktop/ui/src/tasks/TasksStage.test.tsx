@@ -8,6 +8,7 @@ import {
 } from "../contract/generated";
 import type { CardEvidence } from "../cards/cardWire";
 import { formatMessage, getMessage } from "../generated/messages";
+import type { TaskNavigationRequest } from "../shell/navigationTarget";
 import type { ProjectOption } from "../shell/shellData";
 import TasksStage, { TaskDetailChrome } from "./TasksStage";
 import type {
@@ -481,6 +482,118 @@ describe("TasksStage list and filters", () => {
     );
     expect(html).not.toContain("tasks-overview-title");
     expect(html.split('class="tasks-detail-title"').length - 1).toBe(1);
+  });
+
+  test("selected task outside project focus renders the select hint and no detail", () => {
+    const alpha = makeTask({
+      id: "alpha-task",
+      key: "TSK-1",
+      title: "Alpha task",
+      projectId: "p1",
+    });
+    const beta = makeTask({
+      id: "beta-task",
+      key: "TSK-2",
+      title: "Beta task",
+      projectId: "p2",
+    });
+    const html = renderToStaticMarkup(
+      <TasksStage
+        tasks={[alpha, beta]}
+        drones={[]}
+        cards={[]}
+        projects={PROJECTS}
+        projectFocus="p1"
+        initialSelectedTaskId={beta.id}
+      />,
+    );
+
+    expect(html).toContain('data-task-select-hint=""');
+    expect(html).not.toContain('data-task-detail=""');
+    expect(html).not.toContain('data-task-selected=""');
+    expect(html).not.toContain('aria-current="true"');
+  });
+
+  test("nonexistent initial selection renders the select hint and no detail", () => {
+    const { ready, active, blocked, closed, drones } = seedFilterTasks();
+    const html = renderToStaticMarkup(
+      <TasksStage
+        tasks={[ready, active, blocked, closed]}
+        drones={drones}
+        cards={[]}
+        projects={PROJECTS}
+        projectFocus={null}
+        initialSelectedTaskId="missing-task"
+      />,
+    );
+
+    expect(html).toContain('data-task-select-hint=""');
+    expect(html).not.toContain('data-task-detail=""');
+    expect(html).not.toContain('aria-current="true"');
+  });
+
+  test("initial navigationRequest overrides initial filter, selection, and tab", () => {
+    const { ready, active, blocked, closed, drones } = seedFilterTasks();
+    const request: TaskNavigationRequest = {
+      requestId: 1,
+      filter: "closed",
+      selectedTaskId: closed.id,
+      activeTab: "drones",
+    };
+    const html = renderToStaticMarkup(
+      <TasksStage
+        tasks={[ready, active, blocked, closed]}
+        drones={drones}
+        cards={[]}
+        projects={PROJECTS}
+        projectFocus={null}
+        initialFilter="ready"
+        initialSelectedTaskId={ready.id}
+        initialTab="overview"
+        navigationRequest={request}
+      />,
+    );
+
+    expect(html).toMatch(
+      /<button(?=[^>]*data-task-filter="closed")(?=[^>]*aria-pressed="true")[^>]*>/,
+    );
+    expect(html).toMatch(
+      /<button(?=[^>]*data-task-filter="ready")(?=[^>]*aria-pressed="false")[^>]*>/,
+    );
+    expect(html).toContain('data-task-detail=""');
+    expect(html).toContain('data-task-panel="drones"');
+    expect(html).toContain(
+      `<h2 class="tasks-detail-title">${closed.title}</h2>`,
+    );
+    expect(html).toContain(`data-task-id="${closed.id}"`);
+    expect(html).not.toContain(`data-task-id="${ready.id}"`);
+  });
+
+  test("navigationRequest with null filter and selection keeps the default filter and shows the hint", () => {
+    const { ready, active, blocked, closed, drones } = seedFilterTasks();
+    const request: TaskNavigationRequest = {
+      requestId: 2,
+      filter: null,
+      selectedTaskId: null,
+      activeTab: "overview",
+    };
+    const html = renderToStaticMarkup(
+      <TasksStage
+        tasks={[ready, active, blocked, closed]}
+        drones={drones}
+        cards={[]}
+        projects={PROJECTS}
+        projectFocus={null}
+        initialFilter="ready"
+        navigationRequest={request}
+      />,
+    );
+
+    expect(html).toMatch(
+      /<button(?=[^>]*data-task-filter="ready")(?=[^>]*aria-pressed="true")[^>]*>/,
+    );
+    expect(html).toContain('data-task-select-hint=""');
+    expect(html).not.toContain('data-task-detail=""');
   });
 });
 

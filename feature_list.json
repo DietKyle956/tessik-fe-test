@@ -706,15 +706,19 @@
       "area": "shell",
       "title": "Introduce the shell navigation target contract and reconcile Task scope, filter, and selection",
       "user_visible_behavior": "Opening a Task, Card, Project, or Conversation target reconciles header Project focus, Task filters, selected Task and tab, and Card queue selection so the list, detail, and header never disagree, and hiding a selected Task through filter or Project changes clears the selection instead of showing a hidden detail beside an empty list.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Set header Project focus to one Project and activate a Task or Drone scope chip for another Project, then verify Project focus reconciles and the target Task detail is visible with a matching list and filter.",
         "Select a Task then choose a filter or Project focus that hides it and verify the selection clears, selection-local transient state resets, and the no-selection hint appears without a hidden detail.",
         "Open a Project chip or command and verify Project focus updates and Tasks opens; open a Card target and verify Cards opens with that Card selected in the matching open or history queue.",
         "Run pure reducer/helper unit tests for target conflict resolution and selection/filter agreement."
       ],
-      "evidence": [],
-      "notes": "Blocked by: none (can start immediately). Owns the NavigationTarget contract consumed by scope chips, Activity targets, and the later command palette expansion. Target scope wins over conflicting header focus; unknown Project clears focus to All Projects; target-driven navigation is the only path allowed to force a new filter/selection pair; Cards remain global per ADR 0009."
+      "evidence": [
+        "[2026-12-22T13:35:16Z] Pure navigation target contract/reconciliation tests (18) and TasksStage SSR reconciliation tests (4) pass in bun test (1297 pass / 0 fail across 62 files, 362747 expect calls).",
+        "[2026-12-22T13:35:16Z] Built-UI browser navigation suite 88/88 checks plus existing suites total 300/300 checks across 5 suites: conflict resolution via Task/Drone chips reconciles Project focus and filter/tab/selection, hiding selection by filter or Project focus clears detail and shows select hint, Project chip navigates to Tasks with focus, Activity task/Card targets select matching task/card, Cards remain global.",
+        "[2026-12-22T13:35:16Z] ./init.sh full verification passes: drift checks (tokens/messages/bridge/contract mirror 80 files), strict tsc --noEmit exit 0, bun test, browser tests, verify-state all checks passed."
+      ],
+      "notes": "Blocked by: none (can start immediately). Owns the NavigationTarget contract consumed by scope chips, Activity targets, and the later command palette expansion. Target scope wins over conflicting header focus; unknown Project clears focus to All Projects; target-driven navigation is the only path allowed to force a new filter/selection pair; Cards remain global per ADR 0009.\n[2026-12-22T13:29:01Z] Starting shell navigation target contract and Task scope/filter/selection reconciliation."
     },
     {
       "id": "fe-032",
