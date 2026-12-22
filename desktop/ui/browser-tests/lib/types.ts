@@ -65,6 +65,8 @@ export interface AppPageOptions extends AppSeedOptions {
   localStorage?: Record<string, string>;
   /** Wait for the seeded connection to reach live before returning. Default true. */
   waitForLive?: boolean;
+  /** Make GET /api/snapshot return a retryable 500. Default false. */
+  snapshotFailing?: boolean;
   /** Additional pre-load init script content (e.g. WebGL instrumentation). */
   initScript?: string;
 }
@@ -80,6 +82,8 @@ export interface AppPageHandle {
   setNotificationPermission(
     state: "granted" | "denied" | "default",
   ): Promise<void>;
+  setSnapshotFailure(failing: boolean): Promise<void>;
+  closeWebSocket(): Promise<void>;
   triggerNotificationAction(event: {
     actionId: string;
     notification?: {

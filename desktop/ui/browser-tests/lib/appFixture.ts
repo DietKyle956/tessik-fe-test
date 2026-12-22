@@ -30,11 +30,14 @@ interface TessikTestControls {
   notifications: TauriNotificationOptions[];
   notificationPermission: NotificationPermissionState;
   windowFocused: boolean;
+  snapshotFailing: boolean;
   pushFrame(frame: Record<string, unknown>): void;
   pushEvent(event: Record<string, unknown>): void;
   setWindowFocused(focused: boolean): void;
   setNotificationPermission(state: NotificationPermissionState): void;
   triggerNotificationAction(event: TauriNotificationActionEvent): void;
+  setSnapshotFailure(failing: boolean): void;
+  closeWebSocket(): void;
 }
 
 interface MockSeedConfig {
@@ -52,6 +55,7 @@ interface MockSeedConfig {
   droneTranscripts: Record<string, readonly unknown[]>;
   notificationPermission: NotificationPermissionState;
   windowFocused: boolean;
+  snapshotFailing: boolean;
   pairingId: string;
 }
 
@@ -569,6 +573,7 @@ function buildMockConfig(
     droneTranscripts,
     notificationPermission: options.notificationPermission ?? "default",
     windowFocused: options.windowFocused ?? true,
+    snapshotFailing: options.snapshotFailing ?? false,
     pairingId: SEED_IDS.pairingId,
   };
 }
@@ -749,11 +754,14 @@ function installMock(config: MockSeedConfig): void {
     notifications: [],
     notificationPermission: config.notificationPermission,
     windowFocused: config.windowFocused,
+    snapshotFailing: config.snapshotFailing,
     pushFrame,
     pushEvent,
     setWindowFocused,
     setNotificationPermission,
     triggerNotificationAction,
+    setSnapshotFailure,
+    closeWebSocket,
   };
 
   const pendingFrames: Array<Record<string, unknown>> = [];
@@ -814,6 +822,31 @@ function installMock(config: MockSeedConfig): void {
     state: NotificationPermissionState,
   ): void {
     controls.notificationPermission = state;
+  }
+
+  function setSnapshotFailure(failing: boolean): void {
+    const next = failing === true;
+    config.snapshotFailing = next;
+    controls.snapshotFailing = next;
+  }
+
+  function closeWebSocket(): void {
+    const channel = socketChannel;
+    if (channel === null) {
+      return;
+    }
+    const handler = channel.onmessage;
+    if (typeof handler !== "function") {
+      return;
+    }
+    try {
+      handler.call(channel, {
+        type: "Close",
+        data: { code: 1000, reason: "test close" },
+      });
+    } catch {
+      // Test close failures must not break fixture controls.
+    }
   }
 
   function registerActionHandler(handler: unknown): void {
@@ -1159,6 +1192,15 @@ function installMock(config: MockSeedConfig): void {
     }
 
     if (path === "/api/snapshot") {
+      if (config.snapshotFailing) {
+        return jsonPlan(500, {
+          error: {
+            code: "internal_error",
+            message: "snapshot unavailable",
+            retryable: true,
+          },
+        });
+      }
       return jsonPlan(200, config.snapshot);
     }
     if (path === "/api/events") {
@@ -1697,6 +1739,39 @@ export function createAppOpener(
             },
             state,
           );
+        },
+
+        async setSnapshotFailure(failing: boolean): Promise<void> {
+          await page.evaluate(
+            (nextFailing: boolean) => {
+              const testWindow = window as unknown as {
+                __tessikTest?: TessikTestControls;
+              };
+              const controls = testWindow.__tessikTest;
+              if (controls === undefined) {
+                throw new Error(
+                  "tessik browser fixture controls are not installed",
+                );
+              }
+              controls.setSnapshotFailure(nextFailing);
+            },
+            failing,
+          );
+        },
+
+        async closeWebSocket(): Promise<void> {
+          await page.evaluate(() => {
+            const testWindow = window as unknown as {
+              __tessikTest?: TessikTestControls;
+            };
+            const controls = testWindow.__tessikTest;
+            if (controls === undefined) {
+              throw new Error(
+                "tessik browser fixture controls are not installed",
+              );
+            }
+            controls.closeWebSocket();
+          });
         },
 
         async triggerNotificationAction(

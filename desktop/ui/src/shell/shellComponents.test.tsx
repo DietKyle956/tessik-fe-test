@@ -20,7 +20,11 @@ const PROJECTS: readonly ProjectOption[] = [
 describe("ShellRail", () => {
   test("renders the four destinations in order without conversation", () => {
     const html = renderToStaticMarkup(
-      <ShellRail activeDestination={null} onNavigate={() => {}} />,
+      <ShellRail
+        activeDestination={null}
+        onNavigate={() => {}}
+        openCardCount={0}
+      />,
     );
 
     expect(html).toContain(`aria-label="${getMessage("shell.rail.label")}"`);
@@ -36,50 +40,81 @@ describe("ShellRail", () => {
     expect(html).toContain(getMessage("shell.destination.tasks"));
     expect(html).toContain(getMessage("shell.destination.activity"));
     expect(html).toContain(getMessage("shell.destination.settings"));
-    expect(html).toContain('data-rail-footer=""');
-    expect(html).toMatch(/data-rail-connection="idle"[^>]*>/);
-    expect(html).toContain(getMessage("shell.rail.status.connecting"));
-    expect(html).toMatch(/data-rail-open-count=""[^>]*>/);
-    expect(html).toContain(
-      formatMessage("shell.rail.openCards", { count: 0 }),
+
+    expect(html).not.toContain("<footer");
+    expect(html).not.toContain("shell-rail-footer");
+    expect(html).not.toContain("shell-rail-connection");
+    expect(html.match(/data-rail-[a-z-]+=""/g)).toEqual([
+      'data-rail-open-count=""',
+    ]);
+    expect(html).not.toContain(getMessage("shell.rail.status.connecting"));
+    expect(html).not.toContain(getMessage("shell.rail.status.live"));
+    expect(html).not.toContain(getMessage("shell.rail.status.reconnecting"));
+    expect(html).not.toContain(getMessage("shell.rail.status.offline"));
+    expect(html).not.toContain('role="status"');
+
+    const cardsButton = html.match(
+      /<button(?=[^>]*data-shell-destination="cards")[^>]*>([\s\S]*?)<\/button>/,
     );
+    expect(cardsButton).not.toBeNull();
+    expect(cardsButton![0]).toContain(
+      `aria-label="${formatMessage("shell.rail.cardsAria", { count: 0 })}"`,
+    );
+    expect(cardsButton![1]).toContain(
+      '<span class="shell-rail-badge" data-rail-open-count="" aria-hidden="true">0</span>',
+    );
+    expect(html.match(/data-rail-open-count=""/g)?.length).toBe(1);
+
+    for (const match of html.matchAll(/<button[^>]*>/g)) {
+      if (match[0].includes('data-shell-destination="cards"')) {
+        continue;
+      }
+      expect(match[0]).not.toContain("aria-label=");
+    }
   });
 
-  test("renders connection status and open card count in the rail footer", () => {
+  test("renders the open Card count badge only on the Cards destination", () => {
     const html = renderToStaticMarkup(
       <ShellRail
         activeDestination={null}
         onNavigate={() => {}}
-        connectionStatus="live"
         openCardCount={3}
       />,
     );
 
-    expect(html).toMatch(/data-rail-connection="live"[^>]*>/);
-    expect(html).toContain(getMessage("shell.rail.status.live"));
-    expect(html).toContain(
-      formatMessage("shell.rail.openCards", { count: 3 }),
+    expect(html).not.toContain("<footer");
+    expect(html).not.toContain("shell-rail-footer");
+    expect(html).not.toContain("shell-rail-connection");
+    expect(html.match(/data-rail-[a-z-]+=""/g)).toEqual([
+      'data-rail-open-count=""',
+    ]);
+    expect(html).not.toContain(getMessage("shell.rail.status.live"));
+    expect(html).not.toContain('role="status"');
+
+    const cardsButton = html.match(
+      /<button(?=[^>]*data-shell-destination="cards")[^>]*>([\s\S]*?)<\/button>/,
+    );
+    expect(cardsButton).not.toBeNull();
+    expect(cardsButton![0]).toContain(
+      `aria-label="${formatMessage("shell.rail.cardsAria", { count: 3 })}"`,
+    );
+    expect(cardsButton![1]).toContain(
+      '<span class="shell-rail-badge" data-rail-open-count="" aria-hidden="true">3</span>',
     );
 
-    const errorHtml = renderToStaticMarkup(
-      <ShellRail
-        activeDestination={null}
-        onNavigate={() => {}}
-        connectionStatus="error"
-      />,
-    );
-    expect(errorHtml).toContain(getMessage("shell.rail.status.offline"));
-
-    const reconnectingHtml = renderToStaticMarkup(
-      <ShellRail
-        activeDestination={null}
-        onNavigate={() => {}}
-        connectionStatus="reconnecting"
-      />,
-    );
-    expect(reconnectingHtml).toContain(
-      getMessage("shell.rail.status.reconnecting"),
-    );
+    expect(html.match(/data-rail-open-count=""/g)?.length).toBe(1);
+    expect(html.match(/shell-rail-badge/g)?.length).toBe(1);
+    for (const destination of ["tasks", "activity", "settings"]) {
+      const button = html.match(
+        new RegExp(
+          `<button(?=[^>]*data-shell-destination="${destination}")[^>]*>([\\s\\S]*?)<\\/button>`,
+        ),
+      );
+      expect(button).not.toBeNull();
+      expect(button![0]).not.toContain("shell-rail-badge");
+      expect(button![0]).not.toContain("data-rail-open-count");
+      expect(button![0]).not.toContain("aria-label=");
+    }
   });
 
   test("marks only the active destination with aria-current", () => {

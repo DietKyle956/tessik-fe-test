@@ -1027,7 +1027,6 @@ export default function App({
       />
       <ShellRail
         activeDestination={getRailActiveDestination(shellState)}
-        connectionStatus={connectionStatus}
         openCardCount={openCardCount}
         onNavigate={(destination) =>
           dispatchShellWithRail({ type: "navigate", destination })
