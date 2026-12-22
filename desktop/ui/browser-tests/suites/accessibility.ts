@@ -545,19 +545,11 @@ async function runAxeScan(
     checker.fail(`axe scan ${label}`, `axe run failed: ${String(error)}`);
     return;
   }
-  const failing = violations.filter(
-    (violation) =>
-      violation.impact === "serious" ||
-      violation.impact === "critical" ||
-      violation.id === "color-contrast",
-  );
+  const failing = violations;
   if (failing.length === 0) {
-    checker.check(
-      `axe ${label}: no serious/critical/color-contrast violations`,
-      true,
-    );
+    checker.check(`axe ${label}: no violations`, true);
     context.log(
-      `accessibility axe ${label}: clean (${violations.length} lower-impact violation(s) ignored)`,
+      `accessibility axe ${label}: clean (${violations.length} violation(s))`,
     );
     return;
   }
@@ -581,11 +573,7 @@ async function runAxeScan(
       } :: ${nodes}${more}`;
     })
     .join(" ;; ");
-  checker.check(
-    `axe ${label}: no serious/critical/color-contrast violations`,
-    false,
-    detail,
-  );
+  checker.check(`axe ${label}: no violations`, false, detail);
   context.log(
     `accessibility axe ${label}: ${failing.length} failing violation(s): ${detail}`,
   );
@@ -1482,6 +1470,32 @@ async function runBehaviorChecks(
         composerModF.focused,
       `prevented=${composerModF.prevented} findOpen=${composerModF.findOpen} focused=${composerModF.focused}`,
     );
+    await page.evaluate(() => {
+      const state = window as typeof window & {
+        __tessikModFPrevented?: boolean;
+      };
+      state.__tessikModFPrevented = undefined;
+    });
+    await page.keyboard.press("Meta+F");
+    await page.waitForTimeout(100);
+    const composerMetaF = await page.evaluate(() => {
+      const state = window as typeof window & {
+        __tessikModFPrevented?: boolean;
+      };
+      return {
+        prevented: state.__tessikModFPrevented === true,
+        findOpen: document.querySelector("[data-card-find-input]") !== null,
+        focused:
+          document.activeElement?.matches("[data-composer-input]") ?? false,
+      };
+    });
+    checker.check(
+      "Meta+F stays native in the composer and does not open Card find",
+      !composerMetaF.prevented &&
+        !composerMetaF.findOpen &&
+        composerMetaF.focused,
+      `prevented=${composerMetaF.prevented} findOpen=${composerMetaF.findOpen} focused=${composerMetaF.focused}`,
+    );
     const paletteBeforeSuppressed = await page
       .locator("[data-command-palette]")
       .count();
@@ -1576,6 +1590,34 @@ async function runBehaviorChecks(
           !guard.findOpen &&
           guard.focused,
         `focusedBefore=${focusedBefore} prevented=${guard.prevented} findOpen=${guard.findOpen} focused=${guard.focused}`,
+      );
+      await page.evaluate(() => {
+        const state = window as typeof window & {
+          __tessikModFPrevented?: boolean;
+        };
+        state.__tessikModFPrevented = undefined;
+      });
+      await page.keyboard.press("Meta+F");
+      await page.waitForTimeout(100);
+      const metaGuard = await page.evaluate((targetKind: string) => {
+        const state = window as typeof window & {
+          __tessikModFPrevented?: boolean;
+        };
+        return {
+          prevented: state.__tessikModFPrevented === true,
+          findOpen: document.querySelector("[data-card-find-input]") !== null,
+          focused:
+            document.activeElement?.getAttribute("data-test-editable-target") ===
+            targetKind,
+        };
+      }, kind);
+      checker.check(
+        `Meta+F stays native in a ${kind} editable target`,
+        focusedBefore &&
+          !metaGuard.prevented &&
+          !metaGuard.findOpen &&
+          metaGuard.focused,
+        `focusedBefore=${focusedBefore} prevented=${metaGuard.prevented} findOpen=${metaGuard.findOpen} focused=${metaGuard.focused}`,
       );
     }
     await page.evaluate(() => {
@@ -2294,6 +2336,149 @@ async function runCardFrameLanguageChecks(
   }
 }
 
+async function runMacModFChecks(
+  context: BrowserSuiteContext,
+  checker: Checker,
+): Promise<void> {
+  const handle = await context.openApp({
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: "reduce",
+    initScript: [
+      'Object.defineProperty(navigator, "platform", { get: () => "MacIntel" });',
+      'Object.defineProperty(navigator, "userAgent", { get: () => "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" });',
+    ].join("\n"),
+  });
+  const { page } = handle;
+  try {
+    const cardsReady = await waitForStageReady(page, "cards");
+    checker.check("mac mod+f setup: Cards stage loaded", cardsReady);
+    if (!cardsReady) {
+      return;
+    }
+    const platform = await page.evaluate(() => navigator.platform);
+    checker.check(
+      "mac mod+f setup: platform spoof active",
+      platform === "MacIntel",
+      `platform=${platform}`,
+    );
+
+    await page.evaluate(() => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement) {
+        active.blur();
+      }
+    });
+    const findCountBefore = await page.locator("[data-card-find-input]").count();
+    await page.keyboard.press("Meta+F");
+    const findOpen = await waitForVisible(page, "[data-card-find-input]", 3000);
+    const findFocused =
+      (await waitForCondition(
+        page,
+        async () =>
+          await page.evaluate(
+            () =>
+              document.activeElement?.matches("[data-card-find-input]") ?? false,
+          ),
+        1500,
+      )) === true;
+    checker.check(
+      "Meta+F opens Card find on Cards",
+      findCountBefore === 0 && findOpen,
+      `before=${findCountBefore} open=${findOpen}`,
+    );
+    checker.check("Meta+F Card find focuses its input", findFocused);
+    await page.keyboard.press("Escape");
+    const findClosed = await waitForDetached(
+      page,
+      "[data-card-find-input]",
+      2000,
+    );
+    const findTriggerFocused =
+      (await waitForCondition(
+        page,
+        async () =>
+          await page.evaluate(
+            () =>
+              document.activeElement?.matches("[data-card-find-open]") ?? false,
+          ),
+        1500,
+      )) === true;
+    checker.check(
+      "Escape closes Meta+F Card find and restores focus to its trigger",
+      findClosed && findTriggerFocused,
+      `closed=${findClosed} restored=${findTriggerFocused}`,
+    );
+
+    const composerInput = page.locator("[data-composer-input]").first();
+    await composerInput.focus();
+    await page.evaluate(() => {
+      const state = window as typeof window & {
+        __tessikModFPrevented?: boolean;
+      };
+      state.__tessikModFPrevented = undefined;
+      const onKeyDown = (event: KeyboardEvent) => {
+        if (
+          event.key.toLowerCase() === "f" &&
+          (event.ctrlKey || event.metaKey) &&
+          !event.altKey &&
+          !event.shiftKey
+        ) {
+          state.__tessikModFPrevented = event.defaultPrevented;
+        }
+      };
+      window.addEventListener("keydown", onKeyDown);
+      (
+        window as typeof window & {
+          __tessikModFCleanup?: () => void;
+        }
+      ).__tessikModFCleanup = () =>
+        window.removeEventListener("keydown", onKeyDown);
+    });
+    await page.keyboard.press("Meta+F");
+    await page.waitForTimeout(100);
+    const composerMetaF = await page.evaluate(() => {
+      const state = window as typeof window & {
+        __tessikModFPrevented?: boolean;
+      };
+      return {
+        prevented: state.__tessikModFPrevented === true,
+        findOpen: document.querySelector("[data-card-find-input]") !== null,
+        focused:
+          document.activeElement?.matches("[data-composer-input]") ?? false,
+      };
+    });
+    checker.check(
+      "Meta+F stays native in the composer and does not open Card find",
+      !composerMetaF.prevented &&
+        !composerMetaF.findOpen &&
+        composerMetaF.focused,
+      `prevented=${composerMetaF.prevented} findOpen=${composerMetaF.findOpen} focused=${composerMetaF.focused}`,
+    );
+    await page.evaluate(() => {
+      (
+        window as typeof window & {
+          __tessikModFCleanup?: () => void;
+        }
+      ).__tessikModFCleanup?.();
+    });
+  } catch (error) {
+    checker.fail("mac mod+f suite unexpected error", String(error));
+  } finally {
+    checkHandleErrors(handle, checker, context, "mac mod+f handle");
+    checker.check(
+      "mac mod+f: zero page errors",
+      handle.pageErrors.length === 0,
+      handle.pageErrors.slice(0, 5).join(" | "),
+    );
+    checker.check(
+      "mac mod+f: zero console errors",
+      handle.consoleErrors.length === 0,
+      handle.consoleErrors.slice(0, 5).join(" | "),
+    );
+    await handle.close().catch(() => undefined);
+  }
+}
+
 export const accessibilitySuite: BrowserSuite = {
   name: "accessibility",
   async run(context: BrowserSuiteContext): Promise<SuiteReport> {
@@ -2304,6 +2489,8 @@ export const accessibilitySuite: BrowserSuite = {
     await runNarrowDrawerAxeChecks(context, checker);
     context.log("accessibility: running keyboard, dialog, and announcement checks");
     await runBehaviorChecks(context, checker);
+    context.log("accessibility: running mac mod+f checks");
+    await runMacModFChecks(context, checker);
     context.log("accessibility: running conversation timestamp checks");
     await runConversationTimestampChecks(context, checker);
     context.log("accessibility: running card frame language checks");

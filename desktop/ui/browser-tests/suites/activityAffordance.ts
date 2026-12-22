@@ -503,19 +503,11 @@ async function runAxeScan(
     checker.fail(`axe scan ${label}`, `axe run failed: ${String(error)}`);
     return;
   }
-  const failing = violations.filter(
-    (violation) =>
-      violation.impact === "serious" ||
-      violation.impact === "critical" ||
-      violation.id === "color-contrast",
-  );
+  const failing = violations;
   if (failing.length === 0) {
-    checker.check(
-      `axe ${label}: no serious/critical/color-contrast violations`,
-      true,
-    );
+    checker.check(`axe ${label}: no violations`, true);
     context.log(
-      `activity-affordance axe ${label}: clean (${violations.length} lower-impact violation(s) ignored)`,
+      `activity-affordance axe ${label}: clean (${violations.length} violation(s))`,
     );
     return;
   }
@@ -539,11 +531,7 @@ async function runAxeScan(
       } :: ${nodes}${more}`;
     })
     .join(" ;; ");
-  checker.check(
-    `axe ${label}: no serious/critical/color-contrast violations`,
-    false,
-    detail,
-  );
+  checker.check(`axe ${label}: no violations`, false, detail);
   context.log(
     `activity-affordance axe ${label}: ${failing.length} failing violation(s): ${detail}`,
   );

@@ -19,6 +19,10 @@ describe("isEditableTarget", () => {
     expect(isEditableTarget(fakeElement("INPUT"))).toBe(true);
     expect(isEditableTarget(fakeElement("INPUT", { type: "text" }))).toBe(true);
     expect(isEditableTarget(fakeElement("INPUT", { type: "search" }))).toBe(true);
+    expect(isEditableTarget(fakeElement("INPUT", { type: "TEXT" }))).toBe(true);
+    expect(isEditableTarget(fakeElement("INPUT", { type: "Text" }))).toBe(true);
+    expect(isEditableTarget(fakeElement("INPUT", { type: "SEARCH" }))).toBe(true);
+    expect(isEditableTarget(fakeElement("INPUT", { type: "Search" }))).toBe(true);
     expect(isEditableTarget(fakeElement("TEXTAREA"))).toBe(true);
     expect(isEditableTarget(fakeElement("SELECT"))).toBe(true);
   });
@@ -29,6 +33,11 @@ describe("isEditableTarget", () => {
     expect(isEditableTarget(fakeElement("INPUT", { type: "radio" }))).toBe(false);
     expect(isEditableTarget(fakeElement("INPUT", { type: "range" }))).toBe(false);
     expect(isEditableTarget(fakeElement("INPUT", { type: "submit" }))).toBe(false);
+    expect(isEditableTarget(fakeElement("INPUT", { type: "color" }))).toBe(false);
+    expect(isEditableTarget(fakeElement("INPUT", { type: "file" }))).toBe(false);
+    expect(isEditableTarget(fakeElement("INPUT", { type: "hidden" }))).toBe(false);
+    expect(isEditableTarget(fakeElement("INPUT", { type: "image" }))).toBe(false);
+    expect(isEditableTarget(fakeElement("INPUT", { type: "reset" }))).toBe(false);
     expect(isEditableTarget(fakeElement("DIV"))).toBe(false);
     expect(isEditableTarget(null)).toBe(false);
   });
