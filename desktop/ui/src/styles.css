@@ -1281,6 +1281,14 @@ body {
   color: var(--text-secondary);
 }
 
+.card-scope-metadata {
+  color: var(--text-secondary);
+  cursor: default;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
 .card-status-message,
 .card-body-empty,
 .card-replies-empty,

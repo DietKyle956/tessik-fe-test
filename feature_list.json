@@ -1013,14 +1013,19 @@
       "area": "cards",
       "title": "Restyle the Card Conversation scope chip as non-interactive metadata",
       "user_visible_behavior": "The Card Conversation scope chip reads as muted non-interactive metadata with no clickable affordance so it no longer resembles the Project, Task, and Drone scope buttons, while keeping its human-readable label and never exposing a session id.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Open a Card and verify the Conversation chip has no hover border or color change, no pointer cursor, and muted metadata presentation.",
         "Verify Project, Task, and Drone scope buttons remain visually and behaviorally clickable with unchanged navigation.",
         "Verify the chip keeps its human-readable label and does not reveal any session id."
       ],
-      "evidence": [],
-      "notes": "Blocked by: none (can start immediately). Opening Conversation from the Card is intentionally not added because the Card session id is not guaranteed to be the Mind Conversation; only restyle as metadata."
+      "evidence": [
+        "[2026-12-22T17:22:57Z] Restyle implemented: Conversation chip is now span.card-meta-item.card-scope-metadata with data-scope-conversation, label Conversation, and no card-chip/card-scope-button classes; CSS uses text-secondary, default cursor, transparent background, zero border/padding, and no hover/transition; Project/Task/Drone scope buttons unchanged.",
+        "[2026-12-22T17:22:57Z] Component tests: CardsStage.test.tsx asserts metadata span, Conversation label, no session id leakage, and button semantics for Project/Task/Drone; targeted cards test 36/36 pass.",
+        "[2026-12-22T17:22:57Z] Browser suite card-conversation-metadata 44/44 checks: chip is non-focusable SPAN with exact label, no session id visible, muted metadata color matching author, default cursor, transparent background, 0px borders, identical rest/hover computed styles; Project/Task/Drone buttons stay clickable with pointer cursor/strong border/hover color change and unchanged Task/Drone/Project navigation; zero page/console errors.",
+        "[2026-12-22T17:22:57Z] Full ./init.sh pass: drift checks (tokens/messages/bridge/contract mirror), strict tsc exit 0, 1376 Bun tests pass/0 fail across 64 files (363697 expect calls), 2420/2420 browser checks across 14 suites (control-boundary 232/232, card-conversation-metadata 44/44), verify-state all checks passed."
+      ],
+      "notes": "Blocked by: none (can start immediately). Opening Conversation from the Card is intentionally not added because the Card session id is not guaranteed to be the Mind Conversation; only restyle as metadata.\n[2026-12-22T17:22:57Z] Session 056: restyling Card Conversation scope chip as non-interactive metadata."
     },
     {
       "id": "fe-047",
