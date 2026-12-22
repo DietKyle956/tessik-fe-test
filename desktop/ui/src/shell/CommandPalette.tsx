@@ -7,21 +7,24 @@ import type {
 import { useModalFocus } from "../a11y/modalFocus";
 import { getMessage } from "../generated/messages";
 import {
+  PALETTE_COMMANDS,
   clampPaletteIndex,
   filterPaletteCommands,
   getPaletteShortcutHint,
   movePaletteIndex,
 } from "./paletteCommands";
-import type { PaletteCommandId } from "./paletteCommands";
+import type { PaletteCommand } from "./paletteCommands";
 
 type CommandPaletteProps = {
   isMac: boolean;
-  onSelect: (id: PaletteCommandId) => void;
+  commands?: readonly PaletteCommand[];
+  onSelect: (command: PaletteCommand) => void;
   onClose: () => void;
 };
 
 export default function CommandPalette({
   isMac,
+  commands = PALETTE_COMMANDS,
   onSelect,
   onClose,
 }: CommandPaletteProps) {
@@ -32,7 +35,7 @@ export default function CommandPalette({
 
   useModalFocus(dialogRef, true, { initialFocusRef: inputRef });
 
-  const filtered = filterPaletteCommands(query);
+  const filtered = filterPaletteCommands(query, commands);
   const safeIndex = clampPaletteIndex(activeIndex, filtered.length);
   const activeCommand =
     safeIndex < filtered.length ? filtered[safeIndex] : undefined;
@@ -64,7 +67,7 @@ export default function CommandPalette({
       case "Enter":
         if (activeCommand !== undefined) {
           event.preventDefault();
-          onSelect(activeCommand.id);
+          onSelect(activeCommand);
         }
         return;
       case "Escape":
@@ -134,6 +137,7 @@ export default function CommandPalette({
           >
             {filtered.map((command, index) => {
               const active = index === safeIndex;
+              const shortcut = getPaletteShortcutHint(command, isMac);
               return (
                 <li
                   key={command.id}
@@ -141,6 +145,7 @@ export default function CommandPalette({
                   role="option"
                   aria-selected={active}
                   data-palette-command={command.id}
+                  data-palette-kind={command.kind}
                   className={
                     active
                       ? "shell-palette-option shell-palette-option-active"
@@ -148,14 +153,14 @@ export default function CommandPalette({
                   }
                   onMouseEnter={() => setActiveIndex(index)}
                   onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => onSelect(command.id)}
+                  onClick={() => onSelect(command)}
                 >
                   <span className="shell-palette-option-label">
-                    {getMessage(command.labelId)}
+                    {command.label}
                   </span>
-                  <kbd className="shell-palette-shortcut">
-                    {getPaletteShortcutHint(command, isMac)}
-                  </kbd>
+                  {shortcut === null ? null : (
+                    <kbd className="shell-palette-shortcut">{shortcut}</kbd>
+                  )}
                 </li>
               );
             })}

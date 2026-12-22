@@ -322,10 +322,14 @@ export const MESSAGE_IDS = [
   "shell.destination.settings",
   "shell.destination.tasks",
   "shell.header.projectFocus",
+  "shell.palette.card",
   "shell.palette.close",
   "shell.palette.empty",
   "shell.palette.label",
   "shell.palette.placeholder",
+  "shell.palette.project",
+  "shell.palette.settingsSection",
+  "shell.palette.task",
   "shell.project.all",
   "shell.rail.label",
   "shell.rail.openCards",
@@ -799,10 +803,14 @@ export type MessageParams = {
   "shell.destination.settings": Record<never, never>;
   "shell.destination.tasks": Record<never, never>;
   "shell.header.projectFocus": Record<never, never>;
+  "shell.palette.card": { "title": string | number };
   "shell.palette.close": Record<never, never>;
   "shell.palette.empty": Record<never, never>;
   "shell.palette.label": Record<never, never>;
   "shell.palette.placeholder": Record<never, never>;
+  "shell.palette.project": { "project": string | number };
+  "shell.palette.settingsSection": { "section": string | number };
+  "shell.palette.task": { "key": string | number; "title": string | number };
   "shell.project.all": Record<never, never>;
   "shell.rail.label": Record<never, never>;
   "shell.rail.openCards": { "count": string | number };
@@ -1276,10 +1284,14 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "shell.destination.settings": "Settings",
     "shell.destination.tasks": "Tasks",
     "shell.header.projectFocus": "Project focus",
+    "shell.palette.card": "Card: {title}",
     "shell.palette.close": "Close command palette",
-    "shell.palette.empty": "No destinations match.",
+    "shell.palette.empty": "No results match.",
     "shell.palette.label": "Command palette",
     "shell.palette.placeholder": "Go to",
+    "shell.palette.project": "Project: {project}",
+    "shell.palette.settingsSection": "Settings: {section}",
+    "shell.palette.task": "Task {key}: {title}",
     "shell.project.all": "All Projects",
     "shell.rail.label": "Primary navigation",
     "shell.rail.openCards": "{count} open Cards",
