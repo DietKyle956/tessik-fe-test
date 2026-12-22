@@ -149,6 +149,9 @@ describe("App shell", () => {
     const html = renderApp();
 
     expect(html).toMatch(/<div(?=[^>]*class="app")(?=[^>]*data-content-rail="closed")[^>]*>/);
+    expect(html).toMatch(
+      /<div(?=[^>]*class="app")(?=[^>]*data-active-destination="cards")[^>]*>/,
+    );
     expect(html).toContain(
       '<main class="shell-content-rail" id="shell-content-rail" data-shell-content-rail="" aria-labelledby="shell-stage-heading">',
     );
@@ -539,6 +542,9 @@ describe("App shell", () => {
     );
 
     expect(html).toContain('data-shell-view="tasks"');
+    expect(html).toMatch(
+      /<div(?=[^>]*class="app")(?=[^>]*data-active-destination="tasks")[^>]*>/,
+    );
     expect(html).toContain("data-tasks-stage");
     expect(html).toContain(
       `<option value="${rawProject.id}" selected="">${rawProject.name}</option>`,
@@ -564,6 +570,9 @@ describe("App shell", () => {
     const html = withStoredDestination("settings", () => renderApp(store));
 
     expect(html).toContain('data-shell-view="settings"');
+    expect(html).toMatch(
+      /<div(?=[^>]*class="app")(?=[^>]*data-active-destination="settings")[^>]*>/,
+    );
     expect(html).toContain('data-settings-section="general"');
     expect(html).not.toContain("data-settings-placeholder");
     expect(html).not.toContain("data-composer");

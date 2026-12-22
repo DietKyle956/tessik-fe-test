@@ -923,6 +923,7 @@ export default function App({
     <>
     <div
       className="app"
+      data-active-destination={shellState.view}
       data-content-rail={contentRailOpen ? "open" : "closed"}
     >
       <ShellHeader
