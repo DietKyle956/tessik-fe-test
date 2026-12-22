@@ -684,20 +684,61 @@ function ModelRolesSection({
     () => resolveModelRoles(overview.modelRoles),
     [overview.modelRoles],
   );
+  const [selectedRole, setSelectedRole] = useState<ModelRole>("mind");
+  const selectedAssignment =
+    roles.find((assignment) => assignment.role === selectedRole) ??
+    defaultModelRole(selectedRole);
   return (
     <div className="settings-section" data-settings-section-content="modelRoles">
       <p className="settings-description">
         {getMessage("settings.modelRoles.description")}
       </p>
       <div className="settings-model-roles">
-        {roles.map((assignment) => (
-          <ModelRoleEditor
-            key={assignment.role}
-            assignment={assignment}
-            dataSource={dataSource}
-            onSaved={onModelRoleSaved}
-          />
-        ))}
+        <div
+          className="settings-model-role-rows"
+          role="group"
+          aria-label={getMessage("settings.section.modelRoles")}
+        >
+          {roles.map((assignment) => {
+            const role = assignment.role;
+            const selected = role === selectedRole;
+            return (
+              <button
+                key={role}
+                type="button"
+                className="settings-model-role-row"
+                data-settings-model-role-row={role}
+                aria-pressed={selected}
+                onClick={() => {
+                  setSelectedRole(role);
+                }}
+              >
+                <span className="settings-model-role-row-name">
+                  {getMessage(MODEL_ROLE_LABEL_IDS[role])}
+                </span>
+                <span className="settings-model-role-row-summary">
+                  <span data-settings-model-summary="provider">
+                    {getMessage(MODEL_PROVIDER_LABEL_IDS[assignment.provider])}
+                  </span>
+                  <span data-settings-model-summary="model">
+                    {assignment.modelId}
+                  </span>
+                  {assignment.thinkingLevel !== null ? (
+                    <span data-settings-model-summary="thinking">
+                      {getMessage(THINKING_LABEL_IDS[assignment.thinkingLevel])}
+                    </span>
+                  ) : null}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <ModelRoleEditor
+          key={selectedAssignment.role}
+          assignment={selectedAssignment}
+          dataSource={dataSource}
+          onSaved={onModelRoleSaved}
+        />
       </div>
     </div>
   );
@@ -1765,9 +1806,9 @@ export default function SettingsStage({
   ) => {
     const currentIndex = SETTINGS_SECTIONS.indexOf(section);
     let nextIndex = currentIndex;
-    if (event.key === "ArrowDown") {
+    if (event.key === "ArrowRight") {
       nextIndex = (currentIndex + 1) % SETTINGS_SECTIONS.length;
-    } else if (event.key === "ArrowUp") {
+    } else if (event.key === "ArrowLeft") {
       nextIndex =
         (currentIndex - 1 + SETTINGS_SECTIONS.length) %
         SETTINGS_SECTIONS.length;
@@ -1886,7 +1927,7 @@ export default function SettingsStage({
         className="settings-subnav"
         role="tablist"
         aria-label={getMessage("settings.subnav.label")}
-        aria-orientation="vertical"
+        aria-orientation="horizontal"
       >
         {SETTINGS_SECTIONS.map((entry) => {
           const active = entry === section;
