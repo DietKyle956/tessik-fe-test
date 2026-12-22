@@ -2397,12 +2397,6 @@ export default function CardsStage({
         return;
       }
       if (key === "Escape") {
-        if (expanded) {
-          event.preventDefault();
-          event.stopPropagation();
-          setExpanded(false);
-          return;
-        }
         if (artifactViewer !== null) {
           event.preventDefault();
           event.stopPropagation();
@@ -2410,6 +2404,12 @@ export default function CardsStage({
           revokeObjectUrl(viewerUrlRef.current);
           viewerUrlRef.current = null;
           setArtifactViewer(null);
+          return;
+        }
+        if (expanded) {
+          event.preventDefault();
+          event.stopPropagation();
+          setExpanded(false);
           return;
         }
         if (findOpen) {

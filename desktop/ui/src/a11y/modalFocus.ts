@@ -29,7 +29,7 @@ function isFocusable(element: HTMLElement): boolean {
   if (element.getAttribute("aria-hidden") === "true") {
     return false;
   }
-  if (element.hasAttribute("inert")) {
+  if (element.closest("[inert]") !== null) {
     return false;
   }
   if (element.tabIndex < 0) {
@@ -43,6 +43,35 @@ export function getFocusableElements(container: HTMLElement): HTMLElement[] {
     container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
   );
   return candidates.filter(isFocusable);
+}
+
+/**
+ * Pure helpers for the LIFO stack of active modal owners.
+ * Only the last id in the stack owns document keydown/focus handling.
+ */
+export function pushModalOwner(stack: number[], id: number): void {
+  const existing = stack.indexOf(id);
+  if (existing !== -1) {
+    stack.splice(existing, 1);
+  }
+  stack.push(id);
+}
+
+export function removeModalOwner(stack: number[], id: number): void {
+  const index = stack.lastIndexOf(id);
+  if (index !== -1) {
+    stack.splice(index, 1);
+  }
+}
+
+export function isTopModalOwner(
+  stack: readonly number[],
+  id: number,
+): boolean {
+  if (stack.length === 0) {
+    return false;
+  }
+  return stack[stack.length - 1] === id;
 }
 
 /**
@@ -115,6 +144,9 @@ export interface ModalFocusOptions {
   returnFocusRef?: RefObject<HTMLElement | null>;
 }
 
+let nextModalOwnerId = 1;
+const activeModalOwners: number[] = [];
+
 /**
  * Shared modal behavior: moves focus into the dialog, traps Tab/Shift+Tab,
  * marks outside content inert, optionally handles Escape, and restores focus
@@ -129,9 +161,18 @@ export function useModalFocus(
   onEscapeRef.current = options.onEscape;
   const initialFocusRef = options.initialFocusRef;
   const returnFocusRef = options.returnFocusRef;
+  const ownerIdRef = useRef<number | null>(null);
+  if (ownerIdRef.current === null) {
+    ownerIdRef.current = nextModalOwnerId;
+    nextModalOwnerId += 1;
+  }
 
   useEffect(() => {
     if (!active || typeof document === "undefined") {
+      return;
+    }
+    const ownerId = ownerIdRef.current;
+    if (ownerId === null) {
       return;
     }
     const container = containerRef.current;
@@ -143,6 +184,7 @@ export function useModalFocus(
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
+    pushModalOwner(activeModalOwners, ownerId);
     const restoreInert = applyInertSiblings(container);
 
     const explicitInitial = initialFocusRef?.current ?? null;
@@ -163,6 +205,9 @@ export function useModalFocus(
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (!isTopModalOwner(activeModalOwners, ownerId)) {
+        return;
+      }
       if (event.defaultPrevented) {
         return;
       }
@@ -212,6 +257,9 @@ export function useModalFocus(
     };
 
     const handleFocusIn = (event: FocusEvent) => {
+      if (!isTopModalOwner(activeModalOwners, ownerId)) {
+        return;
+      }
       const current = containerRef.current;
       if (current === null) {
         return;
@@ -235,6 +283,7 @@ export function useModalFocus(
     return () => {
       document.removeEventListener("keydown", handleKeyDown, true);
       document.removeEventListener("focusin", handleFocusIn, true);
+      removeModalOwner(activeModalOwners, ownerId);
       restoreInert();
       const explicitReturn = returnFocusRef?.current ?? null;
       const restoreTarget =

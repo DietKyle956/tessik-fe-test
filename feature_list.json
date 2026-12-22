@@ -1088,6 +1088,90 @@
         "[2026-12-22T17:47:16Z] Targeted: bun run test:browser 2618/2618 checks; targeted Bun tests 93/93 pass; no production runtime or contract changes."
       ],
       "notes": "Blocked by: fe-030 (Add timestamps to Conversation messages with a shared reply timestamp formatter), fe-031 (Introduce the shell navigation target contract and reconcile Task scope, filter, and selection), fe-032 (Lift per-destination view state into session-scoped shell state), fe-033 (Rework the shell workspace allocation with destination-aware panel widths), fe-034 (Move Settings sub-navigation horizontal and present Model roles as compact rows with one editor), fe-035 (Rework the Tasks stage into a bounded, hit-testable list/detail layout), fe-036 (Make the narrow destination drawer a modal sheet with a discoverable toggle), fe-037 (Remove the collapsed Dev tools summary from the normal tab order), fe-038 (Make Conversation a live transcript with focus retention, bottom follow, and Jump to latest), fe-039 (Keep Ctrl/Cmd+F native inside editable targets while preserving Card Find), fe-040 (Expand the command palette to Projects, Tasks, Cards, and Settings sections), fe-041 (Gate Settle actions on Task readiness facts), fe-042 (Declare the document language in generated Card frame documents), fe-043 (Strengthen the control boundary token and apply it to interactive controls), fe-044 (Raise interactive target sizes to at least 24x24px), fe-045 (Give clickable Activity rows an always-visible affordance), fe-046 (Restyle the Card Conversation scope chip as non-interactive metadata), fe-047 (Dirty-gate Save role on the active Model role editor), fe-048 (Remove duplicate status by keeping connection status in the header and an open-Cards badge on Cards). Reuse the existing Playwright built-UI harness and Bun test setup with no new harnesses or DOM libraries, keep TESSIK_BROWSER_SUITE filtering working, and keep ./init.sh as the single verification path.\n[2026-12-22T17:38:32Z] Auditing existing remediation regression coverage and filling any gaps before final verification.\n[2026-12-22T17:47:16Z] Audited all fe-049 remediation regression coverage across existing browser suites and Bun tests, closed verified gaps, and confirmed full verification green."
+    },
+    {
+      "id": "fe-050",
+      "priority": 50,
+      "area": "shell",
+      "title": "Keep narrow drawer focus and nested modal Escape ownership coherent",
+      "user_visible_behavior": "At narrow viewports the modal content sheet moves focus inside on every open transition (first load, toggle reopen, and destination navigation) and restores focus to the toggle on close; when a nested Card dialog such as Expanded Card or Withdraw is open inside the sheet, Escape closes only the topmost dialog, keeps the sheet open, and restores focus to the nested opener before a later Escape closes the sheet.",
+      "status": "passing",
+      "verification": [
+        "At 1024x768 open and close the narrow drawer, reopen it via the toggle, and auto-open it via destination navigation; assert focus moves inside the sheet (heading or close control) on each open and returns to the toggle on close.",
+        "At 1024x768 with the drawer open, open the Expanded Card dialog and press Escape; assert only the Expanded Card closes, the sheet stays open with its background inert, and focus returns to the Expand trigger; press Escape again and assert the sheet closes and focus returns to the content toggle.",
+        "Repeat the nested Escape/focus containment check for another nested dialog (Card Withdraw or Task confirm) inside the sheet and verify the shared modal focus utility keeps Tab trapping and LIFO ownership without regressing existing modals.",
+        "Run ./init.sh and verify drift checks, strict TypeScript, Bun tests, and the built-UI browser suite pass with zero failures, zero axe violations on covered surfaces, and zero console or page errors."
+      ],
+      "evidence": [
+        "[2026-12-22T18:11:27Z] Bun: bun test src/a11y/modalFocus.test.ts 8/8 pass (stack helpers + existing trap coverage); full bun test 1388 pass / 0 fail across 64 files (363855 expect calls).",
+        "[2026-12-22T18:11:27Z] Browser: TESSIK_BROWSER_SUITE=narrow-modal-stack bun run test:browser 36/36 checks pass at 1024x768; full ./init.sh browser suite 2654/2654 checks across 16 suites with zero axe violations and zero console/page errors; verify-state all pass.",
+        "[2026-12-22T18:11:27Z] ./init.sh passed drift checks (tokens, messages, bridge, contract mirror 80 files), strict tsc --noEmit exit 0, bun test, built-UI browser suite, and verify-state; preview server and browser processes stopped."
+      ],
+      "notes": "Blocked by: none (can start immediately). Source: 2026-12-22 post-remediation design review priority issues 1 and 2 (1024 Expanded Card Escape closes the drawer underneath and strands focus on BODY; reopening the drawer via toggle or navigation leaves focus on BODY). Reuse the shared a11y/modalFocus utility; do not add a second modal implementation.\n[2026-12-22T18:05:17Z] Session starting fe-050: fix narrow drawer focus entry on every open and LIFO nested modal Escape ownership per 2026-12-22 post-remediation design review.\n[2026-12-22T18:11:27Z] Implemented LIFO modal ownership in the shared modal focus hook, deterministic narrow-sheet focus entry on every open, and nested Escape focus restoration; added narrow-modal-stack browser regression suite."
+    },
+    {
+      "id": "fe-051",
+      "priority": 51,
+      "area": "cards",
+      "title": "Make Card Find cover visible Card artifacts or state its scope explicitly",
+      "user_visible_behavior": "Find in a Card matches text the Citizen can see in the Card's host-rendered title, metadata, Evidence, Checks, and Replies as well as the sandboxed body text, and shows match counts/navigation consistently; no-match copy accurately reflects what was searched.",
+      "status": "not_started",
+      "verification": [
+        "Seed a Card with words visible in Evidence, Checks, and Replies but absent from the body; open Find, query one of each, and verify matches are counted and navigated without reporting No matches.",
+        "Verify body-text Find still works for data-only and scripted Card frames, existing body find marks remain bounded by CSP/bridge rules, and match counts/next/previous/close behavior and focus restoration remain intact.",
+        "If any visible region must remain outside Find scope for containment or security reasons, label the search scope in the UI and explain the exclusion instead of returning a misleading No matches state.",
+        "Run ./init.sh and verify drift checks, strict TypeScript, Bun tests, and the built-UI browser suite pass with zero failures, zero axe violations on covered surfaces, and zero console or page errors."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: none (can start immediately). Source: 2026-12-22 post-remediation design review priority issue 3 (Find returns No matches for text visibly rendered in the same Card's Evidence/Checks/Replies). Do not alter frame CSP, sandbox, or bridge containment rules."
+    },
+    {
+      "id": "fe-052",
+      "priority": 52,
+      "area": "tasks",
+      "title": "Unify Task and Drone speaker and actor vocabulary with Tessik's You and Mind",
+      "user_visible_behavior": "Drone transcripts and Task timelines use the product's human vocabulary (You for the Citizen, Mind for the assistant, Drone, Tool, System) instead of generic User/Assistant or raw actor kinds such as citizen, and Conversation and Tasks share one speakership table.",
+      "status": "not_started",
+      "verification": [
+        "Render seeded Drone transcripts with user and assistant roles and assert the visible role labels use You and Mind (plus Drone/Tool/System for other known roles) through the shared catalog copy, matching Conversation speaker labels.",
+        "Render Task timeline entries with host, mind, drone, and citizen actor kinds and assert no raw internal kind such as citizen appears; labels resolve to catalog product vocabulary with a safe fallback for unknown kinds.",
+        "Update or add Bun component tests and built-UI browser checks for the transcript and timeline labels, keeping aria structure, timestamps, and existing source/copy drift gates green.",
+        "Run ./init.sh and verify drift checks, strict TypeScript, Bun tests, and the built-UI browser suite pass with zero failures, zero axe violations on covered surfaces, and zero console or page errors."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: none (can start immediately). Source: 2026-12-22 post-remediation design review priority issue 4 (Drone transcripts render User/Assistant while Conversation uses You/Mind; Task timeline actorLabel falls through for citizen). Use the message catalog and generation workflow rather than hand-editing generated copy."
+    },
+    {
+      "id": "fe-053",
+      "priority": 53,
+      "area": "tasks",
+      "title": "Relieve Task detail compression at 1280 and keep Settle actions reachable",
+      "user_visible_behavior": "At the primary 1280x800 viewport the Task detail pane is wide enough that the Overview/Timeline/Cards/Drones tabs stay on one line, Settle/Steer actions are reachable without hunting below an unrelated scroll, and Back to tasks is not shown as a redundant desktop control while the list pane is visible.",
+      "status": "not_started",
+      "verification": [
+        "At 1024x768, 1280x800, 1440x900, and 1600x900 seed Tasks with a long blocked detail and verify the four detail tabs render on a single line in the two-pane layout, the detail pane meets a readable minimum width, and list rows remain fully visible and hit-testable.",
+        "Verify Settle as done/dropped and Steer/Cancel Drone actions are visible or reachable via a pinned/sticky action region at 1280 without scrolling past unrelated Overview content, while disabled gating reasons and dialogs remain associated and keyboard reachable.",
+        "Verify Back to tasks is hidden when the two-pane list is visible and remains available in the stacked narrow drawer layout, with zero document overflow and no overlap between list, detail, and empty states.",
+        "Run ./init.sh and verify drift checks, strict TypeScript, Bun tests, and the built-UI browser suite pass with zero failures, zero axe violations on covered surfaces, and zero console or page errors."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: none (can start immediately). Source: 2026-12-22 post-remediation design review priority issue 5 (1280 Tasks detail 291px, wrapped tabs, Settle controls below the 634px scroll, redundant Back to tasks). Preserve the bounded Tasks layout contract and Settle readiness gate."
+    },
+    {
+      "id": "fe-054",
+      "priority": 54,
+      "area": "cards",
+      "title": "Keep the pinned decision footer available in the Expanded Card viewer",
+      "user_visible_behavior": "Expanded Card view keeps the decision actions, Withdraw, and pinned footer available while the Card body scrolls in the full-height viewer, so reading and acting on a Card are not separated into different modes.",
+      "status": "not_started",
+      "verification": [
+        "Open a long decision Card in Expand at 1280x800, 1440x900, and 1600x900; assert the decision footer and Withdraw remain visible while the expanded body scrolls and the existing Expand close behavior and Escape focus restoration remain intact.",
+        "Verify card actions in the expanded viewer dispatch the same typed effect commands and stale-revision/refusal handling as the inline Card, and Withdraw confirmation modal semantics and focus trapping still work.",
+        "Verify the expanded viewer at 1024x768 inside the open modal sheet preserves nested modal Escape/focus ownership and does not break frame sandbox/CSP or the containment-bridge suite.",
+        "Run ./init.sh and verify drift checks, strict TypeScript, Bun tests, and the built-UI browser suite pass with zero failures, zero axe violations on covered surfaces, and zero console or page errors."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: none (can start immediately). Source: 2026-12-22 post-remediation design review minor observation and persona red flag (Expand renders only header and iframe, hiding actions and Withdraw). Coordinate with fe-050 if nested modal stack changes land first."
     }
   ]
 }

@@ -72,6 +72,69 @@ export default function ShellStage({
     headingRef.current?.focus({ preventScroll: true });
   }, [view]);
 
+  useEffect(() => {
+    if (!sheetOpen || typeof document === "undefined") {
+      return;
+    }
+    if (sheetRef.current === null) {
+      return;
+    }
+    let attempts = 0;
+    let frame = 0;
+    let cancelled = false;
+
+    function focusInsideSheet(): void {
+      if (cancelled) {
+        return;
+      }
+      const currentSheet = sheetRef.current;
+      if (currentSheet === null) {
+        return;
+      }
+      const active = document.activeElement;
+      if (active instanceof Node && currentSheet.contains(active)) {
+        return;
+      }
+      const heading = headingRef.current;
+      const target =
+        heading !== null && heading.isConnected
+          ? heading
+          : (currentSheet.querySelector<HTMLElement>("[data-sheet-close]") ??
+            currentSheet);
+      try {
+        target.focus({ preventScroll: true });
+      } catch {
+        // Ignore focus failures while the sheet transition is settling.
+      }
+      const nextActive = document.activeElement;
+      if (nextActive instanceof Node && currentSheet.contains(nextActive)) {
+        return;
+      }
+      attempts += 1;
+      if (attempts < 16) {
+        schedule();
+      }
+    }
+
+    function schedule(): void {
+      if (cancelled) {
+        return;
+      }
+      if (typeof window.requestAnimationFrame === "function") {
+        frame = window.requestAnimationFrame(focusInsideSheet);
+      } else {
+        focusInsideSheet();
+      }
+    }
+
+    schedule();
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(frame);
+    };
+  }, [sheetOpen]);
+
   let body: ReactNode = null;
   switch (view) {
     case "cards": {
