@@ -812,15 +812,16 @@ export default function App({
     const nextTurn = beginComposerTurn(turnStateRef.current);
     turnStateRef.current = nextTurn;
     setTurnState(nextTurn);
+    draftRef.current = "";
+    setDraft("");
+    const input = inputRef.current;
+    input?.focus();
     controller.updateSignals({
       turnActive: true,
       draft: "",
       hasRecentKeystroke: false,
-      inputFocused: false,
+      inputFocused: input !== null,
     });
-    draftRef.current = "";
-    setDraft("");
-    inputRef.current?.blur();
     if (onSendMessage) {
       onSendMessage(command);
     } else if (conversationDataSource) {

@@ -19,6 +19,7 @@ import { containmentBridgeSuite } from "./suites/containmentBridge";
 import { navigationSuite } from "./suites/navigation";
 import { layoutSuite } from "./suites/layout";
 import { settingsSuite } from "./suites/settings";
+import { conversationSuite } from "./suites/conversation";
 
 const uiRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const appConfig = path.join(uiRoot, "vite.config.ts");
@@ -151,6 +152,7 @@ async function main(): Promise<number> {
       navigationSuite,
       layoutSuite,
       settingsSuite,
+      conversationSuite,
     ];
 
     const filter = process.env.TESSIK_BROWSER_SUITE?.trim();

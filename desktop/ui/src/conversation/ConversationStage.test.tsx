@@ -4,11 +4,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { getMessage } from "../generated/messages";
 import { formatReplyTimestamp } from "../lib/format";
 import ConversationStage, {
-  CONVERSATION_PIN_THRESHOLD,
-  clampConversationScrollTop,
-  computePinnedToBottom,
-  computeRestoredConversationView,
-  computeScrollViewPatch,
   type ConversationStageProps,
 } from "./ConversationStage";
 import type { ConversationItem, ConversationStatus } from "./conversationWire";
@@ -55,15 +50,21 @@ describe("ConversationStage", () => {
   test("renders the empty state when there are no items and idle", () => {
     const html = renderToStaticMarkup(<ConversationStage {...stageProps()} />);
 
+    expect(html).toContain('class="conversation-shell"');
+    expect(html).toContain('data-conversation-shell=""');
     expect(html).toContain('class="conversation-stage"');
     expect(html).toContain('data-conversation-stage=""');
     expect(html).toContain('data-conversation-status="idle"');
     expect(html).toContain('role="region"');
+    expect(html).toContain('tabindex="0"');
+    expect(html).toContain('data-conversation-content=""');
     expect(html).toContain(
       `aria-label="${getMessage("conversation.region")}"`,
     );
     expect(html).toContain('data-conversation-empty=""');
     expect(html).toContain(getMessage("conversation.empty"));
+    expect(html).not.toContain("data-conversation-jump-to-latest");
+    expect(html).not.toContain("data-conversation-unseen-status");
     expect(html).not.toContain("data-conversation-list");
     expect(html).not.toContain("data-conversation-live-status");
     expect(html).not.toContain("data-conversation-loading");
@@ -161,6 +162,12 @@ describe("ConversationStage", () => {
     expect(html).toContain('data-conversation-item="message"');
     expect(html).toContain('data-conversation-speaker="citizen"');
     expect(html).toContain('data-conversation-speaker="mind"');
+    expect(html).toContain(
+      'class="conversation-item conversation-item-citizen"',
+    );
+    expect(html).toContain(
+      'class="conversation-item conversation-item-mind"',
+    );
     expect(html).toContain(getMessage("conversation.speaker.citizen"));
     expect(html).toContain(getMessage("conversation.speaker.mind"));
     expect(html).toContain("First line\nSecond line");
@@ -364,6 +371,8 @@ describe("ConversationStage", () => {
     expect(unpinned).toContain('data-conversation-status="busy"');
     expect(unpinned).toContain('data-conversation-list=""');
     expect(unpinned).toContain('data-conversation-streaming="true"');
+    expect(unpinned).toContain('data-conversation-jump-to-latest=""');
+    expect(unpinned).toContain('data-conversation-unseen-status=""');
 
     const pinned = renderToStaticMarkup(
       <ConversationStage
@@ -374,121 +383,56 @@ describe("ConversationStage", () => {
     );
     expect(pinned).toContain('data-message-id="m1"');
     expect(pinned).toContain('data-message-id="m2"');
+    expect(pinned).not.toContain("data-conversation-jump-to-latest");
+    expect(pinned).not.toContain("data-conversation-unseen-status");
   });
 
-  test("computes pinned-to-bottom with a small tolerance and for fitting content", () => {
-    expect(CONVERSATION_PIN_THRESHOLD).toBe(4);
-    expect(
-      computePinnedToBottom({
-        scrollHeight: 1000,
-        scrollTop: 600,
-        clientHeight: 400,
-      }),
-    ).toBe(true);
-    expect(
-      computePinnedToBottom({
-        scrollHeight: 1000,
-        scrollTop: 596,
-        clientHeight: 400,
-      }),
-    ).toBe(true);
-    expect(
-      computePinnedToBottom({
-        scrollHeight: 1000,
-        scrollTop: 595,
-        clientHeight: 400,
-      }),
-    ).toBe(false);
-    expect(
-      computePinnedToBottom({
-        scrollHeight: 300,
-        scrollTop: 0,
-        clientHeight: 400,
-      }),
-    ).toBe(true);
+  test("renders an unpinned jump-to-latest control and polite unseen status", () => {
+    const items: readonly ConversationItem[] = [
+      message("m1", "citizen", "Question"),
+      message("m2", "mind", "Answer"),
+    ];
+    const html = renderToStaticMarkup(
+      <ConversationStage
+        {...stageProps({ items })}
+        viewState={{ scrollTop: 120, pinnedToBottom: false }}
+        onViewStateChange={() => {}}
+      />,
+    );
+
+    expect(html).toContain('class="conversation-jump-to-latest"');
+    expect(html).toContain('data-conversation-jump-to-latest=""');
+    expect(html).toContain('data-conversation-unseen-count="0"');
+    expect(html).toContain('type="button"');
+    expect(html).toContain(
+      `aria-label="${getMessage("conversation.jumpToLatest")}"`,
+    );
+    expect(html).toContain(getMessage("conversation.jumpToLatest"));
+    expect(html).not.toContain("data-conversation-unseen-label");
+
+    expect(html).toContain(
+      'class="conversation-unseen-status sr-only"',
+    );
+    expect(html).toContain('data-conversation-unseen-status=""');
+    expect(html).toContain('role="status"');
+    expect(html).toContain('aria-live="polite"');
+    expect(html).not.toContain('aria-live="assertive"');
   });
 
-  test("clamps saved scroll positions to the visible scroll range", () => {
-    expect(clampConversationScrollTop(-20, 1000, 400)).toBe(0);
-    expect(clampConversationScrollTop(900, 1000, 400)).toBe(600);
-    expect(clampConversationScrollTop(250, 1000, 400)).toBe(250);
-    expect(clampConversationScrollTop(50, 300, 400)).toBe(0);
-  });
+  test("renders the jump control after the stage inside the shell", () => {
+    const html = renderToStaticMarkup(
+      <ConversationStage
+        {...stageProps({ items: [message("m1", "mind", "Answer")] })}
+        viewState={{ scrollTop: 120, pinnedToBottom: false }}
+        onViewStateChange={() => {}}
+      />,
+    );
 
-  test("restores pinned bottom, clamped saved position, and fitting content", () => {
-    expect(
-      computeRestoredConversationView(
-        { scrollTop: 120, pinnedToBottom: true },
-        { scrollHeight: 1000, clientHeight: 400 },
-      ),
-    ).toEqual({ scrollTop: 600, pinnedToBottom: true });
-    expect(
-      computeRestoredConversationView(
-        { scrollTop: 120, pinnedToBottom: false },
-        { scrollHeight: 1000, clientHeight: 400 },
-      ),
-    ).toEqual({ scrollTop: 120, pinnedToBottom: false });
-    expect(
-      computeRestoredConversationView(
-        { scrollTop: 900, pinnedToBottom: false },
-        { scrollHeight: 1000, clientHeight: 400 },
-      ),
-    ).toEqual({ scrollTop: 600, pinnedToBottom: false });
-    expect(
-      computeRestoredConversationView(
-        { scrollTop: 120, pinnedToBottom: false },
-        { scrollHeight: 300, clientHeight: 400 },
-      ),
-    ).toEqual({ scrollTop: 0, pinnedToBottom: true });
-
-    const persisted = { scrollTop: 120, pinnedToBottom: false };
-    const firstMount = computeRestoredConversationView(persisted, {
-      scrollHeight: 1000,
-      clientHeight: 400,
-    });
-    const remount = computeRestoredConversationView(firstMount, {
-      scrollHeight: 1000,
-      clientHeight: 400,
-    });
-    expect(remount).toEqual(firstMount);
-  });
-
-  test("builds scroll patches only when rounded state changes", () => {
-    expect(
-      computeScrollViewPatch(
-        { scrollTop: 500, pinnedToBottom: true },
-        { scrollHeight: 1000, scrollTop: 600, clientHeight: 400 },
-      ),
-    ).toEqual({ scrollTop: 600, pinnedToBottom: true });
-    expect(
-      computeScrollViewPatch(
-        { scrollTop: 600, pinnedToBottom: true },
-        { scrollHeight: 1000, scrollTop: 500, clientHeight: 400 },
-      ),
-    ).toEqual({ scrollTop: 500, pinnedToBottom: false });
-    expect(
-      computeScrollViewPatch(
-        { scrollTop: 500, pinnedToBottom: false },
-        { scrollHeight: 1000, scrollTop: 598, clientHeight: 400 },
-      ),
-    ).toEqual({ scrollTop: 598, pinnedToBottom: true });
-    expect(
-      computeScrollViewPatch(
-        { scrollTop: 500, pinnedToBottom: true },
-        { scrollHeight: 1000, scrollTop: 500.4, clientHeight: 400 },
-      ),
-    ).toEqual({ scrollTop: 500, pinnedToBottom: false });
-    expect(
-      computeScrollViewPatch(
-        { scrollTop: 10, pinnedToBottom: false },
-        { scrollHeight: 300, scrollTop: 0, clientHeight: 400 },
-      ),
-    ).toEqual({ scrollTop: 0, pinnedToBottom: true });
-    expect(
-      computeScrollViewPatch(
-        { scrollTop: 0, pinnedToBottom: true },
-        { scrollHeight: 300, scrollTop: 0, clientHeight: 400 },
-      ),
-    ).toBeNull();
+    const shellIndex = html.indexOf('data-conversation-shell=""');
+    const stageIndex = html.indexOf('data-conversation-stage=""');
+    const jumpIndex = html.indexOf("data-conversation-jump-to-latest");
+    expect(shellIndex).toBeGreaterThanOrEqual(0);
+    expect(stageIndex).toBeGreaterThan(shellIndex);
+    expect(jumpIndex).toBeGreaterThan(stageIndex);
   });
 });

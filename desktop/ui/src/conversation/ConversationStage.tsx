@@ -6,12 +6,18 @@ import {
   type ReactNode,
 } from "react";
 
-import { getMessage } from "../generated/messages";
+import { formatMessage, getMessage } from "../generated/messages";
 import { formatReplyTimestamp } from "../lib/format";
 import {
   DEFAULT_CONVERSATION_VIEW_STATE,
   type ConversationViewState,
 } from "../shell/viewState";
+import {
+  computeRestoredConversationView,
+  computeScrollViewPatch,
+  countNewConversationMessages,
+  reduceUnseenMessageCount,
+} from "./conversationFollow";
 import type {
   ConversationItem,
   ConversationMarkerItem,
@@ -19,92 +25,6 @@ import type {
   ConversationSpeaker,
   ConversationStatus,
 } from "./conversationWire";
-
-export const CONVERSATION_PIN_THRESHOLD = 4;
-
-export interface ConversationScrollMetrics {
-  scrollHeight: number;
-  scrollTop: number;
-  clientHeight: number;
-}
-
-export interface ConversationRestoreMetrics {
-  scrollHeight: number;
-  clientHeight: number;
-}
-
-export function clampConversationScrollTop(
-  scrollTop: number,
-  scrollHeight: number,
-  clientHeight: number,
-): number {
-  const maxScroll = Math.max(0, scrollHeight - clientHeight);
-  if (!Number.isFinite(scrollTop)) {
-    return 0;
-  }
-  return Math.min(Math.max(0, scrollTop), maxScroll);
-}
-
-export function computePinnedToBottom(
-  metrics: ConversationScrollMetrics,
-  threshold: number = CONVERSATION_PIN_THRESHOLD,
-): boolean {
-  const maxScroll = Math.max(0, metrics.scrollHeight - metrics.clientHeight);
-  if (maxScroll <= 0) {
-    return true;
-  }
-  return (
-    metrics.scrollHeight - metrics.scrollTop - metrics.clientHeight <= threshold
-  );
-}
-
-export function computeRestoredConversationView(
-  view: ConversationViewState,
-  metrics: ConversationRestoreMetrics,
-): ConversationViewState {
-  const maxScroll = Math.max(0, metrics.scrollHeight - metrics.clientHeight);
-  if (maxScroll <= 0) {
-    return { scrollTop: 0, pinnedToBottom: true };
-  }
-  if (view.pinnedToBottom) {
-    return { scrollTop: maxScroll, pinnedToBottom: true };
-  }
-  return {
-    scrollTop: clampConversationScrollTop(
-      view.scrollTop,
-      metrics.scrollHeight,
-      metrics.clientHeight,
-    ),
-    pinnedToBottom: false,
-  };
-}
-
-export function computeScrollViewPatch(
-  view: ConversationViewState,
-  metrics: ConversationScrollMetrics,
-  threshold: number = CONVERSATION_PIN_THRESHOLD,
-): Partial<ConversationViewState> | null {
-  const maxScroll = Math.max(0, metrics.scrollHeight - metrics.clientHeight);
-  const effectiveScrollTop = maxScroll <= 0 ? 0 : metrics.scrollTop;
-  const scrollTop = Math.round(
-    clampConversationScrollTop(
-      effectiveScrollTop,
-      metrics.scrollHeight,
-      metrics.clientHeight,
-    ),
-  );
-  const pinnedToBottom = computePinnedToBottom(
-    { ...metrics, scrollTop: effectiveScrollTop },
-    threshold,
-  );
-  if (
-    scrollTop === Math.round(view.scrollTop) &&
-    pinnedToBottom === view.pinnedToBottom
-  ) {
-    return null;
-  }
-  return { scrollTop, pinnedToBottom };
-}
 
 export interface ConversationStageProps {
   items: readonly ConversationItem[];
@@ -218,8 +138,11 @@ export default function ConversationStage({
   const controlledRef = useRef(controlled);
   controlledRef.current = controlled;
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const previousItemsRef = useRef<readonly ConversationItem[]>(items);
   const restoringRef = useRef(false);
   const releaseFrameRef = useRef<number | null>(null);
+  const [unseenCount, setUnseenCount] = useState(0);
 
   const applyViewState = useCallback(
     (patch: Partial<ConversationViewState>) => {
@@ -270,6 +193,30 @@ export default function ConversationStage({
     };
   }, []);
 
+  const scrollToBottom = useCallback(() => {
+    const element = stageRef.current;
+    if (element === null) {
+      return;
+    }
+    const maxScroll = Math.max(0, element.scrollHeight - element.clientHeight);
+    if (Math.round(element.scrollTop) !== Math.round(maxScroll)) {
+      beginProgrammaticScroll();
+      element.scrollTop = maxScroll;
+    }
+    const appliedScrollTop = Math.round(element.scrollTop);
+    const current = viewStateRef.current;
+    const patch: Partial<ConversationViewState> = {};
+    if (appliedScrollTop !== Math.round(current.scrollTop)) {
+      patch.scrollTop = appliedScrollTop;
+    }
+    if (!current.pinnedToBottom) {
+      patch.pinnedToBottom = true;
+    }
+    if (patch.scrollTop !== undefined || patch.pinnedToBottom !== undefined) {
+      applyViewState(patch);
+    }
+  }, [applyViewState, beginProgrammaticScroll]);
+
   useEffect(() => {
     const element = stageRef.current;
     if (element === null) {
@@ -300,6 +247,64 @@ export default function ConversationStage({
     }
   }, [items, status, loading, error, applyViewState, beginProgrammaticScroll]);
 
+  useEffect(() => {
+    const previous = previousItemsRef.current;
+    previousItemsRef.current = items;
+    if (previous === items) {
+      return;
+    }
+    const newMessageCount = countNewConversationMessages(previous, items);
+    if (newMessageCount === 0) {
+      return;
+    }
+    setUnseenCount((current) =>
+      reduceUnseenMessageCount(
+        current,
+        newMessageCount,
+        viewStateRef.current.pinnedToBottom,
+      ),
+    );
+  }, [items]);
+
+  useEffect(() => {
+    if (currentViewState.pinnedToBottom) {
+      setUnseenCount((current) => (current === 0 ? current : 0));
+    }
+  }, [currentViewState.pinnedToBottom]);
+
+  useEffect(() => {
+    const handleResize = () => {
+      if (viewStateRef.current.pinnedToBottom) {
+        scrollToBottom();
+      }
+    };
+
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver(handleResize);
+      if (stageRef.current !== null) {
+        observer.observe(stageRef.current);
+      }
+      if (contentRef.current !== null) {
+        observer.observe(contentRef.current);
+      }
+      return () => {
+        observer.disconnect();
+      };
+    }
+
+    if (
+      typeof window !== "undefined" &&
+      typeof window.addEventListener === "function"
+    ) {
+      window.addEventListener("resize", handleResize);
+      return () => {
+        window.removeEventListener("resize", handleResize);
+      };
+    }
+
+    return undefined;
+  }, [scrollToBottom]);
+
   const handleScroll = useCallback(() => {
     const element = stageRef.current;
     if (element === null || restoringRef.current) {
@@ -310,10 +315,41 @@ export default function ConversationStage({
       scrollTop: element.scrollTop,
       clientHeight: element.clientHeight,
     });
-    if (patch !== null) {
-      applyViewState(patch);
+    if (patch === null) {
+      return;
+    }
+    applyViewState(patch);
+    if (patch.pinnedToBottom === true) {
+      setUnseenCount(0);
     }
   }, [applyViewState]);
+
+  const handleJumpToLatest = useCallback(() => {
+    setUnseenCount(0);
+    scrollToBottom();
+    const element = stageRef.current;
+    if (element !== null && typeof element.focus === "function") {
+      element.focus({ preventScroll: true });
+    }
+  }, [scrollToBottom]);
+
+  const pinnedToBottom = currentViewState.pinnedToBottom;
+  const unseenLabel =
+    unseenCount <= 0
+      ? ""
+      : unseenCount === 1
+        ? getMessage("conversation.newMessageCount")
+        : formatMessage("conversation.newMessagesCount", {
+            count: unseenCount,
+          });
+  const jumpAriaLabel =
+    unseenCount <= 0
+      ? getMessage("conversation.jumpToLatest")
+      : unseenCount === 1
+        ? getMessage("conversation.jumpToLatestAriaOne")
+        : formatMessage("conversation.jumpToLatestAria", {
+            count: unseenCount,
+          });
 
   let content: ReactNode;
 
@@ -385,16 +421,50 @@ export default function ConversationStage({
   }
 
   return (
-    <div
-      ref={stageRef}
-      className="conversation-stage"
-      data-conversation-stage=""
-      data-conversation-status={status}
-      role="region"
-      aria-label={getMessage("conversation.region")}
-      onScroll={handleScroll}
-    >
-      {content}
+    <div className="conversation-shell" data-conversation-shell="">
+      <div
+        ref={stageRef}
+        className="conversation-stage"
+        data-conversation-stage=""
+        data-conversation-status={status}
+        role="region"
+        aria-label={getMessage("conversation.region")}
+        tabIndex={0}
+        onScroll={handleScroll}
+      >
+        <div
+          ref={contentRef}
+          className="conversation-content"
+          data-conversation-content=""
+        >
+          {content}
+        </div>
+      </div>
+      {!pinnedToBottom ? (
+        <>
+          <button
+            type="button"
+            className="conversation-jump-to-latest"
+            data-conversation-jump-to-latest=""
+            data-conversation-unseen-count={String(unseenCount)}
+            aria-label={jumpAriaLabel}
+            onClick={handleJumpToLatest}
+          >
+            {getMessage("conversation.jumpToLatest")}
+            {unseenCount > 0 ? (
+              <span data-conversation-unseen-label="">{unseenLabel}</span>
+            ) : null}
+          </button>
+          <p
+            className="conversation-unseen-status sr-only"
+            role="status"
+            aria-live="polite"
+            data-conversation-unseen-status=""
+          >
+            {unseenCount > 0 ? unseenLabel : ""}
+          </p>
+        </>
+      ) : null}
     </div>
   );
 }
