@@ -78,7 +78,7 @@ th, td {
   vertical-align: top;
 }
 th {
-  border-bottom: 1px solid rgb(87 86 83);
+  border-bottom: 1px solid rgb(122 120 115);
   background: rgb(28 27 26);
   color: rgb(230 220 198);
   font-weight: 600;
