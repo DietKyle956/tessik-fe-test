@@ -788,15 +788,20 @@
       "area": "tasks",
       "title": "Rework the Tasks stage into a bounded, hit-testable list/detail layout",
       "user_visible_behavior": "Tasks renders a bounded stage whose full task rows are visible, scrollable, and center-clickable at every supported viewport, with independent list and detail scrolling, stable two-pane layout at wide panel widths, bounded stacked panes at narrow widths, and distinct non-overlapping empty-filter and no-selection regions.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "At 1024x768, 1280x800, 1440x900, and 1600x900 verify a task row bounding rect sits fully inside the list pane client rect and elementFromPoint at its center resolves to the row button.",
         "Verify the list scrolls to further rows with keyboard and pointer and that list and detail panes scroll independently without stage resize or jump.",
         "Verify two-pane layout at a container width of 560px or more with minimum list and detail widths, and bounded stacked list and detail rows below 560px with a stable minimum list height and no percentage max-height collapse.",
         "Verify empty-filter copy lives in the list region and the no-selection hint lives in the detail region, never overlapping, and the same geometry holds inside the narrow drawer at 1024x768."
       ],
-      "evidence": [],
-      "notes": "Blocked by: fe-033 (Rework the shell workspace allocation with destination-aware panel widths). Removes the percentage max-height clamp on the list pane and gives the stage internal scrolling with min-height 0; preserves selection, filter counts, tab roving, and detail content; rows remain full-width buttons with key/title/status/readiness chips."
+      "evidence": [
+        "[2026-12-22T14:36:37Z] Reworked TasksStage into a bounded grid: filters render as a distinct direct child group before aside.tasks-list-pane; list and detail panes each min-height:0 with independent overflow-y:auto and scrollbar gutters; .tasks-stage fills the destination body with overflow:hidden; removed the percentage max-height clamps (40% / 40vh) and the shell-content-rail single-column override.",
+        "[2026-12-22T14:36:37Z] CSS container contract: .shell-stage-body is a named inline-size container; at >=560px container width the stage is a two-pane grid with minmax(240px,36%) list and minmax(320px,1fr) detail columns and filters above the list column; below 560px it stacks filters auto, list minmax(200px,1fr), detail minmax(0,1fr) with narrow field/evidence rows; empty-filter copy stays in the list pane and the no-selection hint stays in the detail pane with non-overlapping padding.",
+        "[2026-12-22T14:36:37Z] Browser layout suite extended with runTasksLayoutChecks at 1024x768, 1280x800, 1440x900, 1600x900: row fully inside list pane client rect and center elementFromPoint resolving to the row button; pointer wheel and keyboard Tab list scrolling; long-description detail overflow with independent list/detail scroll and stable stage/pane geometry; two-pane geometry at 1280/1440/1600 (list>=240, detail>=320) and stacked geometry at 1024 drawer (list>=200, no percentage max-height); empty-filter and no-selection region containment/non-overlap at 1280 and inside the 1024 drawer; zero document overflow and zero page/console errors. Layout suite 465/465 checks.",
+        "[2026-12-22T14:36:37Z] ./init.sh passes: tokens/messages drift up to date; bridge:check ok (6222f5067de66bfbf75117968d11268efe50c261b20075cac8795fad2f654b95); contract:mirror:check ok (80 files); strict tsc --noEmit exit 0; 1342 Bun tests pass / 0 fail across 63 files (363002 expect calls); browser suite 932/932 checks across 7 suites (particles 44/44, accessibility 132/132, notifications 18/18, containment-bridge 20/20, navigation 164/164, layout 465/465, settings 89/89); verify-state all checks passed."
+      ],
+      "notes": "Blocked by: fe-033 (Rework the shell workspace allocation with destination-aware panel widths). Removes the percentage max-height clamp on the list pane and gives the stage internal scrolling with min-height 0; preserves selection, filter counts, tab roving, and detail content; rows remain full-width buttons with key/title/status/readiness chips.\n[2026-12-22T14:34:51Z] Tasks bounded list/detail layout implementation underway (Session 045)\n[2026-12-22T14:36:37Z] Completed in Session 045; TasksStage unit tests assert filters precede and are absent from the list pane."
     },
     {
       "id": "fe-036",

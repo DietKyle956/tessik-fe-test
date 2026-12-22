@@ -462,6 +462,8 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  container-type: inline-size;
+  container-name: shell-stage-body;
 }
 
 .shell-stage-body > * {
@@ -1814,13 +1816,18 @@ body {
 .tasks-stage {
   pointer-events: auto;
   flex: 0 0 auto;
-  width: min(100%, calc(var(--space-8) * 18));
-  height: min(100%, calc(var(--space-8) * 14));
-  max-height: min(100%, calc(var(--space-8) * 14));
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
   min-height: 0;
-  margin: 0 auto;
+  margin: 0;
   display: grid;
-  grid-template-columns: calc(var(--space-8) * 6.5) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(200px, 1fr) minmax(0, 1fr);
+  grid-template-areas:
+    "filters"
+    "list"
+    "detail";
   gap: 0;
   padding: var(--space-4);
   overflow: hidden;
@@ -1843,30 +1850,69 @@ body {
 }
 
 .tasks-list-pane {
+  grid-area: list;
   width: 100%;
   min-width: 0;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-gutter: stable;
-  padding: 0 var(--space-4) 0 0;
+  padding: 0 0 var(--space-3);
   background: transparent;
   border: none;
   border-radius: 0;
 }
 
 .tasks-detail-pane {
+  grid-area: detail;
   min-width: 0;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-gutter: stable;
-  padding-left: var(--space-4);
-  border-left: var(--border-width) solid var(--border-subtle);
+  padding: var(--space-3) 0 0;
+  border-top: var(--border-width) solid var(--border-subtle);
 }
 
 .tasks-filters {
+  grid-area: filters;
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+@container shell-stage-body (min-width: 560px) {
+  .tasks-stage {
+    grid-template-columns: minmax(240px, 36%) minmax(320px, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+      "filters detail"
+      "list detail";
+    padding: var(--space-3) var(--space-2);
+  }
+
+  .tasks-filters {
+    padding-right: var(--space-2);
+  }
+
+  .tasks-list-pane {
+    padding: 0 var(--space-4) 0 0;
+  }
+
+  .tasks-detail-pane {
+    padding: 0 0 0 var(--space-4);
+    border-top: none;
+    border-left: var(--border-width) solid var(--border-subtle);
+  }
+}
+
+@container shell-stage-body (max-width: 559.98px) {
+  .tasks-field,
+  .tasks-evidence-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
 }
 
 .tasks-filter {
@@ -2567,8 +2613,10 @@ body {
 }
 
 .tasks-select-hint {
-  margin: auto;
+  max-width: none;
+  margin: 0;
   padding: var(--space-4);
+  text-align: left;
 }
 
 .tasks-filter:focus-visible,
@@ -2579,58 +2627,6 @@ body {
 .tasks-textarea:focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring-color);
   outline-offset: var(--focus-ring-offset);
-}
-
-@media (max-width: 860px) {
-  .tasks-stage {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-    overflow: auto;
-  }
-
-  .tasks-list-pane {
-    max-height: 40vh;
-    padding-right: 0;
-    padding-bottom: var(--space-3);
-  }
-
-  .tasks-detail-pane {
-    padding-left: 0;
-    padding-top: var(--space-3);
-    border-left: none;
-    border-top: var(--border-width) solid var(--border-subtle);
-  }
-
-  .tasks-field,
-  .tasks-evidence-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-1);
-  }
-}
-
-.shell-content-rail .tasks-stage {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
-  overflow: auto;
-}
-
-.shell-content-rail .tasks-list-pane {
-  max-height: 40%;
-  padding-right: 0;
-  padding-bottom: var(--space-3);
-}
-
-.shell-content-rail .tasks-detail-pane {
-  padding-left: 0;
-  padding-top: var(--space-3);
-  border-left: none;
-  border-top: var(--border-width) solid var(--border-subtle);
-}
-
-.shell-content-rail .tasks-field,
-.shell-content-rail .tasks-evidence-row {
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-1);
 }
 
 /* Activity */
@@ -3744,6 +3740,7 @@ button.activity-line:hover {
 .tasks-stage > .tasks-status-message,
 .tasks-stage > .tasks-status-error {
   grid-column: 1 / -1;
+  grid-row: 1 / -1;
   margin: auto;
 }
 
