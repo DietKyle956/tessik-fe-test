@@ -59,6 +59,10 @@ const FIELD_MIN_WIDTH = 320;
 const PANEL_INSET_PADDING = 16;
 const RAIL_BORDER_WIDTH = 1;
 const GEOMETRY_TOLERANCE = 1.5;
+const NARROW_DRAWER_MAX_WIDTH = 1180;
+const NARROW_DRAWER_VIEWPORT: ViewportSize = { width: 1024, height: 768 };
+const SHEET_INSET = 16;
+const DEFAULT_OPEN_CARD_COUNT = 2;
 
 const DESKTOP_VIEWPORTS: readonly ViewportSize[] = [
   { width: 1280, height: 800 },
@@ -273,7 +277,41 @@ async function waitForStageReady(
   return true;
 }
 
+async function closeNarrowSheetIfOpen(page: Page): Promise<void> {
+  const size = page.viewportSize();
+  if (size === null || size.width > NARROW_DRAWER_MAX_WIDTH) {
+    return;
+  }
+  const open = await page.evaluate(
+    () =>
+      document.querySelector(".app")?.getAttribute("data-content-rail") ===
+      "open",
+  );
+  if (!open) {
+    return;
+  }
+  await page.keyboard.press("Escape");
+  await waitForCondition(page, async () => {
+    return await page.evaluate(() => {
+      const app = document.querySelector(".app");
+      if (app?.getAttribute("data-content-rail") === "open") {
+        return false;
+      }
+      const rail = document.querySelector("nav.shell-rail");
+      const stage = document.querySelector(".shell-stage");
+      return (
+        rail !== null &&
+        rail.closest("[inert]") === null &&
+        stage !== null &&
+        stage.closest("[inert]") === null
+      );
+    });
+  });
+  await page.waitForTimeout(30);
+}
+
 async function navigateTo(page: Page, view: ViewName): Promise<boolean> {
+  await closeNarrowSheetIfOpen(page);
   if (view === "conversation") {
     await page.locator("button[data-open-conversation]").first().click();
   } else {
@@ -710,7 +748,7 @@ function checkOverflow(
   if (viewport.width <= 1180) {
     const expectedDrawerWidth = Math.min(
       clampValue(view, viewportWidth),
-      viewportWidth - RAIL_WIDTH,
+      viewportWidth - 2 * SHEET_INSET,
     );
     checker.check(
       `${label}: navigation opens content drawer`,
@@ -2381,6 +2419,738 @@ async function runTasksLayoutChecks(
   }
 }
 
+interface NarrowDrawerHitInfo {
+  found: boolean;
+  rect: RectInfo | null;
+  hitTestable: boolean;
+  hitTag: string | null;
+  inertAncestor: boolean;
+}
+
+interface NarrowDrawerSnapshot {
+  viewport: {
+    width: number;
+    height: number;
+    scrollX: number;
+    scrollY: number;
+  };
+  documentOverflow: {
+    scrollWidth: number;
+    scrollHeight: number;
+    clientWidth: number;
+    clientHeight: number;
+  };
+  bodyOverflow: {
+    scrollWidth: number;
+    scrollHeight: number;
+    clientWidth: number;
+    clientHeight: number;
+  };
+  contentRailOpen: string | null;
+  activeDestination: string | null;
+  sheet: {
+    found: boolean;
+    visible: boolean;
+    rect: RectInfo | null;
+    backgroundColor: string;
+    coversWorkspace: boolean;
+  };
+  dialog: {
+    found: boolean;
+    visible: boolean;
+    rect: RectInfo | null;
+    role: string | null;
+    ariaModal: string | null;
+    ariaLabelledby: string | null;
+    inertAncestor: boolean;
+    labelledHeadingExists: boolean;
+  };
+  focus: {
+    inSheet: boolean;
+    isToggle: boolean;
+    isComposerTextarea: boolean;
+    id: string | null;
+    tag: string | null;
+  };
+  headerInert: boolean;
+  railInert: boolean;
+  stageInert: boolean;
+  toggle: {
+    found: boolean;
+    visible: boolean;
+    rect: RectInfo | null;
+    labelText: string;
+    badgeText: string;
+    ariaExpanded: string | null;
+    ariaControls: string | null;
+    ariaLabel: string | null;
+  };
+  closeButton: {
+    found: boolean;
+    visible: boolean;
+    insideSheet: boolean;
+  };
+  composer: {
+    textarea: NarrowDrawerHitInfo;
+    send: NarrowDrawerHitInfo;
+  };
+  transitions: {
+    sheetProperty: string;
+    sheetDuration: string;
+    railProperty: string;
+    railDuration: string;
+  };
+}
+
+async function readNarrowDrawerSnapshot(
+  page: Page,
+): Promise<NarrowDrawerSnapshot> {
+  return await page.evaluate((): NarrowDrawerSnapshot => {
+    const toRect = (el: Element | null): RectInfo | null => {
+      if (el === null) {
+        return null;
+      }
+      const bounds = el.getBoundingClientRect();
+      return {
+        left: bounds.left,
+        top: bounds.top,
+        right: bounds.right,
+        bottom: bounds.bottom,
+        width: bounds.width,
+        height: bounds.height,
+      };
+    };
+    const isVisible = (el: Element | null): boolean => {
+      if (!(el instanceof HTMLElement)) {
+        return false;
+      }
+      const bounds = el.getBoundingClientRect();
+      const style = window.getComputedStyle(el);
+      return (
+        bounds.width > 0 &&
+        bounds.height > 0 &&
+        style.display !== "none" &&
+        style.visibility !== "hidden" &&
+        Number(style.opacity) > 0
+      );
+    };
+    const isInert = (el: Element | null): boolean =>
+      el !== null &&
+      (el.hasAttribute("inert") || el.closest("[inert]") !== null);
+    const hitInfo = (selector: string): NarrowDrawerHitInfo => {
+      const el = document.querySelector(selector);
+      const rect = toRect(el);
+      let hitTestable = false;
+      let hitTag: string | null = null;
+      if (el !== null && rect !== null && rect.width > 0 && rect.height > 0) {
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const hit = document.elementFromPoint(cx, cy);
+        if (hit !== null) {
+          const className = hit.getAttribute("class");
+          hitTag =
+            className !== null && className.length > 0
+              ? `${hit.tagName.toLowerCase()}.${className
+                  .split(/\s+/)
+                  .filter((part) => part.length > 0)
+                  .slice(0, 2)
+                  .join(".")}`
+              : hit.tagName.toLowerCase();
+          hitTestable = hit === el || el.contains(hit);
+        }
+      }
+      return {
+        found: el !== null,
+        rect,
+        hitTestable,
+        hitTag,
+        inertAncestor: isInert(el),
+      };
+    };
+
+    const app = document.querySelector(".app");
+    const dialog = document.getElementById("shell-content-rail");
+    const sheet = document.querySelector("[data-content-sheet]");
+    const stage = document.querySelector(".shell-stage");
+    const rail = document.querySelector("nav.shell-rail");
+    const header = document.querySelector("header.shell-header");
+    const toggle = document.querySelector("[data-content-toggle]");
+    const toggleLabel =
+      toggle?.querySelector(".shell-content-toggle-label") ?? null;
+    const toggleBadge =
+      toggle?.querySelector("[data-content-toggle-badge]") ?? null;
+    const closeButton =
+      dialog?.querySelector("[data-sheet-close]") ?? null;
+    const heading = document.getElementById("shell-stage-heading");
+    const active = document.activeElement;
+    const sheetRect = toRect(sheet);
+    const sheetStyle =
+      sheet instanceof HTMLElement ? window.getComputedStyle(sheet) : null;
+    const railStyle =
+      dialog instanceof HTMLElement ? window.getComputedStyle(dialog) : null;
+    const documentElement = document.documentElement;
+    const body = document.body;
+
+    return {
+      viewport: {
+        width: window.innerWidth,
+        height: window.innerHeight,
+        scrollX: window.scrollX,
+        scrollY: window.scrollY,
+      },
+      documentOverflow: {
+        scrollWidth: documentElement.scrollWidth,
+        scrollHeight: documentElement.scrollHeight,
+        clientWidth: documentElement.clientWidth,
+        clientHeight: documentElement.clientHeight,
+      },
+      bodyOverflow: {
+        scrollWidth: body.scrollWidth,
+        scrollHeight: body.scrollHeight,
+        clientWidth: body.clientWidth,
+        clientHeight: body.clientHeight,
+      },
+      contentRailOpen: app?.getAttribute("data-content-rail") ?? null,
+      activeDestination: app?.getAttribute("data-active-destination") ?? null,
+      sheet: {
+        found: sheet !== null,
+        visible: isVisible(sheet),
+        rect: sheetRect,
+        backgroundColor: sheetStyle?.backgroundColor ?? "",
+        coversWorkspace:
+          sheetRect !== null &&
+          sheetRect.left <= 1 &&
+          sheetRect.top <= 1 &&
+          sheetRect.right >= window.innerWidth - 1 &&
+          sheetRect.bottom >= window.innerHeight - 1,
+      },
+      dialog: {
+        found: dialog !== null,
+        visible: isVisible(dialog),
+        rect: toRect(dialog),
+        role: dialog?.getAttribute("role") ?? null,
+        ariaModal: dialog?.getAttribute("aria-modal") ?? null,
+        ariaLabelledby: dialog?.getAttribute("aria-labelledby") ?? null,
+        inertAncestor: isInert(dialog),
+        labelledHeadingExists:
+          heading !== null && dialog !== null && dialog.contains(heading),
+      },
+      focus: {
+        inSheet:
+          dialog !== null &&
+          active !== null &&
+          dialog.contains(active),
+        isToggle: toggle !== null && active === toggle,
+        isComposerTextarea:
+          active instanceof HTMLElement &&
+          active.matches("[data-composer-input]"),
+        id: active instanceof HTMLElement ? active.id || null : null,
+        tag: active === null ? null : active.tagName.toLowerCase(),
+      },
+      headerInert: isInert(header),
+      railInert: isInert(rail),
+      stageInert: isInert(stage),
+      toggle: {
+        found: toggle !== null,
+        visible: isVisible(toggle),
+        rect: toRect(toggle),
+        labelText: (toggleLabel?.textContent ?? "").trim(),
+        badgeText: (toggleBadge?.textContent ?? "").trim(),
+        ariaExpanded: toggle?.getAttribute("aria-expanded") ?? null,
+        ariaControls: toggle?.getAttribute("aria-controls") ?? null,
+        ariaLabel: toggle?.getAttribute("aria-label") ?? null,
+      },
+      closeButton: {
+        found: closeButton !== null,
+        visible: isVisible(closeButton),
+        insideSheet:
+          closeButton !== null &&
+          dialog !== null &&
+          dialog.contains(closeButton),
+      },
+      composer: {
+        textarea: hitInfo("[data-composer-input]"),
+        send: hitInfo(".app-composer-send"),
+      },
+      transitions: {
+        sheetProperty: sheetStyle?.transitionProperty ?? "",
+        sheetDuration: sheetStyle?.transitionDuration ?? "",
+        railProperty: railStyle?.transitionProperty ?? "",
+        railDuration: railStyle?.transitionDuration ?? "",
+      },
+    };
+  });
+}
+
+function transitionDisabled(property: string, duration: string): boolean {
+  const properties = property
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+  const propertyNone =
+    properties.length > 0 && properties.every((part) => part === "none");
+  const durations = duration
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+  const durationZero =
+    durations.length > 0 &&
+    durations.every((part) => {
+      const value = Number.parseFloat(part);
+      return !Number.isNaN(value) && value === 0;
+    });
+  return propertyNone || durationZero;
+}
+
+function checkNarrowDocumentOverflow(
+  checker: Checker,
+  label: string,
+  snapshot: NarrowDrawerSnapshot,
+): void {
+  const width = snapshot.viewport.width;
+  const height = snapshot.viewport.height;
+  const detail = JSON.stringify({
+    viewport: snapshot.viewport,
+    documentOverflow: snapshot.documentOverflow,
+    bodyOverflow: snapshot.bodyOverflow,
+  });
+  checker.check(
+    `${label}: no document horizontal overflow`,
+    snapshot.documentOverflow.scrollWidth <= width + 1 &&
+      snapshot.bodyOverflow.scrollWidth <= width + 1,
+    detail,
+  );
+  checker.check(
+    `${label}: no document vertical overflow`,
+    snapshot.documentOverflow.scrollHeight <= height + 1 &&
+      snapshot.bodyOverflow.scrollHeight <= height + 1,
+    detail,
+  );
+}
+
+async function isFocusInsideContentSheet(page: Page): Promise<boolean> {
+  return await page.evaluate(() => {
+    const sheet = document.getElementById("shell-content-rail");
+    const active = document.activeElement;
+    return (
+      sheet !== null &&
+      active !== null &&
+      sheet.contains(active)
+    );
+  });
+}
+
+async function runNarrowDrawerChecks(
+  context: BrowserSuiteContext,
+  checker: Checker,
+): Promise<void> {
+  const label = `narrow-drawer ${NARROW_DRAWER_VIEWPORT.width}x${NARROW_DRAWER_VIEWPORT.height}`;
+  await withApp(
+    context,
+    checker,
+    label,
+    { viewport: NARROW_DRAWER_VIEWPORT },
+    async ({ page }) => {
+      const ready = await waitForStageReady(page, "cards");
+      checker.check(
+        `${label}: Cards stage ready`,
+        ready,
+        JSON.stringify({ viewport: NARROW_DRAWER_VIEWPORT }),
+      );
+      if (!ready) {
+        return;
+      }
+
+      const opened = await waitForCondition(page, async () => {
+        const snapshot = await readNarrowDrawerSnapshot(page);
+        return snapshot.contentRailOpen === "open" &&
+          snapshot.dialog.role === "dialog" &&
+          snapshot.focus.inSheet
+          ? snapshot
+          : null;
+      }, 4000);
+      const initial = opened ?? (await readNarrowDrawerSnapshot(page));
+
+      checker.check(
+        `${label}: content rail open by default on first load`,
+        initial.contentRailOpen === "open",
+        JSON.stringify({ contentRailOpen: initial.contentRailOpen }),
+      );
+      checker.check(
+        `${label}: sheet main has dialog semantics labelled by stage heading`,
+        initial.dialog.found &&
+          initial.dialog.visible &&
+          initial.dialog.role === "dialog" &&
+          initial.dialog.ariaModal === "true" &&
+          initial.dialog.ariaLabelledby === "shell-stage-heading" &&
+          initial.dialog.labelledHeadingExists &&
+          !initial.dialog.inertAncestor,
+        JSON.stringify({ dialog: initial.dialog }),
+      );
+      checker.check(
+        `${label}: sheet is inset from top, right, bottom by 16px`,
+        initial.dialog.rect !== null &&
+          Math.abs(initial.dialog.rect.top - SHEET_INSET) <= GEOMETRY_TOLERANCE &&
+          Math.abs(
+            initial.dialog.rect.right -
+              (initial.viewport.width - SHEET_INSET),
+          ) <= GEOMETRY_TOLERANCE &&
+          Math.abs(
+            initial.dialog.rect.bottom -
+              (initial.viewport.height - SHEET_INSET),
+          ) <= GEOMETRY_TOLERANCE &&
+          Math.abs(
+            initial.dialog.rect.width -
+              Math.min(
+                clampValue("cards", initial.viewport.width),
+                initial.viewport.width - 2 * SHEET_INSET,
+              ),
+          ) <= GEOMETRY_TOLERANCE,
+        JSON.stringify({
+          dialogRect: initial.dialog.rect,
+          viewport: initial.viewport,
+          expectedWidth: Math.min(
+            clampValue("cards", initial.viewport.width),
+            initial.viewport.width - 2 * SHEET_INSET,
+          ),
+        }),
+      );
+      checker.check(
+        `${label}: scrim wrapper visible with background covering workspace`,
+        initial.sheet.found &&
+          initial.sheet.visible &&
+          initial.sheet.coversWorkspace &&
+          initial.sheet.backgroundColor.length > 0 &&
+          initial.sheet.backgroundColor !== "transparent" &&
+          !/rgba\(0,\s*0,\s*0,\s*0\)/.test(initial.sheet.backgroundColor),
+        JSON.stringify({ sheet: initial.sheet }),
+      );
+      checker.check(
+        `${label}: header, rail, and stage are inert while sheet is open`,
+        initial.headerInert && initial.railInert && initial.stageInert,
+        JSON.stringify({
+          headerInert: initial.headerInert,
+          railInert: initial.railInert,
+          stageInert: initial.stageInert,
+        }),
+      );
+      checker.check(
+        `${label}: initial focus lands inside the sheet`,
+        initial.focus.inSheet,
+        JSON.stringify({ focus: initial.focus }),
+      );
+      checker.check(
+        `${label}: content toggle shows label, open Card badge, and expanded state`,
+        initial.toggle.found &&
+          initial.toggle.visible &&
+          initial.toggle.labelText === "Content" &&
+          initial.toggle.badgeText === String(DEFAULT_OPEN_CARD_COUNT) &&
+          initial.toggle.ariaExpanded === "true" &&
+          initial.toggle.ariaControls === "shell-content-rail" &&
+          initial.toggle.ariaLabel !== null &&
+          initial.toggle.ariaLabel.includes("Content") &&
+          initial.toggle.ariaLabel.includes(
+            String(DEFAULT_OPEN_CARD_COUNT),
+          ) &&
+          /open\s+cards/i.test(initial.toggle.ariaLabel),
+        JSON.stringify({ toggle: initial.toggle }),
+      );
+      checker.check(
+        `${label}: composer textarea and Send are not hit-testable and are inert while open`,
+        initial.composer.textarea.found &&
+          !initial.composer.textarea.hitTestable &&
+          initial.composer.textarea.inertAncestor &&
+          initial.composer.send.found &&
+          !initial.composer.send.hitTestable &&
+          initial.composer.send.inertAncestor,
+        JSON.stringify({ composer: initial.composer }),
+      );
+      checker.check(
+        `${label}: reduced motion disables sheet and rail transitions`,
+        transitionDisabled(
+          initial.transitions.sheetProperty,
+          initial.transitions.sheetDuration,
+        ) &&
+          transitionDisabled(
+            initial.transitions.railProperty,
+            initial.transitions.railDuration,
+          ),
+        JSON.stringify({ transitions: initial.transitions }),
+      );
+      checkNarrowDocumentOverflow(checker, `${label} open`, initial);
+
+      let tabTrapOk = true;
+      for (let index = 0; index < 4; index += 1) {
+        await page.keyboard.press("Tab");
+        if (!(await isFocusInsideContentSheet(page))) {
+          tabTrapOk = false;
+        }
+      }
+      for (let index = 0; index < 3; index += 1) {
+        await page.keyboard.press("Shift+Tab");
+        if (!(await isFocusInsideContentSheet(page))) {
+          tabTrapOk = false;
+        }
+      }
+      checker.check(
+        `${label}: Tab and Shift+Tab stay inside the sheet`,
+        tabTrapOk,
+      );
+
+      await page.keyboard.press("Escape");
+      const closed = await waitForCondition(page, async () => {
+        const snapshot = await readNarrowDrawerSnapshot(page);
+        return snapshot.contentRailOpen === "closed" &&
+          snapshot.dialog.role !== "dialog" &&
+          snapshot.focus.isToggle &&
+          !snapshot.stageInert
+          ? snapshot
+          : null;
+      }, 3000);
+      const closedSnapshot = closed ?? (await readNarrowDrawerSnapshot(page));
+      checker.check(
+        `${label}: Escape closes the sheet and restores focus to the toggle`,
+        closedSnapshot.contentRailOpen === "closed" &&
+          closedSnapshot.dialog.role === null &&
+          closedSnapshot.dialog.ariaModal === null &&
+          closedSnapshot.toggle.ariaExpanded === "false" &&
+          closedSnapshot.focus.isToggle,
+        JSON.stringify({
+          contentRailOpen: closedSnapshot.contentRailOpen,
+          dialog: closedSnapshot.dialog,
+          toggle: closedSnapshot.toggle,
+          focus: closedSnapshot.focus,
+        }),
+      );
+      checker.check(
+        `${label}: closing the sheet removes inert from the workspace`,
+        !closedSnapshot.headerInert &&
+          !closedSnapshot.railInert &&
+          !closedSnapshot.stageInert,
+        JSON.stringify({
+          headerInert: closedSnapshot.headerInert,
+          railInert: closedSnapshot.railInert,
+          stageInert: closedSnapshot.stageInert,
+        }),
+      );
+      checkNarrowDocumentOverflow(checker, `${label} closed`, closedSnapshot);
+
+      await page.locator("[data-composer-input]").first().click();
+      const textareaFocused = await page.evaluate(() => {
+        const textarea = document.querySelector("[data-composer-input]");
+        return (
+          textarea instanceof HTMLElement &&
+          document.activeElement === textarea
+        );
+      });
+      checker.check(
+        `${label}: composer textarea is focusable after close`,
+        textareaFocused,
+      );
+      await page.locator("[data-composer-input]").first().fill("draft");
+      await waitForCondition(page, async () => {
+        return await page.evaluate(() => {
+          const button = document.querySelector(".app-composer-send");
+          return button instanceof HTMLButtonElement && !button.disabled;
+        });
+      }, 2000);
+      const closedAfterTyping = await readNarrowDrawerSnapshot(page);
+      checker.check(
+        `${label}: composer textarea and Send are hit-testable after close`,
+        closedAfterTyping.composer.textarea.hitTestable &&
+          closedAfterTyping.composer.send.hitTestable,
+        JSON.stringify({ composer: closedAfterTyping.composer }),
+      );
+
+      await page.locator("[data-content-toggle]").first().click();
+      const reopened = await waitForCondition(page, async () => {
+        const snapshot = await readNarrowDrawerSnapshot(page);
+        return snapshot.contentRailOpen === "open" &&
+          snapshot.dialog.role === "dialog"
+          ? snapshot
+          : null;
+      }, 3000);
+      const reopenedSnapshot =
+        reopened ?? (await readNarrowDrawerSnapshot(page));
+      checker.check(
+        `${label}: content toggle reopens the sheet`,
+        reopenedSnapshot.contentRailOpen === "open" &&
+          reopenedSnapshot.dialog.role === "dialog",
+        JSON.stringify({
+          contentRailOpen: reopenedSnapshot.contentRailOpen,
+          dialog: reopenedSnapshot.dialog,
+        }),
+      );
+      checker.check(
+        `${label}: sheet close button is visible inside the sheet`,
+        reopenedSnapshot.closeButton.found &&
+          reopenedSnapshot.closeButton.visible &&
+          reopenedSnapshot.closeButton.insideSheet,
+        JSON.stringify({ closeButton: reopenedSnapshot.closeButton }),
+      );
+
+      const backdropPoint = await page.evaluate(() => {
+        const sheet = document.querySelector("[data-content-sheet]");
+        const dialog = document.getElementById("shell-content-rail");
+        if (!(sheet instanceof HTMLElement) || !(dialog instanceof HTMLElement)) {
+          return null;
+        }
+        const sheetRect = sheet.getBoundingClientRect();
+        const dialogRect = dialog.getBoundingClientRect();
+        return {
+          x: sheetRect.left + Math.max(4, (dialogRect.left - sheetRect.left) / 2),
+          y: sheetRect.top + sheetRect.height / 2,
+        };
+      });
+      if (backdropPoint === null) {
+        checker.fail(
+          `${label}: backdrop point measurable`,
+          "sheet or dialog was not measurable for backdrop click",
+        );
+      } else {
+        await page.mouse.click(backdropPoint.x, backdropPoint.y);
+        const closedByBackdrop = await waitForCondition(page, async () => {
+          const snapshot = await readNarrowDrawerSnapshot(page);
+          return snapshot.contentRailOpen === "closed" &&
+            snapshot.focus.isToggle
+            ? snapshot
+            : null;
+        }, 3000);
+        const closedByBackdropSnapshot =
+          closedByBackdrop ?? (await readNarrowDrawerSnapshot(page));
+        checker.check(
+          `${label}: backdrop click closes the sheet and restores focus to the toggle`,
+          closedByBackdropSnapshot.contentRailOpen === "closed" &&
+            closedByBackdropSnapshot.dialog.role === null &&
+            closedByBackdropSnapshot.focus.isToggle,
+          JSON.stringify({
+            backdropPoint,
+            contentRailOpen: closedByBackdropSnapshot.contentRailOpen,
+            dialog: closedByBackdropSnapshot.dialog,
+            focus: closedByBackdropSnapshot.focus,
+          }),
+        );
+      }
+
+      const stillOpen = await page.evaluate(
+        () =>
+          document.querySelector(".app")?.getAttribute("data-content-rail") ===
+          "open",
+      );
+      if (stillOpen) {
+        await page.keyboard.press("Escape");
+        await waitForCondition(page, async () => {
+          return await page.evaluate(
+            () =>
+              document
+                .querySelector(".app")
+                ?.getAttribute("data-content-rail") === "closed",
+          );
+        }, 3000);
+      }
+      await page.locator("[data-content-toggle]").first().click();
+      await waitForCondition(page, async () => {
+        const snapshot = await readNarrowDrawerSnapshot(page);
+        return snapshot.contentRailOpen === "open" &&
+          snapshot.dialog.role === "dialog";
+      }, 3000);
+      await page.locator("[data-sheet-close]").first().click();
+      const closedByButton = await waitForCondition(page, async () => {
+        const snapshot = await readNarrowDrawerSnapshot(page);
+        return snapshot.contentRailOpen === "closed" &&
+          snapshot.focus.isToggle
+          ? snapshot
+          : null;
+      }, 3000);
+      const closedByButtonSnapshot =
+        closedByButton ?? (await readNarrowDrawerSnapshot(page));
+      checker.check(
+        `${label}: close button closes the sheet and restores focus to the toggle`,
+        closedByButtonSnapshot.contentRailOpen === "closed" &&
+          closedByButtonSnapshot.dialog.role === null &&
+          closedByButtonSnapshot.focus.isToggle,
+        JSON.stringify({
+          contentRailOpen: closedByButtonSnapshot.contentRailOpen,
+          dialog: closedByButtonSnapshot.dialog,
+          focus: closedByButtonSnapshot.focus,
+        }),
+      );
+
+      await page
+        .locator('button[data-shell-destination="tasks"]')
+        .first()
+        .click();
+      const tasksReady = await waitForStageReady(page, "tasks");
+      const navigated = await waitForCondition(page, async () => {
+        const snapshot = await readNarrowDrawerSnapshot(page);
+        return snapshot.contentRailOpen === "open" &&
+          snapshot.dialog.role === "dialog" &&
+          snapshot.activeDestination === "tasks" &&
+          snapshot.focus.inSheet
+          ? snapshot
+          : null;
+      }, 4000);
+      const navigatedSnapshot =
+        navigated ?? (await readNarrowDrawerSnapshot(page));
+      checker.check(
+        `${label}: navigation from closed state opens the sheet with destination dialog and focus inside`,
+        tasksReady &&
+          navigatedSnapshot.contentRailOpen === "open" &&
+          navigatedSnapshot.activeDestination === "tasks" &&
+          navigatedSnapshot.dialog.role === "dialog" &&
+          navigatedSnapshot.dialog.ariaModal === "true" &&
+          navigatedSnapshot.focus.inSheet,
+        JSON.stringify({
+          tasksReady,
+          contentRailOpen: navigatedSnapshot.contentRailOpen,
+          activeDestination: navigatedSnapshot.activeDestination,
+          dialog: navigatedSnapshot.dialog,
+          focus: navigatedSnapshot.focus,
+        }),
+      );
+      checkNarrowDocumentOverflow(
+        checker,
+        `${label} navigated open`,
+        navigatedSnapshot,
+      );
+
+      await page.keyboard.press("Escape");
+      const dismissed = await waitForCondition(page, async () => {
+        const snapshot = await readNarrowDrawerSnapshot(page);
+        return snapshot.contentRailOpen === "closed" &&
+          snapshot.focus.isToggle
+          ? snapshot
+          : null;
+      }, 3000);
+      const dismissedSnapshot =
+        dismissed ?? (await readNarrowDrawerSnapshot(page));
+      await page
+        .locator("select[data-project-focus]")
+        .selectOption(SEED_IDS.projectHarbor);
+      await page.waitForTimeout(120);
+      const afterFocusChange = await readNarrowDrawerSnapshot(page);
+      checker.check(
+        `${label}: explicit closed state stays closed after changing Project focus`,
+        dismissedSnapshot.contentRailOpen === "closed" &&
+          afterFocusChange.contentRailOpen === "closed" &&
+          afterFocusChange.dialog.role === null &&
+          !afterFocusChange.focus.inSheet,
+        JSON.stringify({
+          dismissed: {
+            contentRailOpen: dismissedSnapshot.contentRailOpen,
+            focus: dismissedSnapshot.focus,
+          },
+          afterFocusChange: {
+            contentRailOpen: afterFocusChange.contentRailOpen,
+            dialog: afterFocusChange.dialog,
+            focus: afterFocusChange.focus,
+          },
+        }),
+      );
+    },
+  );
+}
+
 export const layoutSuite: BrowserSuite = {
   name: "layout",
   async run(context: BrowserSuiteContext): Promise<SuiteReport> {
@@ -2391,6 +3161,7 @@ export const layoutSuite: BrowserSuite = {
       await runCardsChecks(context, checker);
       await runPreferencesChecks(context, checker);
       await runTasksLayoutChecks(context, checker);
+      await runNarrowDrawerChecks(context, checker);
     } catch (error) {
       checker.fail(
         "layout suite unexpected error",

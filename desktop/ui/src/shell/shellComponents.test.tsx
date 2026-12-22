@@ -257,8 +257,11 @@ describe("ShellHeader", () => {
     expect(html).not.toContain("data-content-toggle");
   });
 
-  test("renders the content rail toggle with expanded state and accessible label", () => {
-    for (const open of [false, true]) {
+  test("renders the content rail toggle with label, count badge, and expanded state", () => {
+    for (const { open, count } of [
+      { open: false, count: 0 },
+      { open: true, count: 2 },
+    ]) {
       const html = renderToStaticMarkup(
         <ShellHeader
           projects={PROJECTS}
@@ -267,15 +270,23 @@ describe("ShellHeader", () => {
           onProjectFocusChange={() => {}}
           onOpenConversation={() => {}}
           contentRailOpen={open}
+          openCardCount={count}
           onToggleContentRail={() => {}}
         />,
       );
 
       expect(html).toMatch(
         new RegExp(
-          `<button(?=[^>]*class="shell-content-toggle")(?=[^>]*data-content-toggle="")(?=[^>]*aria-expanded="${open}")(?=[^>]*aria-controls="shell-content-rail")(?=[^>]*aria-label="${getMessage("shell.content.toggle")}")[^>]*>`,
+          `<button(?=[^>]*class="shell-content-toggle")(?=[^>]*data-content-toggle="")(?=[^>]*aria-expanded="${open}")(?=[^>]*aria-controls="shell-content-rail")(?=[^>]*aria-label="${formatMessage("shell.content.toggleAria", { count })}")[^>]*>`,
         ),
       );
+      expect(html).toContain(
+        `<span class="shell-content-toggle-label">${getMessage("shell.content.toggleLabel")}</span>`,
+      );
+      expect(html).toContain(
+        `<span class="shell-content-toggle-badge" data-content-toggle-badge="" aria-hidden="true">${count}</span>`,
+      );
+      expect(html).not.toContain("Toggle content panel");
     }
   });
 });
@@ -616,5 +627,48 @@ describe("ShellStage", () => {
       expect(html).toContain(`data-shell-view="${view}"`);
       expect(html).toContain(`data-shell-destination="${view}"`);
     }
+  });
+
+  test("renders the content sheet wrapper without dialog semantics when closed", () => {
+    const closedHtml = renderToStaticMarkup(
+      <ShellStage {...baseProps} view="cards" />,
+    );
+
+    expect(closedHtml).toMatch(
+      /<div(?=[^>]*class="shell-content-sheet")(?=[^>]*data-content-sheet="")[^>]*>/,
+    );
+    expect(closedHtml).toMatch(
+      /<main(?=[^>]*class="shell-content-rail")(?=[^>]*data-shell-content-rail="")[^>]*>/,
+    );
+    expect(closedHtml).not.toMatch(/<main[^>]*role="dialog"/);
+    expect(closedHtml).not.toContain("aria-modal");
+    expect(closedHtml).not.toContain("data-sheet-close");
+    expect(closedHtml).not.toContain(getMessage("shell.content.sheetClose"));
+  });
+
+  test("renders a modal content sheet with a close button when open", () => {
+    const openHtml = renderToStaticMarkup(
+      <ShellStage
+        {...baseProps}
+        view="cards"
+        sheetOpen={true}
+        onCloseSheet={() => {}}
+      />,
+    );
+
+    expect(openHtml).toMatch(
+      /<div(?=[^>]*class="shell-content-sheet")(?=[^>]*data-content-sheet="")[^>]*>/,
+    );
+    expect(openHtml).toMatch(
+      /<main(?=[^>]*class="shell-content-rail")(?=[^>]*id="shell-content-rail")(?=[^>]*role="dialog")(?=[^>]*aria-modal="true")(?=[^>]*aria-labelledby="shell-stage-heading")[^>]*>/,
+    );
+    expect(openHtml).toMatch(
+      new RegExp(
+        `<button(?=[^>]*class="shell-sheet-close")(?=[^>]*type="button")(?=[^>]*data-sheet-close="")(?=[^>]*aria-label="${getMessage("shell.content.sheetClose")}")[^>]*>`,
+      ),
+    );
+    expect(openHtml.indexOf('data-sheet-close')).toBeGreaterThan(
+      openHtml.indexOf('id="shell-stage-heading"'),
+    );
   });
 });

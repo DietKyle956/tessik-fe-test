@@ -1,9 +1,11 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 
+import { useModalFocus } from "../a11y/modalFocus";
 import type { SettingsSection } from "../cards/cardWire";
 import { getMessage } from "../generated/messages";
 import ParticleStage from "../particles/ParticleStage";
 import type { ParticleState } from "../particles/types";
+import { CloseIcon } from "./Icons";
 import {
   filterActivityByProject,
   filterTasksByProject,
@@ -29,6 +31,9 @@ export interface ShellStageProps {
   conversationContent?: ReactNode;
   settingsContent?: ReactNode;
   settingsSection?: SettingsSection;
+  sheetOpen?: boolean;
+  onCloseSheet?: () => void;
+  returnFocusRef?: RefObject<HTMLElement | null>;
 }
 
 export default function ShellStage({
@@ -44,10 +49,20 @@ export default function ShellStage({
   conversationContent,
   settingsContent,
   settingsSection,
+  sheetOpen = false,
+  onCloseSheet,
+  returnFocusRef,
 }: ShellStageProps) {
   const headingLabel = getMessage(SHELL_VIEW_HEADING_IDS[view]);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const sheetRef = useRef<HTMLElement | null>(null);
   const previousViewRef = useRef(view);
+
+  useModalFocus(sheetRef, sheetOpen === true, {
+    initialFocusRef: headingRef,
+    onEscape: onCloseSheet,
+    returnFocusRef,
+  });
 
   useEffect(() => {
     if (previousViewRef.current === view) {
@@ -141,35 +156,59 @@ export default function ShellStage({
           </div>
         ) : null}
       </div>
-      <main
-        className="shell-content-rail"
-        id="shell-content-rail"
-        data-shell-content-rail=""
-        aria-labelledby="shell-stage-heading"
-      >
-        <section
-          className="shell-stage-content"
-          data-shell-destination={view}
-          data-settings-section={
-            view === "settings" && settingsSection !== undefined
-              ? settingsSection
-              : undefined
+      <div
+        className="shell-content-sheet"
+        data-content-sheet=""
+        onClick={(event) => {
+          if (sheetOpen && event.target === event.currentTarget) {
+            onCloseSheet?.();
           }
-          aria-label={headingLabel}
+        }}
+      >
+        <main
+          ref={sheetRef}
+          className="shell-content-rail"
+          id="shell-content-rail"
+          data-shell-content-rail=""
+          aria-labelledby="shell-stage-heading"
+          role={sheetOpen ? "dialog" : undefined}
+          aria-modal={sheetOpen ? true : undefined}
         >
-          <header className="shell-stage-header">
-            <h1
-              className="shell-stage-heading"
-              id="shell-stage-heading"
-              tabIndex={-1}
-              ref={headingRef}
-            >
-              {headingLabel}
-            </h1>
-          </header>
-          <div className="shell-stage-body">{body}</div>
-        </section>
-      </main>
+          <section
+            className="shell-stage-content"
+            data-shell-destination={view}
+            data-settings-section={
+              view === "settings" && settingsSection !== undefined
+                ? settingsSection
+                : undefined
+            }
+            aria-label={headingLabel}
+          >
+            <header className="shell-stage-header">
+              <h1
+                className="shell-stage-heading"
+                id="shell-stage-heading"
+                tabIndex={-1}
+                ref={headingRef}
+              >
+                {headingLabel}
+              </h1>
+              {sheetOpen ? (
+                <button
+                  className="shell-sheet-close"
+                  type="button"
+                  data-sheet-close=""
+                  aria-label={getMessage("shell.content.sheetClose")}
+                  onClick={onCloseSheet}
+                >
+                  <CloseIcon className="shell-sheet-close-icon" />
+                </button>
+              ) : null}
+            </header>
+            <div className="shell-stage-body">{body}</div>
+          </section>
+        </main>
+      </div>
     </>
   );
 }

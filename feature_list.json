@@ -809,15 +809,20 @@
       "area": "shell",
       "title": "Make the narrow destination drawer a modal sheet with a discoverable toggle",
       "user_visible_behavior": "At 1180px and below the destination panel opens by default on first load behind a scrim as a labeled modal dialog with inert background, trapped focus, Escape and backdrop close, and focus restoration, the content toggle shows a visible label plus open-Cards count badge, and the composer and Send become non-actionable while modal and hit-testable again after close.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "At 1024x768 verify the destination is discoverable on first load and the content toggle has visible text, an open-Cards count badge, aria-expanded, aria-controls, and an accessible name including label and count context.",
         "Open the sheet and verify dialog and aria-modal semantics, scrim, inert header/rail/composer/background, initial focus inside the sheet, trapped Tab and Shift+Tab, Escape and backdrop-click close, and focus restoration to the content toggle.",
         "Verify the composer and Send are not actionable or hit-testable while the sheet is open and become hit-testable and focusable after close, with no document overflow.",
         "Verify navigation that must show a destination from a closed state opens the sheet, closed state is retained for the session, reduced-motion transitions are honored, and new copy is in the message catalog."
       ],
-      "evidence": [],
-      "notes": "Blocked by: fe-033 (Rework the shell workspace allocation with destination-aware panel widths). Reuse the existing shared modal-focus/inert utility rather than creating a second modal implementation; keep the 1180px breakpoint; the sheet is inset and bounded by the destination panel width; collapsed drawer state is remembered within the session."
+      "evidence": [
+        "[2026-12-22T15:26:22Z] Narrow 1024x768 drawer opens by default as a modal dialog sheet behind a scrim with role=dialog, aria-modal=true, aria-labelledby=shell-stage-heading; toggle shows visible Content label, open-Cards count badge 2, aria-expanded, aria-controls, and accessible label including count context; layout suite 494/494 checks passed.",
+        "[2026-12-22T15:26:22Z] Sheet reuses shared useModalFocus with initial heading focus inside sheet, Tab/Shift+Tab trapping, inert header/rail/stage/composer, Escape/backdrop/close-button close, and focus restoration to content toggle; header/rail/stage inert while open and removed after close; composer/Send non-hit-testable while open and hit-testable/focusable after close; no document overflow open or closed.",
+        "[2026-12-22T15:26:22Z] Navigation from closed state reopens the sheet with destination dialog and focus inside; explicit session dismissal retained after Project focus change; reduced-motion transitions disabled; new catalog copy shell.content.toggleLabel/toggleAria/sheetClose generated with messages drift check passing.",
+        "[2026-12-22T15:26:22Z] Final ./init.sh passed: tokens/messages/bridge/contract mirror drift checks ok; strict tsc --noEmit exit 0; 1345 Bun tests pass / 0 fail across 63 files (363086 expect calls); 966/966 built-UI browser checks across 7 suites (particles 44/44, accessibility 137/137 incl clean axe scan on NarrowDrawer, notifications 18/18, containment-bridge 20/20, navigation 164/164, layout 494/494, settings 89/89)."
+      ],
+      "notes": "Blocked by: fe-033 (Rework the shell workspace allocation with destination-aware panel widths). Reuse the existing shared modal-focus/inert utility rather than creating a second modal implementation; keep the 1180px breakpoint; the sheet is inset and bounded by the destination panel width; collapsed drawer state is remembered within the session.\n[2026-12-22T15:15:36Z] Implementing narrow destination modal sheet with scrim, modal focus/inert, discoverable labeled toggle with open-Cards badge, default-open narrow state, and regression coverage."
     },
     {
       "id": "fe-037",

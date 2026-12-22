@@ -1,4 +1,6 @@
-import { getMessage, type MessageId } from "../generated/messages";
+import type { RefObject } from "react";
+
+import { formatMessage, getMessage, type MessageId } from "../generated/messages";
 import type {
   ViewConnectionStatus,
   ViewErrorInfo,
@@ -14,6 +16,8 @@ export interface ShellHeaderProps {
   onOpenConversation: () => void;
   contentRailOpen?: boolean;
   onToggleContentRail?: () => void;
+  openCardCount?: number;
+  contentToggleRef?: RefObject<HTMLButtonElement | null>;
   onRetryConnection?: () => void;
   hubName?: string | null;
   connectionStatus?: ViewConnectionStatus;
@@ -47,6 +51,8 @@ export default function ShellHeader({
   onOpenConversation,
   contentRailOpen = false,
   onToggleContentRail,
+  openCardCount = 0,
+  contentToggleRef,
   onRetryConnection,
   hubName,
   connectionStatus,
@@ -120,15 +126,28 @@ export default function ShellHeader({
       ) : null}
       {onToggleContentRail !== undefined ? (
         <button
+          ref={contentToggleRef}
           className="shell-content-toggle"
           type="button"
           data-content-toggle=""
           aria-expanded={contentRailOpen}
           aria-controls="shell-content-rail"
-          aria-label={getMessage("shell.content.toggle")}
+          aria-label={formatMessage("shell.content.toggleAria", {
+            count: openCardCount,
+          })}
           onClick={onToggleContentRail}
         >
           <PanelRightIcon className="shell-content-toggle-icon" />
+          <span className="shell-content-toggle-label">
+            {getMessage("shell.content.toggleLabel")}
+          </span>
+          <span
+            className="shell-content-toggle-badge"
+            data-content-toggle-badge=""
+            aria-hidden="true"
+          >
+            {openCardCount}
+          </span>
         </button>
       ) : null}
       <button
