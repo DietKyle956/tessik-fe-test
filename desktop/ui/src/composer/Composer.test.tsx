@@ -216,17 +216,21 @@ describe("PrototypeDriver", () => {
     );
     expect(html).toContain('data-prototype-driver=""');
     expect(html).not.toMatch(/<details[^>]*\sopen(\s|=|>)/);
-    expect(html).toContain(
-      `<summary class="app-prototype-summary">${getMessage("prototype.drawer")}</summary>`,
+    expect(html).toMatch(
+      new RegExp(
+        `<summary(?=[^>]*class="app-prototype-summary")(?=[^>]*tabindex="-1")[^>]*>${getMessage("prototype.drawer")}</summary>`,
+      ),
     );
-    expect(html).toContain('<div class="app-prototype-content">');
+    expect(html).toContain('<div class="app-prototype-content" inert="">');
     expect(html).toContain('role="group"');
     expect(html).toContain('data-prototype-state="auto"');
     expect(html).toContain('data-voice-listening=""');
     expect(html).toContain('data-turn-active=""');
     expect(html).toContain('data-prototype-steering="clear"');
 
-    const contentStart = html.indexOf('<div class="app-prototype-content">');
+    const contentStart = html.indexOf(
+      '<div class="app-prototype-content" inert="">',
+    );
     const detailsEnd = html.indexOf("</details>");
     const content = html.slice(contentStart, detailsEnd);
     expect(content).toContain("app-prototype-state-group");

@@ -830,14 +830,18 @@
       "area": "accessibility",
       "title": "Remove the collapsed Dev tools summary from the normal tab order",
       "user_visible_behavior": "Keyboard users no longer encounter the collapsed prototype-only Dev tools summary as a tab stop at any width, while opening Dev tools makes its trigger and controls focusable and collapsing it removes them from the tab order again.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "At 1024x768 and 1440x900 traverse all destinations with Tab and verify the collapsed Dev tools summary is absent from the tab order and its content is hidden and non-focusable.",
         "Open Dev tools intentionally and verify its trigger and controls become focusable and usable.",
         "Collapse Dev tools again and verify its controls leave the tab order and content is hidden again."
       ],
-      "evidence": [],
-      "notes": "Blocked by: none (can start immediately). Track open state and set tabIndex -1 on the summary/toggle while collapsed; keep the drawer collapsed by default and prototype-only behavior intact."
+      "evidence": [
+        "[2026-12-22T15:40:13Z] PrototypeDriver tracks details open state (useState + open/onToggle), sets summary tabIndex=0 when open and -1 while collapsed, and marks content inert while collapsed; existing PrototypeDriver markup test updated.",
+        "[2026-12-22T15:40:13Z] Dev browser smoke at 1024x768 and 1440x900 across cards/tasks/activity/conversation/settings: collapsed Dev tools absent from Tab traversal with content hidden/inert; intentional open makes summary focusable (tabIndex 0), content visible/non-inert, Tab reaches controls, Enter toggles state button and Space toggles voice checkbox; collapse restores summary tabIndex -1/hidden/inert with zero prototype hits in post-collapse Tab traversal; zero page/console errors.",
+        "[2026-12-22T15:40:13Z] ./init.sh passed: drift checks up to date, contract mirror 80 files, bridge check ok, tsc --noEmit exit 0, 1345 Bun tests pass/0 fail across 63 files, 966/966 browser checks pass across 7 suites (incl. clean axe scans), verify-state all checks passed."
+      ],
+      "notes": "Blocked by: none (can start immediately). Track open state and set tabIndex -1 on the summary/toggle while collapsed; keep the drawer collapsed by default and prototype-only behavior intact.\n[2026-12-22T15:37:13Z] Started fe-037: track PrototypeDriver open state and remove collapsed summary from tab order."
     },
     {
       "id": "fe-038",
