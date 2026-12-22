@@ -16,6 +16,7 @@ import {
   planCardAction,
   planCardWithdraw,
 } from "./cardModel";
+import { formatReplyTimestamp } from "../lib/format";
 import CardsStage, {
   CardHostChrome,
   resolveActionRevisionId,
@@ -502,12 +503,40 @@ describe("CardHostChrome replies and history", () => {
     expect(html.indexOf("Earlier question")).toBeLessThan(
       html.indexOf("Later reply"),
     );
+    const laterCreatedAt = "2026-12-16T12:00:00.000Z";
+    expect(html).toContain(`dateTime="${laterCreatedAt}"`);
+    expect(html).toContain(formatReplyTimestamp(laterCreatedAt)!);
     expect(html).toContain("data-reply-input");
     expect(html).toContain(getMessage("cards.replies.placeholder"));
     expect(html).toMatch(
       /<button(?=[^>]*data-reply-submit="")(?=[^>]*disabled="")[^>]*>/,
     );
     expect(html).not.toContain('data-card-status="answered"');
+  });
+
+  test("omits reply time when the timestamp is invalid", () => {
+    const card = makeCard({ id: "dec-bad", title: "Bad timestamp" });
+    const messages: readonly CardMessage[] = [
+      {
+        id: "m1",
+        cardId: "dec-bad",
+        author: "citizen",
+        body: "Undated reply",
+        createdAt: "not-a-date",
+      },
+    ];
+    const html = renderToStaticMarkup(
+      <CardHostChrome
+        card={card}
+        messages={messages}
+        replyDraft=""
+        projects={PROJECTS}
+      />,
+    );
+
+    expect(html).toContain("Undated reply");
+    expect(html).not.toContain('class="card-reply-time"');
+    expect(html).not.toContain("not-a-date");
   });
 
   test("history closed cards show status, version, evidence, and thread without active actions", () => {

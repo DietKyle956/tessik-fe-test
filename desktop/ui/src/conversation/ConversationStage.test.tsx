@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { getMessage } from "../generated/messages";
+import { formatReplyTimestamp } from "../lib/format";
 import ConversationStage, {
   type ConversationStageProps,
 } from "./ConversationStage";
@@ -22,10 +23,17 @@ function message(
   speaker: "citizen" | "mind",
   text: string,
   streaming?: boolean,
+  createdAt?: string,
 ): ConversationItem {
-  return streaming === undefined
-    ? { kind: "message", id, speaker, text }
-    : { kind: "message", id, speaker, text, streaming };
+  const item = {
+    kind: "message" as const,
+    id,
+    speaker,
+    text,
+    ...(streaming === undefined ? {} : { streaming }),
+    ...(createdAt === undefined ? {} : { createdAt }),
+  };
+  return item as ConversationItem;
 }
 
 function marker(
@@ -154,6 +162,56 @@ describe("ConversationStage", () => {
     expect(html).toContain("Mind reply");
     expect(html).toContain('class="conversation-message-text"');
     expect(html).not.toContain("data-conversation-streaming");
+  });
+
+  test("renders shared formatted timestamps for timestamped messages", () => {
+    const citizenAt = "2026-12-16T11:00:00.000Z";
+    const mindAt = "2026-12-16T12:00:00.000Z";
+    const items: readonly ConversationItem[] = [
+      message("m1", "citizen", "Question", undefined, citizenAt),
+      message("m2", "mind", "Answer", undefined, mindAt),
+    ];
+    const html = renderToStaticMarkup(
+      <ConversationStage {...stageProps({ items })} />,
+    );
+
+    expect(html).toContain('class="conversation-meta"');
+    expect(html).toContain('class="conversation-time"');
+    expect(html).toContain('data-conversation-time=""');
+    expect(html).toContain(`dateTime="${citizenAt}"`);
+    expect(html).toContain(`dateTime="${mindAt}"`);
+    expect(html).toContain(formatReplyTimestamp(citizenAt)!);
+    expect(html).toContain(formatReplyTimestamp(mindAt)!);
+  });
+
+  test("renders no time for untimestamped or invalid messages", () => {
+    const items: readonly ConversationItem[] = [
+      message("m1", "citizen", "No timestamp"),
+      message("m2", "mind", "Invalid timestamp", undefined, "not-a-date"),
+    ];
+    const html = renderToStaticMarkup(
+      <ConversationStage {...stageProps({ items })} />,
+    );
+
+    expect(html).not.toContain("<time");
+    expect(html).not.toContain("data-conversation-time");
+    expect(html).not.toContain("not-a-date");
+  });
+
+  test("markers render no time even alongside timestamped messages", () => {
+    const createdAt = "2026-12-16T12:00:00.000Z";
+    const items: readonly ConversationItem[] = [
+      message("m1", "mind", "Answer", undefined, createdAt),
+      marker("k1", "turn_failed"),
+      marker("n1", "notice", "Notice text"),
+    ];
+    const html = renderToStaticMarkup(
+      <ConversationStage {...stageProps({ items })} />,
+    );
+
+    const times = html.match(/<time/g) ?? [];
+    expect(times).toHaveLength(1);
+    expect(html).toContain(`dateTime="${createdAt}"`);
   });
 
   test("marks streaming messages with data-conversation-streaming", () => {

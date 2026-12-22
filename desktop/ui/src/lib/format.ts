@@ -36,6 +36,14 @@ export function formatTime(
   }).format(toDate(value));
 }
 
+export function formatReplyTimestamp(value: string): string | null {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  return `${formatDate(date)} ${formatTime(date)}`;
+}
+
 export function formatNumber(
   value: number,
   locale?: string,

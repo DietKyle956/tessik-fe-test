@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { getMessage } from "../generated/messages";
+import { formatReplyTimestamp } from "../lib/format";
 import type {
   ConversationItem,
   ConversationMarkerItem,
@@ -52,6 +53,11 @@ function liveStatusLabel(status: ConversationStatus): string {
 }
 
 function renderMessageItem(item: ConversationMessageItem): ReactNode {
+  const formattedTimestamp =
+    item.createdAt !== undefined
+      ? formatReplyTimestamp(item.createdAt)
+      : null;
+
   return (
     <li
       key={item.id}
@@ -61,7 +67,20 @@ function renderMessageItem(item: ConversationMessageItem): ReactNode {
       data-message-id={item.id}
       data-conversation-streaming={item.streaming === true ? "true" : undefined}
     >
-      <span className="conversation-speaker">{speakerLabel(item.speaker)}</span>
+      <div className="conversation-meta">
+        <span className="conversation-speaker">
+          {speakerLabel(item.speaker)}
+        </span>
+        {formattedTimestamp !== null ? (
+          <time
+            className="conversation-time"
+            data-conversation-time=""
+            dateTime={item.createdAt}
+          >
+            {formattedTimestamp}
+          </time>
+        ) : null}
+      </div>
       <p className="conversation-message-text">{item.text}</p>
     </li>
   );

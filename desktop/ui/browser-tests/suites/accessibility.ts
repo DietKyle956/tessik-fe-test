@@ -55,6 +55,15 @@ const STAGE_LOADING_SELECTORS: Record<ViewName, readonly string[]> = {
   settings: ["[data-settings-loading]"],
 };
 
+const CONVERSATION_TIMESTAMP_FIXTURE = {
+  citizenMessageId: "0190d8f0-0000-7000-8000-000000000502",
+  mindMessageId: "0190d8f0-0000-7000-8000-000000000504",
+  untimestampedMessageId: "0190d8f0-0000-7000-8000-000000000508",
+  markerEntryId: "0190d8f0-0000-7000-8000-000000000505",
+  citizenCreatedAt: new Date("2026-12-20T10:00:00.000Z").toISOString(),
+  mindCreatedAt: new Date("2026-12-20T11:30:00.000Z").toISOString(),
+} as const;
+
 interface ActiveElementInfo {
   tag: string;
   focusId: number;
@@ -1701,6 +1710,238 @@ async function runBehaviorChecks(
   }
 }
 
+async function runConversationTimestampChecks(
+  context: BrowserSuiteContext,
+  checker: Checker,
+): Promise<void> {
+  const fixture = CONVERSATION_TIMESTAMP_FIXTURE;
+  const handle = await context.openApp({
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: "reduce",
+    conversationTranscripts: {
+      [SEED_IDS.sessionMind]: {
+        entries: [
+          {
+            id: "0190d8f0-0000-7000-8000-000000000501",
+            createdAt: fixture.citizenCreatedAt,
+            type: "user_message",
+            content: {
+              messageId: fixture.citizenMessageId,
+              text: "Timestamped citizen message",
+            },
+          },
+          {
+            id: "0190d8f0-0000-7000-8000-000000000503",
+            created_at: fixture.mindCreatedAt,
+            type: "assistant_message",
+            content: {
+              message_id: fixture.mindMessageId,
+              text: "Timestamped mind message",
+            },
+          },
+          {
+            id: fixture.markerEntryId,
+            type: "notice",
+            content: {
+              message: "Marker without timestamp",
+            },
+          },
+          {
+            id: "0190d8f0-0000-7000-8000-000000000507",
+            type: "assistant_message",
+            content: {
+              messageId: fixture.untimestampedMessageId,
+              text: "Untimestamped mind message",
+            },
+          },
+        ],
+      },
+    },
+  });
+  const { page } = handle;
+  try {
+    const conversationReady = await navigateViaRail(page, "conversation");
+    checker.check(
+      "conversation timestamp setup: Conversation stage loaded",
+      conversationReady,
+    );
+    if (!conversationReady) {
+      return;
+    }
+
+    const entriesRendered = await waitForCondition(page, async () =>
+      await page.evaluate(
+        ({
+          citizenMessageId,
+          mindMessageId,
+          untimestampedMessageId,
+        }: {
+          citizenMessageId: string;
+          mindMessageId: string;
+          untimestampedMessageId: string;
+        }) => {
+          const hasMessage = (messageId: string) =>
+            document.querySelector(`[data-message-id="${messageId}"]`) !== null;
+          const hasMarker =
+            document.querySelector('[data-conversation-item="marker"]') !==
+            null;
+          return (
+            hasMessage(citizenMessageId) &&
+            hasMessage(mindMessageId) &&
+            hasMarker &&
+            hasMessage(untimestampedMessageId)
+          );
+        },
+        {
+          citizenMessageId: fixture.citizenMessageId,
+          mindMessageId: fixture.mindMessageId,
+          untimestampedMessageId: fixture.untimestampedMessageId,
+        },
+      ),
+    );
+    checker.check(
+      "conversation timestamp: seeded transcript entries render",
+      entriesRendered === true,
+      "expected both timestamped messages, one marker, and one untimestamped message",
+    );
+
+    const timestampState = await page.evaluate(
+      ({
+        citizenMessageId,
+        mindMessageId,
+        untimestampedMessageId,
+        citizenCreatedAt,
+        mindCreatedAt,
+      }: {
+        citizenMessageId: string;
+        mindMessageId: string;
+        untimestampedMessageId: string;
+        citizenCreatedAt: string;
+        mindCreatedAt: string;
+      }) => {
+        const formatExpected = (value: string) => {
+          const date = new Date(value);
+          const dateText = new Intl.DateTimeFormat(undefined, {
+            dateStyle: "medium",
+          }).format(date);
+          const timeText = new Intl.DateTimeFormat(undefined, {
+            timeStyle: "short",
+          }).format(date);
+          return `${dateText} ${timeText}`;
+        };
+        const readMessageTime = (messageId: string) => {
+          const item = document.querySelector(
+            `[data-message-id="${messageId}"]`,
+          );
+          if (item === null) {
+            return {
+              itemPresent: false,
+              hasAnyTime: false,
+              timePresent: false,
+              dateTime: null,
+              text: "",
+            };
+          }
+          const anyTime = item.querySelector("time");
+          const timed = item.querySelector("time[data-conversation-time]");
+          return {
+            itemPresent: true,
+            hasAnyTime: anyTime !== null,
+            timePresent: timed !== null,
+            dateTime: timed?.getAttribute("datetime") ?? null,
+            text: (timed?.textContent ?? "").trim(),
+          };
+        };
+        const marker = document.querySelector(
+          '[data-conversation-item="marker"]',
+        );
+        return {
+          citizen: readMessageTime(citizenMessageId),
+          mind: readMessageTime(mindMessageId),
+          untimestamped: readMessageTime(untimestampedMessageId),
+          markerPresent: marker !== null,
+          markerHasTime: marker !== null && marker.querySelector("time") !== null,
+          totalTimeCount: document.querySelectorAll("time").length,
+          expectedCitizenText: formatExpected(citizenCreatedAt),
+          expectedMindText: formatExpected(mindCreatedAt),
+        };
+      },
+      {
+        citizenMessageId: fixture.citizenMessageId,
+        mindMessageId: fixture.mindMessageId,
+        untimestampedMessageId: fixture.untimestampedMessageId,
+        citizenCreatedAt: fixture.citizenCreatedAt,
+        mindCreatedAt: fixture.mindCreatedAt,
+      },
+    );
+
+    checker.check(
+      "conversation timestamp: timestamped citizen message renders time with normalized dateTime and shared Intl text",
+      timestampState.citizen.timePresent &&
+        timestampState.citizen.dateTime === fixture.citizenCreatedAt &&
+        timestampState.citizen.text === timestampState.expectedCitizenText,
+      JSON.stringify({
+        citizen: timestampState.citizen,
+        expectedCitizenText: timestampState.expectedCitizenText,
+        createdAt: fixture.citizenCreatedAt,
+      }),
+    );
+    checker.check(
+      "conversation timestamp: timestamped mind message renders time with normalized snake_case dateTime and shared Intl text",
+      timestampState.mind.timePresent &&
+        timestampState.mind.dateTime === fixture.mindCreatedAt &&
+        timestampState.mind.text === timestampState.expectedMindText,
+      JSON.stringify({
+        mind: timestampState.mind,
+        expectedMindText: timestampState.expectedMindText,
+        createdAt: fixture.mindCreatedAt,
+      }),
+    );
+    checker.check(
+      "conversation timestamp: marker item renders no time element",
+      timestampState.markerPresent && !timestampState.markerHasTime,
+      JSON.stringify({
+        markerPresent: timestampState.markerPresent,
+        markerHasTime: timestampState.markerHasTime,
+      }),
+    );
+    checker.check(
+      "conversation timestamp: untimestamped message renders no time element",
+      timestampState.untimestamped.itemPresent &&
+        !timestampState.untimestamped.hasAnyTime,
+      JSON.stringify(timestampState.untimestamped),
+    );
+    checker.check(
+      "conversation timestamp: exactly two time elements render",
+      timestampState.totalTimeCount === 2,
+      `found ${timestampState.totalTimeCount} time element(s)`,
+    );
+  } catch (error) {
+    checker.fail(
+      "conversation timestamp suite unexpected error",
+      String(error),
+    );
+  } finally {
+    checkHandleErrors(
+      handle,
+      checker,
+      context,
+      "conversation timestamp handle",
+    );
+    checker.check(
+      "conversation timestamp: zero page errors",
+      handle.pageErrors.length === 0,
+      handle.pageErrors.slice(0, 5).join(" | "),
+    );
+    checker.check(
+      "conversation timestamp: zero console errors",
+      handle.consoleErrors.length === 0,
+      handle.consoleErrors.slice(0, 5).join(" | "),
+    );
+    await handle.close().catch(() => undefined);
+  }
+}
+
 export const accessibilitySuite: BrowserSuite = {
   name: "accessibility",
   async run(context: BrowserSuiteContext): Promise<SuiteReport> {
@@ -1709,6 +1950,8 @@ export const accessibilitySuite: BrowserSuite = {
     await runAxeChecks(context, checker);
     context.log("accessibility: running keyboard, dialog, and announcement checks");
     await runBehaviorChecks(context, checker);
+    context.log("accessibility: running conversation timestamp checks");
+    await runConversationTimestampChecks(context, checker);
     context.log(
       `accessibility: ${checker.report.passed}/${checker.report.checks} checks passed`,
     );

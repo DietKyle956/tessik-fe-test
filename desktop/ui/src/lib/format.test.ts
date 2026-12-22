@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { formatDate, formatNumber, formatTime } from "./format";
+import {
+  formatDate,
+  formatNumber,
+  formatReplyTimestamp,
+  formatTime,
+} from "./format";
 
 const FIXED_INSTANT = "2026-12-19T15:04:00Z";
 
@@ -54,6 +59,19 @@ describe("formatTime", () => {
     });
 
     expect(utc).not.toBe(newYork);
+  });
+});
+
+describe("formatReplyTimestamp", () => {
+  test("formats valid timestamps with formatDate and formatTime", () => {
+    expect(formatReplyTimestamp(FIXED_INSTANT)).toBe(
+      `${formatDate(FIXED_INSTANT)} ${formatTime(FIXED_INSTANT)}`,
+    );
+  });
+
+  test("returns null for invalid timestamps without raw fallback", () => {
+    expect(formatReplyTimestamp("not-a-date")).toBeNull();
+    expect(formatReplyTimestamp("")).toBeNull();
   });
 });
 

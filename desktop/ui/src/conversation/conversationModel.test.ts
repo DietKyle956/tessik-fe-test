@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   applyConversationUpdate,
   createEmptyConversationState,
+  normalizeConversationTimestamp,
   parseConversationSessionId,
   parseConversationStreamEvent,
   parseConversationTranscript,
@@ -35,6 +36,22 @@ describe("createEmptyConversationState", () => {
       status: "idle",
       items: [],
     });
+  });
+});
+
+describe("normalizeConversationTimestamp", () => {
+  test("normalizes valid strings to ISO and rejects invalid values", () => {
+    expect(normalizeConversationTimestamp("2026-12-20T10:00:00+02:00")).toBe(
+      "2026-12-20T08:00:00.000Z",
+    );
+    expect(normalizeConversationTimestamp("2026-12-20T10:00:00Z")).toBe(
+      "2026-12-20T10:00:00.000Z",
+    );
+    expect(normalizeConversationTimestamp("")).toBeUndefined();
+    expect(normalizeConversationTimestamp("not-a-date")).toBeUndefined();
+    expect(normalizeConversationTimestamp(123)).toBeUndefined();
+    expect(normalizeConversationTimestamp(null)).toBeUndefined();
+    expect(normalizeConversationTimestamp(undefined)).toBeUndefined();
   });
 });
 
@@ -338,6 +355,141 @@ describe("parseConversationTranscript", () => {
     expect(items).toEqual([]);
   });
 
+  test("normalizes createdAt from raw entries, payloads, and content", () => {
+    const items = parseTranscriptOk({
+      entries: [
+        {
+          createdAt: "2026-12-20T10:00:00+02:00",
+          type: "user_message",
+          content: {
+            messageId: "u1",
+            text: "From raw entry",
+            timestamp: "2026-01-01T00:00:00Z",
+          },
+        },
+        {
+          payload: {
+            type: "assistant_message",
+            created_at: "2026-12-20T11:00:00Z",
+            content: {
+              messageId: "m1",
+              text: "From payload",
+            },
+          },
+        },
+        {
+          type: "user_message",
+          content: {
+            message_id: "u2",
+            text: "From content",
+            timestamp: "2026-12-20T12:30:00Z",
+          },
+        },
+        {
+          type: "assistant_message",
+          content: {
+            messageId: "m2",
+            text: "Snake content",
+            created_at: "2026-12-20T13:00:00Z",
+          },
+        },
+        {
+          updated_at: "2026-12-20T14:00:00Z",
+          type: "assistant_message",
+          content: {
+            messageId: "m3",
+            text: "Updated alias",
+          },
+        },
+      ],
+    });
+    expect(items).toEqual([
+      {
+        kind: "message",
+        id: "u1",
+        speaker: "citizen",
+        text: "From raw entry",
+        createdAt: "2026-12-20T08:00:00.000Z",
+      },
+      {
+        kind: "message",
+        id: "m1",
+        speaker: "mind",
+        text: "From payload",
+        createdAt: "2026-12-20T11:00:00.000Z",
+      },
+      {
+        kind: "message",
+        id: "u2",
+        speaker: "citizen",
+        text: "From content",
+        createdAt: "2026-12-20T12:30:00.000Z",
+      },
+      {
+        kind: "message",
+        id: "m2",
+        speaker: "mind",
+        text: "Snake content",
+        createdAt: "2026-12-20T13:00:00.000Z",
+      },
+      {
+        kind: "message",
+        id: "m3",
+        speaker: "mind",
+        text: "Updated alias",
+        createdAt: "2026-12-20T14:00:00.000Z",
+      },
+    ]);
+  });
+
+  test("omits invalid or missing timestamps without failing the parse", () => {
+    const items = parseTranscriptOk({
+      entries: [
+        {
+          createdAt: "not-a-date",
+          type: "user_message",
+          content: { messageId: "u1", text: "Invalid entry time" },
+        },
+        {
+          created_at: 42,
+          type: "assistant_message",
+          content: {
+            messageId: "m1",
+            text: "Invalid payload time",
+            updatedAt: "also-bad",
+          },
+        },
+        {
+          type: "user_message",
+          content: { messageId: "u2", text: "No time" },
+        },
+      ],
+    });
+    expect(items).toEqual([
+      {
+        kind: "message",
+        id: "u1",
+        speaker: "citizen",
+        text: "Invalid entry time",
+      },
+      {
+        kind: "message",
+        id: "m1",
+        speaker: "mind",
+        text: "Invalid payload time",
+      },
+      {
+        kind: "message",
+        id: "u2",
+        speaker: "citizen",
+        text: "No time",
+      },
+    ]);
+    for (const item of items) {
+      expect("createdAt" in item).toBe(false);
+    }
+  });
+
   test("maps markers without raw error, token, or model fields", () => {
     const items = parseTranscriptOk({
       entries: [
@@ -556,6 +708,122 @@ describe("parseConversationStreamEvent", () => {
         content: { messageId: "u2", text: "" },
       }),
     ).toEqual({ kind: "ok", updates: [], composerUpdates: [] });
+  });
+
+  test("attaches normalized createdAt to persisted stream messages", () => {
+    expect(
+      parseStreamOk({
+        createdAt: "2026-12-20T10:00:00+02:00",
+        type: "user_message",
+        content: { messageId: "u1", text: "Hi" },
+      }),
+    ).toEqual({
+      kind: "ok",
+      updates: [
+        {
+          kind: "item",
+          item: {
+            kind: "message",
+            id: "u1",
+            speaker: "citizen",
+            text: "Hi",
+            createdAt: "2026-12-20T08:00:00.000Z",
+          },
+        },
+      ],
+      composerUpdates: [],
+    });
+
+    expect(
+      parseStreamOk({
+        type: "assistant_message",
+        content: {
+          message_id: "m1",
+          text: "Hello",
+          created_at: "2026-12-20T11:00:00Z",
+        },
+      }),
+    ).toEqual({
+      kind: "ok",
+      updates: [
+        {
+          kind: "item",
+          item: {
+            kind: "message",
+            id: "m1",
+            speaker: "mind",
+            text: "Hello",
+            createdAt: "2026-12-20T11:00:00.000Z",
+          },
+        },
+      ],
+      composerUpdates: [],
+    });
+
+    expect(
+      parseStreamOk({
+        payload: { timestamp: "2026-12-20T12:00:00Z" },
+        type: "user_message",
+        content: { messageId: "u2", text: "Payload time" },
+      }),
+    ).toEqual({
+      kind: "ok",
+      updates: [
+        {
+          kind: "item",
+          item: {
+            kind: "message",
+            id: "u2",
+            speaker: "citizen",
+            text: "Payload time",
+            createdAt: "2026-12-20T12:00:00.000Z",
+          },
+        },
+      ],
+      composerUpdates: [],
+    });
+  });
+
+  test("omits invalid or missing stream timestamps and markers never carry them", () => {
+    expect(
+      parseStreamOk({
+        createdAt: "nope",
+        type: "user_message",
+        content: { messageId: "u1", text: "No time" },
+      }),
+    ).toEqual({
+      kind: "ok",
+      updates: [
+        {
+          kind: "item",
+          item: { kind: "message", id: "u1", speaker: "citizen", text: "No time" },
+        },
+      ],
+      composerUpdates: [],
+    });
+
+    expect(
+      parseStreamOk({
+        entryId: "notice-1",
+        createdAt: "2026-12-20T10:00:00Z",
+        type: "notice",
+        content: { message: "Careful", timestamp: "2026-12-20T11:00:00Z" },
+      }),
+    ).toEqual({
+      kind: "ok",
+      updates: [
+        {
+          kind: "item",
+          item: {
+            kind: "marker",
+            id: "notice-1",
+            marker: "notice",
+            text: "Careful",
+          },
+        },
+      ],
+      composerUpdates: [],
+    });
   });
 
   test("maps malformed visible persisted payloads", () => {
@@ -781,6 +1049,87 @@ describe("parseConversationStreamEvent", () => {
     ]);
   });
 
+  test("attaches normalized createdAt to session snapshot active messages", () => {
+    expect(
+      parseStreamOk({
+        type: "session_snapshot",
+        content: {
+          state: "busy",
+          activeMessage: {
+            messageId: "m1",
+            text: "Partial",
+            createdAt: "2026-12-20T10:00:00+02:00",
+          },
+        },
+      }).updates,
+    ).toEqual([
+      { kind: "status", status: "busy" },
+      {
+        kind: "item",
+        item: {
+          kind: "message",
+          id: "m1",
+          speaker: "mind",
+          text: "Partial",
+          streaming: true,
+          createdAt: "2026-12-20T08:00:00.000Z",
+        },
+      },
+    ]);
+
+    expect(
+      parseStreamOk({
+        type: "session_snapshot",
+        created_at: "2026-12-20T11:00:00Z",
+        content: {
+          state: "busy",
+          activeMessage: { messageId: "m2", text: "From event" },
+        },
+      }).updates,
+    ).toEqual([
+      { kind: "status", status: "busy" },
+      {
+        kind: "item",
+        item: {
+          kind: "message",
+          id: "m2",
+          speaker: "mind",
+          text: "From event",
+          streaming: true,
+          createdAt: "2026-12-20T11:00:00.000Z",
+        },
+      },
+    ]);
+
+    expect(
+      parseStreamOk({
+        type: "session_snapshot",
+        content: {
+          state: "busy",
+          timestamp: "2026-12-20T12:00:00Z",
+          activeMessage: {
+            messageId: "m3",
+            text: "From content",
+            createdAt: "not-a-date",
+          },
+        },
+      }).updates,
+    ).toEqual([
+      { kind: "status", status: "busy" },
+      {
+        kind: "item",
+        item: {
+          kind: "message",
+          id: "m3",
+          speaker: "mind",
+          text: "From content",
+          streaming: true,
+          createdAt: "2026-12-20T12:00:00.000Z",
+        },
+      },
+    ]);
+  });
+
   test("rejects malformed session_snapshot payloads", () => {
     expect(
       parseConversationStreamEvent({
@@ -914,11 +1263,16 @@ describe("applyConversationUpdate", () => {
     });
 
     const emptyState = createEmptyConversationState();
-    const first = applyConversationUpdate(emptyState, {
-      kind: "delta",
-      messageId: "m2",
-      delta: "Hel",
-    });
+    const fixedClock = () => "2026-12-20T15:00:00Z";
+    const first = applyConversationUpdate(
+      emptyState,
+      {
+        kind: "delta",
+        messageId: "m2",
+        delta: "Hel",
+      },
+      fixedClock,
+    );
     expect(first.items).toEqual([
       {
         kind: "message",
@@ -926,13 +1280,18 @@ describe("applyConversationUpdate", () => {
         speaker: "mind",
         text: "Hel",
         streaming: true,
+        createdAt: "2026-12-20T15:00:00.000Z",
       },
     ]);
-    const second = applyConversationUpdate(first, {
-      kind: "delta",
-      messageId: "m2",
-      delta: "lo",
-    });
+    const second = applyConversationUpdate(
+      first,
+      {
+        kind: "delta",
+        messageId: "m2",
+        delta: "lo",
+      },
+      () => "2026-12-20T16:00:00Z",
+    );
     expect(second.items).toEqual([
       {
         kind: "message",
@@ -940,6 +1299,7 @@ describe("applyConversationUpdate", () => {
         speaker: "mind",
         text: "Hello",
         streaming: true,
+        createdAt: "2026-12-20T15:00:00.000Z",
       },
     ]);
     expect(second.items[0]).not.toBe(first.items[0]);
@@ -949,7 +1309,75 @@ describe("applyConversationUpdate", () => {
       speaker: "mind",
       text: "Hel",
       streaming: true,
+      createdAt: "2026-12-20T15:00:00.000Z",
     });
+  });
+
+  test("compares and merges createdAt when item updates replace messages", () => {
+    const withTime = applyConversationUpdate(
+      createEmptyConversationState(),
+      {
+        kind: "item",
+        item: {
+          kind: "message",
+          id: "m1",
+          speaker: "mind",
+          text: "Hello",
+          createdAt: "2026-12-20T10:00:00.000Z",
+        },
+      },
+    );
+    const same = applyConversationUpdate(withTime, {
+      kind: "item",
+      item: { kind: "message", id: "m1", speaker: "mind", text: "Hello" },
+    });
+    expect(same).toBe(withTime);
+
+    const differentText = applyConversationUpdate(withTime, {
+      kind: "item",
+      item: { kind: "message", id: "m1", speaker: "mind", text: "Edited" },
+    });
+    expect(differentText.items).toEqual([
+      {
+        kind: "message",
+        id: "m1",
+        speaker: "mind",
+        text: "Edited",
+        createdAt: "2026-12-20T10:00:00.000Z",
+      },
+    ]);
+
+    const differentTime = applyConversationUpdate(withTime, {
+      kind: "item",
+      item: {
+        kind: "message",
+        id: "m1",
+        speaker: "mind",
+        text: "Hello",
+        createdAt: "2026-12-20T11:00:00.000Z",
+      },
+    });
+    expect(differentTime).not.toBe(withTime);
+    expect(differentTime.items).toEqual([
+      {
+        kind: "message",
+        id: "m1",
+        speaker: "mind",
+        text: "Hello",
+        createdAt: "2026-12-20T11:00:00.000Z",
+      },
+    ]);
+    const sameTime = applyConversationUpdate(differentTime, {
+      kind: "item",
+      item: {
+        kind: "message",
+        id: "m1",
+        speaker: "mind",
+        text: "Hello",
+        createdAt: "2026-12-20T11:00:00.000Z",
+      },
+    });
+    expect(sameTime).toBe(differentTime);
   });
 
   test("ignores empty deltas and marker id collisions", () => {
@@ -976,10 +1404,14 @@ describe("applyConversationUpdate", () => {
   });
 
   test("replaces a streaming message with the finalized assistant message", () => {
+    const fixedClock = () => "2026-12-20T15:00:00Z";
     const streaming = parseStreamOk({
       type: "assistant_delta",
       content: { messageId: "m1", delta: "partial" },
-    }).updates.reduce(applyConversationUpdate, createEmptyConversationState());
+    }).updates.reduce(
+      (state, update) => applyConversationUpdate(state, update, fixedClock),
+      createEmptyConversationState(),
+    );
     expect(streaming.items).toEqual([
       {
         kind: "message",
@@ -987,6 +1419,7 @@ describe("applyConversationUpdate", () => {
         speaker: "mind",
         text: "partial",
         streaming: true,
+        createdAt: "2026-12-20T15:00:00.000Z",
       },
     ]);
 
@@ -1004,6 +1437,7 @@ describe("applyConversationUpdate", () => {
         id: "m1",
         speaker: "mind",
         text: "final answer",
+        createdAt: "2026-12-20T15:00:00.000Z",
       },
     ]);
     expect(streaming.items[0]).toEqual({
@@ -1012,6 +1446,35 @@ describe("applyConversationUpdate", () => {
       speaker: "mind",
       text: "partial",
       streaming: true,
+      createdAt: "2026-12-20T15:00:00.000Z",
     });
+  });
+
+  test("prefers an incoming finalized timestamp over the streaming timestamp", () => {
+    const fixedClock = () => "2026-12-20T15:00:00Z";
+    const streaming = applyConversationUpdate(
+      createEmptyConversationState(),
+      { kind: "delta", messageId: "m1", delta: "partial" },
+      fixedClock,
+    );
+    const finalized = applyConversationUpdate(streaming, {
+      kind: "item",
+      item: {
+        kind: "message",
+        id: "m1",
+        speaker: "mind",
+        text: "final answer",
+        createdAt: "2026-12-20T15:05:00Z",
+      },
+    });
+    expect(finalized.items).toEqual([
+      {
+        kind: "message",
+        id: "m1",
+        speaker: "mind",
+        text: "final answer",
+        createdAt: "2026-12-20T15:05:00.000Z",
+      },
+    ]);
   });
 });

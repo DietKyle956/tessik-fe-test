@@ -105,6 +105,71 @@ describe("createTransportConversationDataSource", () => {
     ]);
   });
 
+  test("attaches normalized send result createdAt to the citizen message", async () => {
+    const transport = {
+      async fetchConversationTranscript(_sessionId: string) {
+        return { kind: "ok" as const, value: [] };
+      },
+      async sendMessage(_command: SendMessageCommand) {
+        return {
+          kind: "ok" as const,
+          value: {
+            messageId: "msg-2",
+            text: "Hello mind",
+            createdAt: "2026-12-20T10:00:00+02:00",
+          },
+        };
+      },
+    };
+    const store = createViewStore();
+    const dataSource = createTransportConversationDataSource(transport, store);
+
+    await dataSource.sendMessage(COMMAND);
+
+    expect(store.getState().conversationItems).toEqual([
+      {
+        kind: "message",
+        id: "msg-2",
+        speaker: "citizen",
+        text: "Hello mind",
+        createdAt: "2026-12-20T08:00:00.000Z",
+      },
+    ]);
+  });
+
+  test("omits an invalid send result createdAt", async () => {
+    const transport = {
+      async fetchConversationTranscript(_sessionId: string) {
+        return { kind: "ok" as const, value: [] };
+      },
+      async sendMessage(_command: SendMessageCommand) {
+        return {
+          kind: "ok" as const,
+          value: {
+            messageId: "msg-3",
+            text: "Hello mind",
+            createdAt: "not-a-date",
+          },
+        };
+      },
+    };
+    const store = createViewStore();
+    const dataSource = createTransportConversationDataSource(transport, store);
+
+    await dataSource.sendMessage(COMMAND);
+
+    const items = store.getState().conversationItems;
+    expect(items).toEqual([
+      {
+        kind: "message",
+        id: "msg-3",
+        speaker: "citizen",
+        text: "Hello mind",
+      },
+    ]);
+    expect("createdAt" in items[0]).toBe(false);
+  });
+
   test("throws on send errors without mutating the store", async () => {
     const transport = {
       async fetchConversationTranscript(_sessionId: string) {

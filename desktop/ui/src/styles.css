@@ -2838,12 +2838,26 @@ button.activity-line:hover {
   border-color: var(--border-subtle);
 }
 
+.conversation-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
 .conversation-speaker {
   color: var(--text-secondary);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-metadata);
   line-height: var(--line-height-metadata);
   font-weight: 600;
+}
+
+.conversation-time {
+  color: var(--text-muted);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-metadata);
+  line-height: var(--line-height-metadata);
 }
 
 .conversation-message-text {

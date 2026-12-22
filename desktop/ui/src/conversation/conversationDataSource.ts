@@ -5,6 +5,7 @@ import type {
   ConversationItem,
   SendMessageResult,
 } from "./conversationWire";
+import { normalizeConversationTimestamp } from "./conversationModel";
 
 export class ConversationReadError extends Error {
   readonly info: ViewErrorInfo;
@@ -44,6 +45,7 @@ export function createTransportConversationDataSource(
         throw new ConversationReadError(outcome.error);
       }
       const result = outcome.value;
+      const createdAt = normalizeConversationTimestamp(result.createdAt);
       store.getState().applyConversationUpdate({
         kind: "item",
         item: {
@@ -51,6 +53,7 @@ export function createTransportConversationDataSource(
           id: result.messageId,
           speaker: "citizen",
           text: result.text,
+          ...(createdAt !== undefined ? { createdAt } : {}),
         },
       });
       return result;

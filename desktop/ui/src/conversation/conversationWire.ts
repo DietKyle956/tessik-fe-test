@@ -10,6 +10,7 @@ export interface ConversationMessageItem {
   speaker: ConversationSpeaker;
   text: string;
   streaming?: boolean;
+  createdAt?: string;
 }
 
 export type ConversationMarkerKind =

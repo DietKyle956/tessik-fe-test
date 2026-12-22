@@ -31,7 +31,7 @@ import {
   getMessage,
   type MessageId,
 } from "../generated/messages";
-import { formatDate, formatTime } from "../lib/format";
+import { formatReplyTimestamp } from "../lib/format";
 import { isEditableTarget } from "../lib/keyboard";
 import {
   normalizeProjectFocus,
@@ -266,14 +266,6 @@ function taskHumanLabel(task: TaskRecord): string | null {
     return `${key} ${title}`;
   }
   return key ?? title;
-}
-
-function formatReplyTimestamp(createdAt: string): string {
-  try {
-    return `${formatDate(createdAt)} ${formatTime(createdAt)}`;
-  } catch {
-    return createdAt;
-  }
 }
 
 function sortMessages(messages: readonly CardMessage[]): CardMessage[] {
@@ -1108,26 +1100,33 @@ export function CardHostChrome({
               </p>
             ) : (
               <ul className="card-replies-list" data-reply-list="">
-                {sortedMessages.map((message) => (
-                  <li
-                    key={message.id}
-                    className="card-reply"
-                    data-reply-message={message.id}
-                  >
-                    <div className="card-reply-meta">
-                      <span className="card-reply-author">
-                        {cardAuthorLabel(String(message.author))}
-                      </span>
-                      <time
-                        className="card-reply-time"
-                        dateTime={message.createdAt}
-                      >
-                        {formatReplyTimestamp(message.createdAt)}
-                      </time>
-                    </div>
-                    <p className="card-reply-body">{message.body}</p>
-                  </li>
-                ))}
+                {sortedMessages.map((message) => {
+                  const formattedTimestamp = formatReplyTimestamp(
+                    message.createdAt,
+                  );
+                  return (
+                    <li
+                      key={message.id}
+                      className="card-reply"
+                      data-reply-message={message.id}
+                    >
+                      <div className="card-reply-meta">
+                        <span className="card-reply-author">
+                          {cardAuthorLabel(String(message.author))}
+                        </span>
+                        {formattedTimestamp !== null ? (
+                          <time
+                            className="card-reply-time"
+                            dateTime={message.createdAt}
+                          >
+                            {formattedTimestamp}
+                          </time>
+                        ) : null}
+                      </div>
+                      <p className="card-reply-body">{message.body}</p>
+                    </li>
+                  );
+                })}
               </ul>
             )}
             <form

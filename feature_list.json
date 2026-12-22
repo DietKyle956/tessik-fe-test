@@ -1,6 +1,6 @@
 {
   "project": "tessik-fe-test",
-  "last_updated": "2026-12-21",
+  "last_updated": "2026-12-22",
   "rules": {
     "single_active_feature": true,
     "passing_requires_evidence": true,
@@ -687,15 +687,18 @@
       "area": "conversation",
       "title": "Add timestamps to Conversation messages with a shared reply timestamp formatter",
       "user_visible_behavior": "Conversation messages that carry a timestamp show a compact time element formatted with the same helper used by Card replies, and messages without a valid timestamp render no time element.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Open Conversation with seeded timestamped messages and verify each timestamped message renders a <time dateTime> element using the shared formatter while marker and untimestamped messages render none.",
         "Send a message and receive a streaming reply, then verify both carry the send-result timestamp or creation timestamp and retain it when the stream finalizes.",
         "Feed transcript entries using camelCase and snake_case timestamp aliases and confirm valid values normalize to ISO while invalid or missing values are omitted without failing the parse.",
         "Verify Card replies still format timestamps identically through the shared formatting module and drift checks remain green."
       ],
-      "evidence": [],
-      "notes": "Blocked by: none (can start immediately). Prefactor for Conversation live transcript. Extract the existing Card reply timestamp formatter into the shared formatting module rather than duplicating it; extend the Conversation message model with an optional ISO timestamp sourced from transcript and stream entries; no new date dependency and no raw timestamp fallback text."
+      "evidence": [
+        "[2026-12-22T13:18:14Z] Drift checks green (tokens, messages, bridge 6222f506..., contract mirror 80 files); strict tsc --noEmit exit 0; 1275 Bun tests pass / 0 fail across 61 files (362707 expect calls) covering formatter, transcript snake/camel aliases, invalid/missing omission, send timestamp, streaming creation/finalize retention, ConversationStage/CardsStage time rendering, and transport transcript/stream updates.",
+        "[2026-12-22T13:18:14Z] Built-UI browser suite 212/212 checks across 4 suites (accessibility 130/130 including seeded Conversation timestamps: two timestamped messages render time[data-conversation-time] with normalized dateTime and shared Intl text, marker and untimestamped message render none, exactly 2 time elements, zero console/page errors); ./init.sh and verify-state all pass."
+      ],
+      "notes": "Blocked by: none (can start immediately). Prefactor for Conversation live transcript. Extract the existing Card reply timestamp formatter into the shared formatting module rather than duplicating it; extend the Conversation message model with an optional ISO timestamp sourced from transcript and stream entries; no new date dependency and no raw timestamp fallback text.\n[2026-12-22T13:15:30Z] Implementing conversation timestamps with shared formatter.\n[2026-12-22T13:18:14Z] Extracted shared formatReplyTimestamp into lib/format.ts, added optional ISO createdAt to conversation messages with transcript/stream timestamp normalization, send-result and streaming-creation timestamps with finalize retention, and Conversation <time> rendering."
     },
     {
       "id": "fe-031",

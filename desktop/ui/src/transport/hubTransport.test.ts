@@ -2707,7 +2707,13 @@ describe("hub transport conversation", () => {
         "session/one",
       );
       const expected: ConversationItem[] = [
-        { kind: "message", id: "msg-1", speaker: "citizen", text: "Hello" },
+        {
+          kind: "message",
+          id: "msg-1",
+          speaker: "citizen",
+          text: "Hello",
+          createdAt: TIMESTAMP,
+        },
         { kind: "message", id: "msg-2", speaker: "mind", text: "Hi there" },
       ];
 
@@ -2928,16 +2934,24 @@ describe("hub transport conversation", () => {
           store.getState().conversationItems[1]?.id === "msg-2",
       );
 
-      expect(store.getState().conversationItems).toEqual([
-        { kind: "message", id: "msg-1", speaker: "citizen", text: "Hello" },
-        {
-          kind: "message",
-          id: "msg-2",
-          speaker: "mind",
-          text: "Hello",
-          streaming: true,
-        },
-      ]);
+      const items = store.getState().conversationItems;
+      expect(items).toHaveLength(2);
+      expect(items[0]).toEqual({
+        kind: "message",
+        id: "msg-1",
+        speaker: "citizen",
+        text: "Hello",
+      });
+      expect(items[1]).toEqual({
+        kind: "message",
+        id: "msg-2",
+        speaker: "mind",
+        text: "Hello",
+        streaming: true,
+        createdAt: expect.stringMatching(
+          /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
+        ),
+      });
 
       const beforeDuplicate = store.getState().conversationItems;
       socket.emitFrame(
