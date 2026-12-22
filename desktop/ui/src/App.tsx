@@ -47,6 +47,11 @@ import {
   subscribeShellMenu,
   type ShellMenuAction,
 } from "./shell/menuBridge";
+import {
+  resolveNavigationTarget,
+  type NavigationTarget,
+  type TaskNavigationRequest,
+} from "./shell/navigationTarget";
 import type { PaletteCommandId } from "./shell/paletteCommands";
 import {
   resolveComposerScope,
@@ -73,7 +78,6 @@ import {
   nextZoomLevel,
 } from "./shell/zoom";
 import TasksStage from "./tasks/TasksStage";
-import type { TaskTab } from "./tasks/taskWire";
 import type { HubHost } from "./transport/hubHost";
 import {
   createHubTransport,
@@ -370,12 +374,20 @@ export default function App({
     }
     transport.setConversationSession(mindSessionId);
   }, [transport, mindSessionId]);
-  const [openTarget, setOpenTarget] = useState<
-    | { kind: "task"; taskId: string; tab?: TaskTab }
-    | { kind: "card"; cardId: string }
-    | null
-  >(null);
-  const [cardOpenRequestId, setCardOpenRequestId] = useState(0);
+  const [taskNavigation, setTaskNavigation] =
+    useState<TaskNavigationRequest | null>(null);
+  const [cardTarget, setCardTarget] = useState<{
+    cardId: string;
+    requestId: number;
+  } | null>(null);
+  const taskNavigationRequestRef = useRef(0);
+  const cardTargetRequestRef = useRef(0);
+  const taskRecordsRef = useRef(taskRecords);
+  taskRecordsRef.current = taskRecords;
+  const droneRecordsRef = useRef(droneRecords);
+  droneRecordsRef.current = droneRecords;
+  const projectOptionsRef = useRef(projectOptions);
+  projectOptionsRef.current = projectOptions;
   const snapshot = useSyncExternalStore(
     controller.subscribe,
     controller.getSnapshot,
@@ -416,13 +428,53 @@ export default function App({
     }
     dispatchShell(action);
   }, []);
-  const openCard = useCallback(
-    (cardId: string) => {
-      setCardOpenRequestId((requestId) => requestId + 1);
-      setOpenTarget({ kind: "card", cardId });
-      dispatchShellWithRail({ type: "navigate", destination: "cards" });
+  const navigateToTarget = useCallback(
+    (target: NavigationTarget) => {
+      const resolved = resolveNavigationTarget(target, {
+        tasks: taskRecordsRef.current,
+        drones: droneRecordsRef.current,
+        availableProjectIds: projectOptionsRef.current.map((p) => p.id),
+      });
+      switch (resolved.kind) {
+        case "task": {
+          dispatchShellWithRail({ type: "navigate", destination: "tasks" });
+          dispatchShell({
+            type: "setProjectFocus",
+            projectId: resolved.projectFocus,
+          });
+          const requestId = taskNavigationRequestRef.current + 1;
+          taskNavigationRequestRef.current = requestId;
+          setTaskNavigation({ requestId, ...resolved.taskView });
+          break;
+        }
+        case "project": {
+          dispatchShellWithRail({ type: "navigate", destination: "tasks" });
+          dispatchShell({
+            type: "setProjectFocus",
+            projectId: resolved.projectFocus,
+          });
+          break;
+        }
+        case "card": {
+          const requestId = cardTargetRequestRef.current + 1;
+          cardTargetRequestRef.current = requestId;
+          setCardTarget({ cardId: resolved.cardId, requestId });
+          dispatchShellWithRail({ type: "navigate", destination: "cards" });
+          break;
+        }
+        case "conversation": {
+          dispatchShellWithRail({ type: "openConversation" });
+          break;
+        }
+      }
     },
     [dispatchShellWithRail],
+  );
+  const openCard = useCallback(
+    (cardId: string) => {
+      navigateToTarget({ kind: "card", cardId });
+    },
+    [navigateToTarget],
   );
   useEffect(() => {
     if (notificationHost === undefined || cardDataSource === null) {
@@ -448,7 +500,8 @@ export default function App({
     };
   }, [notificationHost, cardDataSource, store, openCard]);
   useEffect(() => {
-    setOpenTarget(null);
+    setTaskNavigation(null);
+    setCardTarget(null);
   }, [shellState.view]);
   const [isMac] = useState(() => detectMacPlatform());
   const [draft, setDraft] = useState("");
@@ -771,37 +824,44 @@ export default function App({
 
   function handleOpenActivityTarget(target: ActivityTarget) {
     if (target.kind === "card") {
-      openCard(target.cardId);
+      navigateToTarget({ kind: "card", cardId: target.cardId });
       return;
     }
-    setOpenTarget(target);
-    dispatchShellWithRail({
-      type: "navigate",
-      destination: "tasks",
-    });
+    navigateToTarget({ kind: "task", taskId: target.taskId });
   }
 
   function handleOpenTask(taskId: string) {
-    setOpenTarget({ kind: "task", taskId });
-    dispatchShellWithRail({ type: "navigate", destination: "tasks" });
+    navigateToTarget({ kind: "task", taskId });
   }
 
   function handleOpenDrone(droneId: string) {
     const drone = droneRecords.find((record) => record.id === droneId);
-    if (drone === undefined) {
+    const task =
+      drone === undefined
+        ? undefined
+        : taskRecords.find((record) => record.id === drone.taskId);
+    if (drone !== undefined && task !== undefined) {
+      navigateToTarget({
+        kind: "task",
+        taskId: drone.taskId,
+        tab: "drones",
+      });
       return;
     }
-    const task = taskRecords.find((record) => record.id === drone.taskId);
-    if (task === undefined) {
-      return;
-    }
-    setOpenTarget({ kind: "task", taskId: drone.taskId, tab: "drones" });
     dispatchShellWithRail({ type: "navigate", destination: "tasks" });
+    dispatchShell({ type: "setProjectFocus", projectId: null });
+    const requestId = taskNavigationRequestRef.current + 1;
+    taskNavigationRequestRef.current = requestId;
+    setTaskNavigation({
+      requestId,
+      filter: null,
+      selectedTaskId: null,
+      activeTab: "overview",
+    });
   }
 
   function handleOpenProject(projectId: string) {
-    dispatchShell({ type: "setProjectFocus", projectId });
-    dispatchShellWithRail({ type: "navigate", destination: "tasks" });
+    navigateToTarget({ kind: "project", projectId });
   }
 
   function handleOpenExternalLink(url: string) {
@@ -921,12 +981,8 @@ export default function App({
             projects={projectOptions}
             isMac={isMac}
             dataSource={cardDataSource}
-            initialCardId={
-              openTarget?.kind === "card" ? openTarget.cardId : null
-            }
-            initialCardRequestId={
-              openTarget?.kind === "card" ? cardOpenRequestId : undefined
-            }
+            initialCardId={cardTarget?.cardId ?? null}
+            initialCardRequestId={cardTarget?.requestId}
             projectFocus={shellState.projectFocus}
             loading={stageLoading}
             error={stageError}
@@ -954,15 +1010,7 @@ export default function App({
             loading={stageLoading}
             error={stageError}
             onRetry={handleRetryConnection}
-            initialTab={
-              openTarget?.kind === "task" &&
-              openTarget.tab !== undefined
-                ? openTarget.tab
-                : "overview"
-            }
-            initialSelectedTaskId={
-              openTarget?.kind === "task" ? openTarget.taskId : null
-            }
+            navigationRequest={taskNavigation}
             onAnnounce={announce}
           />
         }

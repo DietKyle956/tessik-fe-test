@@ -13,6 +13,10 @@ import type {
 } from "../cards/cardWire";
 import { formatMessage, getMessage, type MessageId } from "../generated/messages";
 import { formatDate, formatTime } from "../lib/format";
+import {
+  reconcileTaskViewSelection,
+  type TaskNavigationRequest,
+} from "../shell/navigationTarget";
 import { normalizeProjectFocus, type ProjectOption } from "../shell/shellData";
 import {
   classifyTaskFilter,
@@ -164,6 +168,7 @@ export interface TasksStageProps {
   initialFilter?: TaskFilter;
   initialSelectedTaskId?: string | null;
   initialTab?: TaskTab;
+  navigationRequest?: TaskNavigationRequest | null;
   initialCardsHistoryOpen?: boolean;
   initialDropConfirmOpen?: boolean;
   loading?: boolean;
@@ -1619,6 +1624,7 @@ export default function TasksStage({
   initialFilter = "ready",
   initialSelectedTaskId = null,
   initialTab = "overview",
+  navigationRequest = null,
   initialCardsHistoryOpen = false,
   initialDropConfirmOpen = false,
   loading = false,
@@ -1627,9 +1633,18 @@ export default function TasksStage({
   onAnnounce,
 }: TasksStageProps) {
   const focus = normalizeProjectFocus(projectFocus);
+  const initialNavigationSelectedTaskId =
+    navigationRequest !== null
+      ? navigationRequest.selectedTaskId
+      : initialSelectedTaskId;
   const [filter, setFilter] = useState<TaskFilter>(() => {
-    if (initialSelectedTaskId !== null) {
-      const selected = tasks.find((task) => task.id === initialSelectedTaskId);
+    if (navigationRequest !== null && navigationRequest.filter !== null) {
+      return navigationRequest.filter;
+    }
+    if (initialNavigationSelectedTaskId !== null) {
+      const selected = tasks.find(
+        (task) => task.id === initialNavigationSelectedTaskId,
+      );
       if (selected !== undefined) {
         return classifyTaskFilter(selected, tasks, drones);
       }
@@ -1637,9 +1652,14 @@ export default function TasksStage({
     return initialFilter;
   });
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(
-    initialSelectedTaskId,
+    initialNavigationSelectedTaskId,
   );
-  const [activeTab, setActiveTab] = useState<TaskTab>(initialTab);
+  const [activeTab, setActiveTab] = useState<TaskTab>(
+    navigationRequest !== null ? navigationRequest.activeTab : initialTab,
+  );
+  const lastNavigationRequestIdRef = useRef<number | null>(
+    navigationRequest !== null ? navigationRequest.requestId : null,
+  );
   const [cardsHistoryOpen, setCardsHistoryOpen] = useState(
     initialCardsHistoryOpen,
   );
@@ -1677,15 +1697,6 @@ export default function TasksStage({
     };
   }, []);
 
-  useEffect(() => {
-    if (
-      selectedTaskId !== null &&
-      !tasks.some((task) => task.id === selectedTaskId)
-    ) {
-      setSelectedTaskId(null);
-    }
-  }, [tasks, selectedTaskId]);
-
   const filterCounts = useMemo(() => {
     const counts: Record<TaskFilter, number> = {
       ready: 0,
@@ -1721,8 +1732,8 @@ export default function TasksStage({
     () =>
       selectedTaskId === null
         ? null
-        : tasks.find((task) => task.id === selectedTaskId) ?? null,
-    [tasks, selectedTaskId],
+        : visibleTasks.find((task) => task.id === selectedTaskId) ?? null,
+    [visibleTasks, selectedTaskId],
   );
 
   const clearSelectionState = useCallback(() => {
@@ -1737,6 +1748,62 @@ export default function TasksStage({
     setTimelineError(false);
     setTranscripts({});
   }, []);
+
+  useEffect(() => {
+    if (
+      navigationRequest !== null &&
+      navigationRequest.requestId !== lastNavigationRequestIdRef.current
+    ) {
+      lastNavigationRequestIdRef.current = navigationRequest.requestId;
+      clearSelectionState();
+      if (navigationRequest.filter !== null) {
+        setFilter(navigationRequest.filter);
+      }
+      setSelectedTaskId(navigationRequest.selectedTaskId);
+      setActiveTab(navigationRequest.activeTab);
+      return;
+    }
+    const reconciled = reconcileTaskViewSelection(
+      { filter, selectedTaskId, activeTab },
+      { tasks, drones, projectFocus: focus },
+    );
+    if (
+      reconciled.selectedTaskId !== selectedTaskId ||
+      reconciled.activeTab !== activeTab
+    ) {
+      clearSelectionState();
+      setSelectedTaskId(reconciled.selectedTaskId);
+      setActiveTab(reconciled.activeTab);
+    }
+  }, [
+    navigationRequest,
+    tasks,
+    drones,
+    focus,
+    filter,
+    selectedTaskId,
+    activeTab,
+    clearSelectionState,
+  ]);
+
+  const handleFilterChange = useCallback(
+    (nextFilter: TaskFilter) => {
+      setFilter(nextFilter);
+      const reconciled = reconcileTaskViewSelection(
+        { filter: nextFilter, selectedTaskId, activeTab },
+        { tasks, drones, projectFocus: focus },
+      );
+      if (
+        reconciled.selectedTaskId !== selectedTaskId ||
+        reconciled.activeTab !== activeTab
+      ) {
+        clearSelectionState();
+        setSelectedTaskId(reconciled.selectedTaskId);
+        setActiveTab(reconciled.activeTab);
+      }
+    },
+    [tasks, drones, focus, selectedTaskId, activeTab, clearSelectionState],
+  );
 
   const handleSelectTask = useCallback(
     (taskId: string) => {
@@ -2317,7 +2384,7 @@ export default function TasksStage({
               }`}
               data-task-filter={nextFilter}
               aria-pressed={filter === nextFilter}
-              onClick={() => setFilter(nextFilter)}
+              onClick={() => handleFilterChange(nextFilter)}
             >
               <span className="tasks-filter-label">
                 {getMessage(FILTER_LABEL_IDS[nextFilter])}
