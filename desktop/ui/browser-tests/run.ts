@@ -20,6 +20,7 @@ import { navigationSuite } from "./suites/navigation";
 import { layoutSuite } from "./suites/layout";
 import { settingsSuite } from "./suites/settings";
 import { conversationSuite } from "./suites/conversation";
+import { paletteSuite } from "./suites/palette";
 
 const uiRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const appConfig = path.join(uiRoot, "vite.config.ts");
@@ -153,6 +154,7 @@ async function main(): Promise<number> {
       layoutSuite,
       settingsSuite,
       conversationSuite,
+      paletteSuite,
     ];
 
     const filter = process.env.TESSIK_BROWSER_SUITE?.trim();

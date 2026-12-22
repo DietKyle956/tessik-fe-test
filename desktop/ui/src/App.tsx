@@ -51,7 +51,10 @@ import {
   resolveNavigationTarget,
   type NavigationTarget,
 } from "./shell/navigationTarget";
-import type { PaletteCommandId } from "./shell/paletteCommands";
+import {
+  buildPaletteCommands,
+  type PaletteCommand,
+} from "./shell/paletteCommands";
 import {
   applyCardNavigationToViewState,
   applyTaskNavigationToViewState,
@@ -74,6 +77,8 @@ import {
   type ShellState,
 } from "./shell/shellState";
 import { createTransportTaskDataSource } from "./tasks/taskDataSource";
+import { parseProjectRecord } from "./tasks/taskModel";
+import type { ProjectRecord } from "./tasks/taskWire";
 import {
   ZOOM_DEFAULT,
   applyZoomLevelToDocument,
@@ -213,6 +218,25 @@ export default function App({
   const taskRecords = useMemo(
     () => mapTaskSnapshotsToTaskRecords(tasksRaw),
     [tasksRaw],
+  );
+  const paletteProjects = useMemo(() => {
+    const records: ProjectRecord[] = [];
+    for (const project of projects) {
+      const record = parseProjectRecord(project);
+      if (record !== null) {
+        records.push(record);
+      }
+    }
+    return records;
+  }, [projects]);
+  const paletteCommands = useMemo(
+    () =>
+      buildPaletteCommands({
+        projects: paletteProjects,
+        tasks: taskRecords,
+        cards,
+      }),
+    [paletteProjects, taskRecords, cards],
   );
   const droneRecords = useMemo(
     () => mapDroneSnapshotsToDroneRecords(dronesRaw),
@@ -835,12 +859,34 @@ export default function App({
     }
   }
 
-  function handlePaletteSelect(id: PaletteCommandId) {
-    if (id === "conversation") {
-      dispatchShellWithRail({ type: "openConversation" });
-      return;
+  function handlePaletteSelect(command: PaletteCommand) {
+    switch (command.kind) {
+      case "destination":
+        dispatchShellWithRail({
+          type: "navigate",
+          destination: command.destination,
+        });
+        return;
+      case "conversation":
+        dispatchShellWithRail({ type: "openConversation" });
+        return;
+      case "project":
+        navigateToTarget({ kind: "project", projectId: command.projectId });
+        return;
+      case "task":
+        navigateToTarget({ kind: "task", taskId: command.taskId });
+        return;
+      case "card":
+        navigateToTarget({ kind: "card", cardId: command.cardId });
+        return;
+      case "settings-section":
+        dispatchShellWithRail({
+          type: "navigate",
+          destination: "settings",
+          settingsSection: command.section,
+        });
+        return;
     }
-    dispatchShellWithRail({ type: "navigate", destination: id });
   }
 
   function handleCardEffect(intent: CardEffectIntent) {
@@ -1103,6 +1149,7 @@ export default function App({
       {shellState.paletteOpen ? (
         <CommandPalette
           isMac={isMac}
+          commands={paletteCommands}
           onSelect={handlePaletteSelect}
           onClose={() => dispatchShell({ type: "closePalette" })}
         />

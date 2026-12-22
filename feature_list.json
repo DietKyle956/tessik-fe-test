@@ -890,15 +890,20 @@
       "area": "shell",
       "title": "Expand the command palette to Projects, Tasks, Cards, and Settings sections",
       "user_visible_behavior": "The command palette searches destinations plus Projects, Tasks, Cards, and Settings sections with deterministic case-insensitive matching, preserves full combobox/listbox keyboard operation and focus behavior, and selecting a result performs the same reconciliation and navigation as direct scope, Card, Project, or Settings entry.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Open the palette and verify dynamic commands appear only when data is available and search matches labels plus Task key/title and Project key/name case-insensitively.",
         "Exercise Arrow keys, Home, End, Enter, Escape, mouse hover, backdrop click, empty-result status, active-descendant labeling, and focus return with the expanded command set.",
         "Select a Task command and verify scope/filter/selection reconcile and Tasks opens with the target visible; select a Card command and verify Cards opens on that Card in the correct queue.",
         "Select a Project command and verify Project focus updates and Tasks opens; select a Settings section command and verify Settings opens on that section."
       ],
-      "evidence": [],
-      "notes": "Blocked by: fe-031 (Introduce the shell navigation target contract and reconcile Task scope, filter, and selection) and fe-032 (Lift per-destination view state into session-scoped shell state). Extend the palette command model with kind-discriminated stable ids and message-catalog labels, clamp and reset active index for the current result count, regenerate messages so drift checks stay green, and do not add new global shortcuts."
+      "evidence": [
+        "[2026-12-22T16:29:58Z] Palette command model (desktop/ui/src/shell/paletteCommands.ts): kind-discriminated stable ids (destination:*, conversation, project:*, task:*, card:*, settings-section:*), message-catalog labels (new shell.palette.project/task/card/settingsSection copy and 'No results match.' empty copy), Settings section commands always available, Projects/Tasks/Cards commands built only when data exists, deterministic case-insensitive search over labels plus Task key/title and Project key/name, and null shortcut hints for dynamic commands; CommandPalette renders data-palette-kind and omits <kbd> for dynamic entries.",
+        "[2026-12-22T16:29:58Z] App wiring routes palette selections through existing navigation/reconciliation: destination/conversation shell actions, Project to navigateToTarget project, Task to navigateToTarget task, Card to navigateToTarget card, Settings section to navigate settings with section; no new global shortcuts.",
+        "[2026-12-22T16:29:58Z] Browser palette suite (144/144 checks, new suite): expanded options/labels, aria-activedescendant with Arrow/Home/End/hover/Enter/Escape, query reset, empty status, backdrop close, focus restoration; empty projects/tasks/cards shows base + six Settings sections with zero project/task/card options; Task selection reconciles Harbor focus, blocked filter, selection, detail; open and history Card commands open correct queue; Project command sets Harbor focus and opens Tasks; Settings modelRoles command opens section; zero page/console errors.",
+        "[2026-12-22T16:29:58Z] Full ./init.sh green: tokens/messages drift up to date; bridge:check ok (6222f5067de66bfbf75117968d11268efe50c261b20075cac8795fad2f654b95); contract:mirror:check ok (80 files); tsc --noEmit exit 0; 1362 Bun tests pass / 0 fail across 64 files (363583 expect calls); browser suite 1158/1158 checks across 9 suites (particles 44/44, accessibility 143/143, notifications 18/18, containment-bridge 20/20, navigation 164/164, layout 494/494, settings 89/89, conversation 42/42, palette 144/144); verify-state all pass."
+      ],
+      "notes": "Blocked by: fe-031 (Introduce the shell navigation target contract and reconcile Task scope, filter, and selection) and fe-032 (Lift per-destination view state into session-scoped shell state). Extend the palette command model with kind-discriminated stable ids and message-catalog labels, clamp and reset active index for the current result count, regenerate messages so drift checks stay green, and do not add new global shortcuts.\n[2026-12-22T16:23:56Z] Session 050: implementing expanded command palette (Projects, Tasks, Cards, Settings sections) per spec/2026-12-21-design-review-remediation.md."
     },
     {
       "id": "fe-041",
