@@ -204,6 +204,7 @@
     "tasks.actions.doneSummary": "Summary (optional)",
     "tasks.actions.settleDone": "Settle as done",
     "tasks.actions.settleDropped": "Settle as dropped",
+    "tasks.actions.settleUnavailable": "Settle is unavailable until these are resolved:",
     "tasks.actions.dropConfirmTitle": "Drop this Task?",
     "tasks.actions.dropConfirmConsequences": "Dropping closes this Task as intentionally abandoned. It cannot be reopened; start a new Task instead.",
     "tasks.actions.dropReason": "Reason (optional)",

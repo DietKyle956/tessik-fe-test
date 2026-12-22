@@ -363,6 +363,7 @@ export const MESSAGE_IDS = [
   "tasks.actions.settleDone",
   "tasks.actions.settleDropped",
   "tasks.actions.settleHeading",
+  "tasks.actions.settleUnavailable",
   "tasks.actions.steerHeading",
   "tasks.actions.steerLabel",
   "tasks.actions.steerPlaceholder",
@@ -844,6 +845,7 @@ export type MessageParams = {
   "tasks.actions.settleDone": Record<never, never>;
   "tasks.actions.settleDropped": Record<never, never>;
   "tasks.actions.settleHeading": Record<never, never>;
+  "tasks.actions.settleUnavailable": Record<never, never>;
   "tasks.actions.steerHeading": Record<never, never>;
   "tasks.actions.steerLabel": Record<never, never>;
   "tasks.actions.steerPlaceholder": Record<never, never>;
@@ -1325,6 +1327,7 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "tasks.actions.settleDone": "Settle as done",
     "tasks.actions.settleDropped": "Settle as dropped",
     "tasks.actions.settleHeading": "Settle Task",
+    "tasks.actions.settleUnavailable": "Settle is unavailable until these are resolved:",
     "tasks.actions.steerHeading": "Steer Drone",
     "tasks.actions.steerLabel": "Message to Drone",
     "tasks.actions.steerPlaceholder": "Tell the Drone what to do next",

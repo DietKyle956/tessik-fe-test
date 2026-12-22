@@ -21,6 +21,7 @@ import {
 } from "../shell/viewState";
 import {
   classifyTaskFilter,
+  deriveSettleGate,
   deriveTaskReadiness,
   filterAndOrderTasks,
   getActiveDroneForTask,
@@ -1173,11 +1174,19 @@ function DronesPanel({
   );
 }
 
+type SettleGateReasonKind = "blocker" | "hold" | "activeDrone";
+
+interface SettleGateReason {
+  kind: SettleGateReasonKind;
+  text: string;
+}
+
 function TaskActions({
   activeDrone,
   actionPending,
   actionError,
   settleSummary,
+  settleGateReasons,
   steerMessage,
   onSettleSummaryChange,
   onSteerMessageChange,
@@ -1190,6 +1199,7 @@ function TaskActions({
   actionPending: boolean;
   actionError: TaskRefusalReason | null;
   settleSummary: string;
+  settleGateReasons: readonly SettleGateReason[];
   steerMessage: string;
   onSettleSummaryChange?: (value: string) => void;
   onSteerMessageChange?: (value: string) => void;
@@ -1202,6 +1212,7 @@ function TaskActions({
   const cancelDialogRef = useRef<HTMLDivElement | null>(null);
   const activeDroneId = activeDrone?.id ?? null;
   const cancelConfirmActive = cancelConfirmOpen && activeDrone !== null;
+  const settleBlocked = settleGateReasons.length > 0;
 
   useEffect(() => {
     setCancelConfirmOpen(false);
@@ -1247,7 +1258,10 @@ function TaskActions({
             type="button"
             className="tasks-button tasks-button-primary"
             data-task-settle-done=""
-            disabled={actionPending}
+            disabled={actionPending || settleBlocked}
+            aria-describedby={
+              settleBlocked ? "task-settle-gate-reasons" : undefined
+            }
             onClick={() => onSettleDone?.()}
           >
             {getMessage("tasks.actions.settleDone")}
@@ -1256,12 +1270,37 @@ function TaskActions({
             type="button"
             className="tasks-button tasks-button-danger"
             data-task-settle-dropped=""
-            disabled={actionPending}
+            disabled={actionPending || settleBlocked}
+            aria-describedby={
+              settleBlocked ? "task-settle-gate-reasons" : undefined
+            }
             onClick={() => onSettleDropped?.()}
           >
             {getMessage("tasks.actions.settleDropped")}
           </button>
         </div>
+        {settleBlocked ? (
+          <div
+            id="task-settle-gate-reasons"
+            className="tasks-settle-gate"
+            data-task-settle-gate="blocked"
+            data-task-settle-explanation=""
+          >
+            <h4 className="tasks-settle-gate-heading">
+              {getMessage("tasks.actions.settleUnavailable")}
+            </h4>
+            <ul className="tasks-settle-gate-reasons">
+              {settleGateReasons.map((reason, index) => (
+                <li
+                  key={`${reason.kind}-${index}`}
+                  data-task-settle-reason={reason.kind}
+                >
+                  {reason.text}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
       </div>
       {activeDrone !== null ? (
         <div className="tasks-action-group" data-task-drone-actions="">
@@ -1459,6 +1498,31 @@ export function TaskDetailChrome({
 }: TaskDetailChromeProps) {
   const terminal = task.status === "done" || task.status === "dropped";
   const activeDrone = getActiveDroneForTask(task.id, drones);
+  const settleGate = deriveSettleGate(
+    deriveTaskReadiness(task, allTasks, drones),
+  );
+  const settleGateReasons: SettleGateReason[] = [];
+  for (const blockerId of settleGate.unresolvedBlockerIds) {
+    const blocker = allTasks.find((candidate) => candidate.id === blockerId);
+    settleGateReasons.push({
+      kind: "blocker",
+      text: formatMessage("tasks.overview.waitingOn", {
+        task: blocker === undefined ? blockerId : taskReference(blocker),
+      }),
+    });
+  }
+  if (settleGate.hold) {
+    settleGateReasons.push({
+      kind: "hold",
+      text: getMessage("tasks.overview.hold"),
+    });
+  }
+  if (settleGate.activeDrone) {
+    settleGateReasons.push({
+      kind: "activeDrone",
+      text: getMessage("tasks.overview.activeDrone"),
+    });
+  }
   const tabRefs = useRef<Record<TaskTab, HTMLButtonElement | null>>({
     overview: null,
     timeline: null,
@@ -1594,6 +1658,7 @@ export function TaskDetailChrome({
           actionPending={actionPending}
           actionError={actionError}
           settleSummary={settleSummary}
+          settleGateReasons={settleGateReasons}
           steerMessage={steerMessage}
           onSettleSummaryChange={onSettleSummaryChange}
           onSteerMessageChange={onSteerMessageChange}
@@ -1739,6 +1804,14 @@ export default function TasksStage({
         ? null
         : visibleTasks.find((task) => task.id === selectedTaskId) ?? null,
     [visibleTasks, selectedTaskId],
+  );
+
+  const selectedSettleGate = useMemo(
+    () =>
+      selectedTask === null
+        ? null
+        : deriveSettleGate(deriveTaskReadiness(selectedTask, tasks, drones)),
+    [selectedTask, tasks, drones],
   );
 
   const clearSelectionState = useCallback(() => {
@@ -2114,7 +2187,12 @@ export default function TasksStage({
   }, []);
 
   const handleSettleDone = useCallback(() => {
-    if (actionPendingRef.current || selectedTask === null) {
+    if (
+      actionPendingRef.current ||
+      selectedTask === null ||
+      selectedSettleGate === null ||
+      !selectedSettleGate.allowed
+    ) {
       return;
     }
     const title = selectedTask.title;
@@ -2162,15 +2240,26 @@ export default function TasksStage({
         }
       }
     })();
-  }, [selectedTask, settleSummary, dataSource, finishActionSuccess, onAnnounce]);
+  }, [
+    selectedTask,
+    selectedSettleGate,
+    settleSummary,
+    dataSource,
+    finishActionSuccess,
+    onAnnounce,
+  ]);
 
   const handleSettleDropped = useCallback(() => {
-    if (actionPendingRef.current) {
+    if (
+      actionPendingRef.current ||
+      selectedSettleGate === null ||
+      !selectedSettleGate.allowed
+    ) {
       return;
     }
     setActionError(null);
     setDropConfirmOpen(true);
-  }, []);
+  }, [selectedSettleGate]);
 
   const handleDropCancel = useCallback(() => {
     if (actionPendingRef.current) {
@@ -2181,6 +2270,10 @@ export default function TasksStage({
 
   const handleDropConfirm = useCallback(() => {
     if (actionPendingRef.current || selectedTask === null) {
+      return;
+    }
+    if (selectedSettleGate === null || !selectedSettleGate.allowed) {
+      setDropConfirmOpen(false);
       return;
     }
     const title = selectedTask.title;
@@ -2232,7 +2325,14 @@ export default function TasksStage({
         }
       }
     })();
-  }, [selectedTask, dropReason, dataSource, finishActionSuccess, onAnnounce]);
+  }, [
+    selectedTask,
+    selectedSettleGate,
+    dropReason,
+    dataSource,
+    finishActionSuccess,
+    onAnnounce,
+  ]);
 
   const activeDrone =
     selectedTask === null

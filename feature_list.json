@@ -911,15 +911,20 @@
       "area": "tasks",
       "title": "Gate Settle actions on Task readiness facts",
       "user_visible_behavior": "When an open Task readiness reports waiting on unresolved blockers, on hold, or an active Drone, Settle as done and Settle as dropped are disabled with a persistent associated explanation, update when readiness facts change, and race-time refusal mapping remains intact when controls are enabled.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Open a Task seeded with unresolved blockers, hold, or an active Drone and verify both Settle controls are disabled with a persistent explanation adjacent to the actions and associated through aria-describedby.",
         "Change readiness facts so no reason exists and verify Settle controls become enabled; change them back and verify the gate updates without stale state.",
         "Verify pending-action disabling and terminal Task hide behavior remain, and a race-time refusal still maps to its typed error copy after client-side gating.",
         "Run pure readiness-derived gate unit tests covering each blocked reason and the enabled case."
       ],
-      "evidence": [],
-      "notes": "Blocked by: none (can start immediately). Reasons are exactly existing readiness facts for unresolved blockers (waiting), on hold, and active Drone; Curved-link refusal remains governed by existing command refusal behavior and is not added to this gate; explanation uses existing readiness reason copy and is not hover-only."
+      "evidence": [
+        "[2026-12-22T16:41:07Z] Pure deriveSettleGate unit tests cover unresolved blockers, hold, active drone, combined reasons, curved-only enabled, ready enabled, and copied blocker ids.",
+        "[2026-12-22T16:41:07Z] Component tests verify disabled Settle buttons with persistent associated explanation and aria-describedby, recovery when readiness facts change blocked->ready->blocked, curved-only enabled, pending disable, terminal hide, and race-time active_drone refusal mapping.",
+        "[2026-12-22T16:41:07Z] Browser settle-gate suite 51/51 checks verifies seeded HARBOR-2 blocked buttons disabled with visible heading/blocker/hold/activeDrone explanation and aria-describedby, ready variant enabled with no explanation, and terminal variant hides actions.",
+        "[2026-12-22T16:41:07Z] Full ./init.sh green: drift checks, tsc --noEmit exit 0, 1374 Bun tests pass/0 fail across 64 files, browser suite 1209/1209 checks across 10 suites, verify-state passed."
+      ],
+      "notes": "Blocked by: none (can start immediately). Reasons are exactly existing readiness facts for unresolved blockers (waiting), on hold, and active Drone; Curved-link refusal remains governed by existing command refusal behavior and is not added to this gate; explanation uses existing readiness reason copy and is not hover-only.\n[2026-12-22T16:36:57Z] Started fe-041 settle readiness gating implementation\n[2026-12-22T16:41:07Z] Implemented pure readiness-derived Settle gate, persistent aria-describedby explanation, component/browser coverage, and full verification."
     },
     {
       "id": "fe-042",

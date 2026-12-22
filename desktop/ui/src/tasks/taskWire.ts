@@ -103,6 +103,13 @@ export interface TaskReadiness {
   activeDrone: boolean;
 }
 
+export interface SettleGate {
+  allowed: boolean;
+  unresolvedBlockerIds: string[];
+  hold: boolean;
+  activeDrone: boolean;
+}
+
 export interface DroneRecord {
   id: string;
   taskId: string;

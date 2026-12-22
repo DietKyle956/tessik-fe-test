@@ -11,6 +11,7 @@ import {
   classifyTaskRefusal,
   createTaskCommandError,
   deriveTaskReadiness,
+  deriveSettleGate,
   filterAndOrderTasks,
   getActiveDroneForTask,
   getTaskLinkViews,
@@ -716,6 +717,129 @@ describe("task readiness and classification", () => {
     expect(classifyTaskFilter(active, all, [])).toBe("active");
     expect(classifyTaskFilter(done, all, [])).toBe("closed");
     expect(classifyTaskFilter(dropped, all, [])).toBe("closed");
+  });
+});
+
+describe("settle readiness gate", () => {
+  test("allows a ready task with empty reasons", () => {
+    const task = makeTask({ id: "t1" });
+    const readiness = deriveTaskReadiness(task, [task], []);
+    expect(deriveSettleGate(readiness)).toEqual({
+      allowed: true,
+      unresolvedBlockerIds: [],
+      hold: false,
+      activeDrone: false,
+    });
+  });
+
+  test("blocks unsettled tasks with unresolved blockers and copies sorted ids", () => {
+    const task = makeTask({ id: "t1" });
+    const blockerB = makeTask({
+      id: "t3",
+      links: [
+        {
+          id: "link-2",
+          kind: "blocks",
+          subjectTaskId: "t3",
+          objectTaskId: "t1",
+        },
+      ],
+    });
+    const blockerA = makeTask({
+      id: "t2",
+      links: [
+        {
+          id: "link-1",
+          kind: "blocks",
+          subjectTaskId: "t2",
+          objectTaskId: "t1",
+        },
+      ],
+    });
+    const readiness = deriveTaskReadiness(
+      task,
+      [task, blockerB, blockerA],
+      [],
+    );
+    const gate = deriveSettleGate(readiness);
+    expect(gate.allowed).toBe(false);
+    expect(gate.unresolvedBlockerIds).toEqual(["t2", "t3"]);
+    expect(gate.hold).toBe(false);
+    expect(gate.activeDrone).toBe(false);
+  });
+
+  test("blocks a held task", () => {
+    const task = makeTask({ id: "t1", held: true });
+    const readiness = deriveTaskReadiness(task, [task], []);
+    const gate = deriveSettleGate(readiness);
+    expect(gate.allowed).toBe(false);
+    expect(gate.hold).toBe(true);
+    expect(gate.unresolvedBlockerIds).toEqual([]);
+    expect(gate.activeDrone).toBe(false);
+  });
+
+  test("blocks a task with an active drone", () => {
+    const task = makeTask({ id: "t1" });
+    const drone = makeDrone({ id: "d1", taskId: "t1", status: "running" });
+    const readiness = deriveTaskReadiness(task, [task], [drone]);
+    const gate = deriveSettleGate(readiness);
+    expect(gate.allowed).toBe(false);
+    expect(gate.activeDrone).toBe(true);
+    expect(gate.unresolvedBlockerIds).toEqual([]);
+    expect(gate.hold).toBe(false);
+  });
+
+  test("blocks when multiple reasons combine", () => {
+    const task = makeTask({ id: "t1", held: true });
+    const blocker = makeTask({
+      id: "t2",
+      links: [
+        {
+          id: "link-1",
+          kind: "blocks",
+          subjectTaskId: "t2",
+          objectTaskId: "t1",
+        },
+      ],
+    });
+    const drone = makeDrone({ id: "d1", taskId: "t1", status: "running" });
+    const readiness = deriveTaskReadiness(task, [task, blocker], [drone]);
+    expect(deriveSettleGate(readiness)).toEqual({
+      allowed: false,
+      unresolvedBlockerIds: ["t2"],
+      hold: true,
+      activeDrone: true,
+    });
+  });
+
+  test("remains allowed when only curved refusal applies", () => {
+    const task = makeTask({
+      id: "t1",
+      curvedLinked: true,
+      curvedStatus: "in_progress",
+    });
+    const readiness = deriveTaskReadiness(task, [task], []);
+    expect(readiness.reasons.curvedRefusing).toBe(true);
+    expect(deriveSettleGate(readiness)).toEqual({
+      allowed: true,
+      unresolvedBlockerIds: [],
+      hold: false,
+      activeDrone: false,
+    });
+  });
+
+  test("copies the readiness blocker array without sharing or mutating it", () => {
+    const blockers = ["t2"];
+    const readiness = {
+      ready: false,
+      blocked: true,
+      reasons: { unresolvedBlockerIds: blockers, hold: false, curvedRefusing: false },
+      activeDrone: false,
+    };
+    const gate = deriveSettleGate(readiness);
+    expect(gate.unresolvedBlockerIds).not.toBe(blockers);
+    gate.unresolvedBlockerIds.push("t3");
+    expect(blockers).toEqual(["t2"]);
   });
 });
 
