@@ -272,7 +272,7 @@
     "shell.rail.status.connecting": "Connecting",
     "shell.rail.status.reconnecting": "Reconnecting",
     "shell.rail.status.offline": "Offline",
-    "shell.rail.openCards": "{count} open Cards",
+    "shell.rail.cardsAria": "Cards, {count} open Cards",
     "shell.destination.cards": "Cards",
     "shell.destination.tasks": "Tasks",
     "shell.destination.activity": "Activity",

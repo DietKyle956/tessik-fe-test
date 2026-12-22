@@ -331,8 +331,8 @@ export const MESSAGE_IDS = [
   "shell.palette.settingsSection",
   "shell.palette.task",
   "shell.project.all",
+  "shell.rail.cardsAria",
   "shell.rail.label",
-  "shell.rail.openCards",
   "shell.rail.status.connecting",
   "shell.rail.status.live",
   "shell.rail.status.offline",
@@ -813,8 +813,8 @@ export type MessageParams = {
   "shell.palette.settingsSection": { "section": string | number };
   "shell.palette.task": { "key": string | number; "title": string | number };
   "shell.project.all": Record<never, never>;
+  "shell.rail.cardsAria": { "count": string | number };
   "shell.rail.label": Record<never, never>;
-  "shell.rail.openCards": { "count": string | number };
   "shell.rail.status.connecting": Record<never, never>;
   "shell.rail.status.live": Record<never, never>;
   "shell.rail.status.offline": Record<never, never>;
@@ -1295,8 +1295,8 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "shell.palette.settingsSection": "Settings: {section}",
     "shell.palette.task": "Task {key}: {title}",
     "shell.project.all": "All Projects",
+    "shell.rail.cardsAria": "Cards, {count} open Cards",
     "shell.rail.label": "Primary navigation",
-    "shell.rail.openCards": "{count} open Cards",
     "shell.rail.status.connecting": "Connecting",
     "shell.rail.status.live": "Connected",
     "shell.rail.status.offline": "Offline",

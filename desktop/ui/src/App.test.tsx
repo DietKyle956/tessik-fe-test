@@ -126,6 +126,43 @@ function railDestinations(html: string): string[] {
   ].map((match) => match[1]!);
 }
 
+function railMarkup(html: string): string {
+  const match = html.match(
+    /<nav(?=[^>]*class="shell-rail")[^>]*>[\s\S]*?<\/nav>/,
+  );
+  expect(match).not.toBeNull();
+  return match![0];
+}
+
+function expectNoRailConnectionStatus(html: string): void {
+  const rail = railMarkup(html);
+  expect(rail).not.toContain("<footer");
+  expect(rail).not.toContain("shell-rail-footer");
+  expect(rail).not.toContain("shell-rail-connection");
+  expect(rail.match(/data-rail-[a-z-]+=""/g)).toEqual([
+    'data-rail-open-count=""',
+  ]);
+  expect(rail).not.toContain('role="status"');
+  expect(rail).not.toContain(getMessage("shell.connection.retry"));
+  for (const messageId of [
+    "shell.rail.status.connecting",
+    "shell.rail.status.live",
+    "shell.rail.status.reconnecting",
+    "shell.rail.status.offline",
+  ] as const) {
+    expect(rail).not.toContain(getMessage(messageId));
+  }
+}
+
+function expectSingleHeaderConnection(html: string): string {
+  expect(html.match(/data-connection-control=""/g)?.length).toBe(1);
+  const header = html.match(
+    /<header(?=[^>]*class="shell-header")[^>]*>[\s\S]*?<\/header>/,
+  );
+  expect(header).not.toBeNull();
+  return header![0];
+}
+
 describe("App shell", () => {
   test("boots on Cards with the rail destinations in order and no conversation entry", () => {
     const html = renderApp();
@@ -150,12 +187,25 @@ describe("App shell", () => {
     ] as const) {
       expect(html).toContain(getMessage(messageId));
     }
-    expect(html).toMatch(/data-rail-footer=""/);
-    expect(html).toMatch(/data-rail-connection="idle"[^>]*>/);
-    expect(html).toContain(getMessage("shell.rail.status.connecting"));
-    expect(html).toContain(
-      formatMessage("shell.rail.openCards", { count: 0 }),
+    const header = expectSingleHeaderConnection(html);
+    expect(
+      header.match(
+        new RegExp(
+          `data-connection-label="">${getMessage("shell.rail.status.connecting")}`,
+          "g",
+        ),
+      )?.length,
+    ).toBe(1);
+    expectNoRailConnectionStatus(html);
+    expect(html).toMatch(
+      new RegExp(
+        `<button(?=[^>]*class="shell-rail-item")(?=[^>]*data-shell-destination="cards")(?=[^>]*aria-label="${formatMessage("shell.rail.cardsAria", { count: 0 })}")[^>]*>`,
+      ),
     );
+    expect(html).toContain(
+      '<span class="shell-rail-badge" data-rail-open-count="" aria-hidden="true">0</span>',
+    );
+    expect(html.match(/data-rail-open-count=""/g)?.length).toBe(1);
   });
 
   test("renders the header with project focus and conversation controls", () => {
@@ -231,6 +281,9 @@ describe("App shell", () => {
     expect(html).toContain(
       '<span class="shell-content-toggle-badge" data-content-toggle-badge="" aria-hidden="true">2</span>',
     );
+    expect(html).toContain(
+      '<span class="shell-rail-badge" data-rail-open-count="" aria-hidden="true">2</span>',
+    );
     expect(html).toMatch(
       /<button(?=[^>]*class="shell-sheet-close")(?=[^>]*data-sheet-close="")(?=[^>]*aria-label="[^"]*")[^>]*>/,
     );
@@ -271,17 +324,38 @@ describe("App shell", () => {
     expect(html).toContain('data-particle-state="idle"');
   });
 
-  test("renders the rail footer open card count and connection status from the view store", () => {
+  test("renders the Cards rail badge and header connection status from the view store", () => {
     const store = createViewStore();
     store.getState().setStatus("live");
     store.getState().applySnapshot(seededSnapshot());
 
     const html = renderApp(store);
 
-    expect(html).toMatch(/data-rail-connection="live"[^>]*>/);
-    expect(html).toContain(getMessage("shell.rail.status.live"));
+    const header = expectSingleHeaderConnection(html);
+    expect(
+      header.match(
+        new RegExp(
+          `data-connection-label="">${getMessage("shell.rail.status.live")}`,
+          "g",
+        ),
+      )?.length,
+    ).toBe(1);
+    expectNoRailConnectionStatus(html);
+
+    expect(html).toMatch(
+      new RegExp(
+        `<button(?=[^>]*class="shell-rail-item")(?=[^>]*data-shell-destination="cards")(?=[^>]*aria-label="${formatMessage("shell.rail.cardsAria", { count: 2 })}")[^>]*>`,
+      ),
+    );
     expect(html).toContain(
-      formatMessage("shell.rail.openCards", { count: 2 }),
+      '<span class="shell-rail-badge" data-rail-open-count="" aria-hidden="true">2</span>',
+    );
+    expect(html.match(/data-rail-open-count=""/g)?.length).toBe(1);
+    expect(html).toContain(
+      '<span class="shell-content-toggle-badge" data-content-toggle-badge="" aria-hidden="true">2</span>',
+    );
+    expect(html).toContain(
+      `aria-label="${formatMessage("shell.content.toggleAria", { count: 2 })}"`,
     );
   });
 
@@ -441,9 +515,33 @@ describe("App shell", () => {
 
     const html = renderApp(store);
 
+    const header = expectSingleHeaderConnection(html);
     expect(html).toMatch(/data-connection-state="offline"/);
-    expect(html).toContain("data-connection-retry");
-    expect(html).toContain(getMessage("shell.connection.retry"));
+    expect(header).toContain("data-connection-state=\"offline\"");
+    expect(
+      header.match(
+        new RegExp(
+          `data-connection-label="">${getMessage("shell.rail.status.offline")}`,
+          "g",
+        ),
+      )?.length,
+    ).toBe(1);
+    expect(
+      html.match(new RegExp(getMessage("shell.rail.status.offline"), "g"))
+        ?.length,
+    ).toBe(1);
+    expect(header).toContain("data-connection-retry");
+    expect(header).toMatch(
+      new RegExp(
+        `<button[^>]*data-connection-retry=""[^>]*>${getMessage("shell.connection.retry")}</button>`,
+      ),
+    );
+    expect(
+      html.match(
+        new RegExp(`>${getMessage("shell.connection.retry")}</button>`, "g"),
+      )?.length,
+    ).toBe(1);
+    expectNoRailConnectionStatus(html);
     expect(html).toMatch(/data-cards-error=""[^>]*role="alert"/);
     expect(html).toContain("data-cards-retry");
     expect(html).toContain(getMessage("cards.error"));

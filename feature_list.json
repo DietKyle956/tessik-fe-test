@@ -1053,15 +1053,20 @@
       "area": "shell",
       "title": "Remove duplicate status by keeping connection status in the header and an open-Cards badge on Cards",
       "user_visible_behavior": "Connection status appears once in the header with connected, reconnecting, and offline states plus Retry preserved, the open-Cards count appears as a visible badge on the Cards rail destination with accessible count naming, and the rail footer no longer repeats either status.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Inspect the shell chrome at desktop and narrow widths and verify only the header shows connection status and the rail footer no longer shows connection or open-Cards text.",
         "Verify the Cards rail destination shows a visible open-Cards count badge whose accessible name includes the count, and the count updates with open Cards.",
         "Exercise connected, reconnecting, and offline states plus Retry on the header control and verify live status semantics remain intact.",
         "Verify the narrow content toggle label and count badge remain coherent with the rail badge."
       ],
-      "evidence": [],
-      "notes": "Blocked by: fe-036 (Make the narrow destination drawer a modal sheet with a discoverable toggle). Intentionally refines the earlier rail-footer presentation to eliminate duplicate status while keeping both facts visible in chrome; keep existing header trust-state behavior unchanged."
+      "evidence": [
+        "[2026-12-22T17:36:23Z] Bun tests: 1381 pass / 0 fail across 64 files (363788 expect calls); shell and App tests assert single header connection control, no rail footer/status, Cards badge counts with accessible names, and narrow toggle badge parity.",
+        "[2026-12-22T17:36:23Z] Browser suite: TESSIK_BROWSER_SUITE=chrome-status 60/60 checks; ./init.sh 2494/2494 checks across 15 suites including chrome-status 60/60, zero axe violations, zero page/console errors.",
+        "[2026-12-22T17:36:23Z] Verified desktop (1280x800) and narrow (1024x768) chrome: rail footer gone, nav has no connection status text, Cards badge visible count 2 updating to 3 on card_created, narrow toggle label Content + badge count coherent with rail badge; header connected/reconnecting/offline labels and Retry preserved.",
+        "[2026-12-22T17:36:23Z] ./init.sh passed drift checks (tokens/messages/bridge/contract mirror), strict tsc --noEmit, bun test, built-UI browser suite, and verify-state.py."
+      ],
+      "notes": "Blocked by: fe-036 (Make the narrow destination drawer a modal sheet with a discoverable toggle). Intentionally refines the earlier rail-footer presentation to eliminate duplicate status while keeping both facts visible in chrome; keep existing header trust-state behavior unchanged.\n[2026-12-22T17:31:35Z] Session starting implementation of fe-048: remove duplicate rail status, keep header connection control, add accessible open-Cards badge on Cards destination.\n[2026-12-22T17:36:23Z] Removed duplicate rail footer status; header connection control is the single connection indicator and Cards rail item carries the accessible open-Cards badge with matching narrow toggle count."
     },
     {
       "id": "fe-049",
