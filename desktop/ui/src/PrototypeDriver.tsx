@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import { getMessage } from "./generated/messages";
 import type { MessageId } from "./generated/messages";
 import type { ComposerStreamUpdate } from "./composer/composerState";
@@ -93,15 +95,22 @@ export default function PrototypeDriver({
   onSignalsChange,
   onStreamUpdate,
 }: PrototypeDriverProps) {
+  const [open, setOpen] = useState(false);
+
   return (
     <details
       className="app-prototype-controls app-prototype-drawer"
       data-prototype-driver=""
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary className="app-prototype-summary">
+      <summary
+        className="app-prototype-summary"
+        tabIndex={open ? 0 : -1}
+      >
         {getMessage("prototype.drawer")}
       </summary>
-      <div className="app-prototype-content">
+      <div className="app-prototype-content" inert={open ? undefined : true}>
         <div
           className="app-prototype-state-group"
           role="group"
