@@ -972,14 +972,19 @@
       "area": "accessibility",
       "title": "Raise interactive target sizes to at least 24x24px",
       "user_visible_behavior": "Pager buttons, Card action buttons, Settings controls and tabs, Task filters and buttons, Activity rows, rail items, the Conversation button, the Project focus select, composer Send, and similar controls meet at least a 24x24px target floor with icon-only controls at least 32x32px and no adjacent-target overlap.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "In the built UI measure representative controls across destinations and Settings sections and verify every interactive target is at least 24x24px with icon-only pager arrows at least 32x32px.",
         "Verify primary controls use the preferred 32-44px height and adjacent targets do not overlap while staying on the 4px spacing grid.",
         "Verify keyboard and pointer activation still work for resized controls and layouts do not overflow at all four supported viewports."
       ],
-      "evidence": [],
-      "notes": "Blocked by: fe-043 (Strengthen the control boundary token and apply it to interactive controls). Shares interactive control styling with the boundary token rollout; keep reduced density not cramped and preserve existing spacing tokens."
+      "evidence": [
+        "[2026-12-22T17:10:26Z] Target-size regression suite added: desktop/ui/browser-tests/suites/targetSizes.ts registered as target-sizes in run.ts; covers 1024x768, 1280x800, 1440x900, 1600x900 across Cards, Tasks, Activity, Conversation, and all six Settings tabs, verifying >=24x24px floor for visible interactive targets, >=32x32px icon-only pager/find/palette-close/sheet-close controls, 32-44px single-line primary control heights, clipped-visible-rect overlap absence, 4px flex/grid gap grid, keyboard+pointer activation, document overflow absence, and zero page/console errors.",
+        "[2026-12-22T17:10:26Z] CSS target sizing landed in desktop/ui/src/styles.css: low-specificity 24x24 interactive floor; 32px min-height primary controls (rail items, project focus select, conversation button, content toggle, composer Send, cards toolbar/find input/card action/withdraw/link/reply, Tasks filters/tabs/links/buttons, Activity rows/retry, Conversation jump/retry, palette options); 36px Tasks tabs and palette input; 32x32 pager/find/sheet-close/palette-close; palette close repositioned with 4px gap from narrowed input; 28px scope chips/prototype state buttons; 24px retry/summary/disclosure controls; no color/border/radius/token/message/runtime changes.",
+        "[2026-12-22T17:10:26Z] Verification run: cd desktop/ui && bun run typecheck && bun test; TESSIK_BROWSER_SUITE=target-sizes bun run test:browser; ./init.sh (verify-state, frozen install, drift checks, strict tsc --noEmit, Bun tests, built-UI browser suite).",
+        "[2026-12-22T17:10:26Z] Evidence captured: tsc --noEmit exit 0; 1376 Bun tests pass / 0 fail across 64 files (363683 expect calls); targeted target-sizes 896/896 checks; full ./init.sh browser suite 2348/2348 checks across 12 suites (target-sizes 896/896) with zero axe/console/page errors; verify-state all checks passed."
+      ],
+      "notes": "Blocked by: fe-043 (Strengthen the control boundary token and apply it to interactive controls). Shares interactive control styling with the boundary token rollout; keep reduced density not cramped and preserve existing spacing tokens.\n[2026-12-22T17:00:52Z] Session 054: implementing interactive target sizing and verification"
     },
     {
       "id": "fe-045",
