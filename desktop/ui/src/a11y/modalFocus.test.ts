@@ -1,6 +1,59 @@
 import { describe, expect, test } from "bun:test";
 
-import { getTrapTargetIndex } from "./modalFocus";
+import {
+  getTrapTargetIndex,
+  isTopModalOwner,
+  pushModalOwner,
+  removeModalOwner,
+} from "./modalFocus";
+
+describe("modal ownership stack", () => {
+  test("only the most recently pushed owner is on top", () => {
+    const stack: number[] = [];
+    expect(isTopModalOwner(stack, 1)).toBe(false);
+    pushModalOwner(stack, 1);
+    expect(isTopModalOwner(stack, 1)).toBe(true);
+    pushModalOwner(stack, 2);
+    expect(isTopModalOwner(stack, 1)).toBe(false);
+    expect(isTopModalOwner(stack, 2)).toBe(true);
+  });
+
+  test("removing the top owner resumes the lower owner", () => {
+    const stack: number[] = [];
+    pushModalOwner(stack, 1);
+    pushModalOwner(stack, 2);
+    removeModalOwner(stack, 2);
+    expect(stack).toEqual([1]);
+    expect(isTopModalOwner(stack, 1)).toBe(true);
+  });
+
+  test("removing a lower owner leaves the top owner active", () => {
+    const stack: number[] = [];
+    pushModalOwner(stack, 1);
+    pushModalOwner(stack, 2);
+    pushModalOwner(stack, 3);
+    removeModalOwner(stack, 2);
+    expect(stack).toEqual([1, 3]);
+    expect(isTopModalOwner(stack, 3)).toBe(true);
+    expect(isTopModalOwner(stack, 1)).toBe(false);
+  });
+
+  test("pushing an existing owner moves it to the top without duplicating", () => {
+    const stack: number[] = [];
+    pushModalOwner(stack, 1);
+    pushModalOwner(stack, 2);
+    pushModalOwner(stack, 1);
+    expect(stack).toEqual([2, 1]);
+    expect(isTopModalOwner(stack, 1)).toBe(true);
+  });
+
+  test("removing an owner that is not active is a no-op", () => {
+    const stack: number[] = [];
+    pushModalOwner(stack, 1);
+    removeModalOwner(stack, 99);
+    expect(stack).toEqual([1]);
+  });
+});
 
 describe("getTrapTargetIndex", () => {
   test("returns -1 for empty focusable lists", () => {
