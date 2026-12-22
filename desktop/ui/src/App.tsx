@@ -50,9 +50,12 @@ import {
 import {
   resolveNavigationTarget,
   type NavigationTarget,
-  type TaskNavigationRequest,
 } from "./shell/navigationTarget";
 import type { PaletteCommandId } from "./shell/paletteCommands";
+import {
+  applyCardNavigationToViewState,
+  applyTaskNavigationToViewState,
+} from "./shell/viewState";
 import {
   resolveComposerScope,
   type ShellActivityItem,
@@ -374,14 +377,8 @@ export default function App({
     }
     transport.setConversationSession(mindSessionId);
   }, [transport, mindSessionId]);
-  const [taskNavigation, setTaskNavigation] =
-    useState<TaskNavigationRequest | null>(null);
-  const [cardTarget, setCardTarget] = useState<{
-    cardId: string;
-    requestId: number;
-  } | null>(null);
-  const taskNavigationRequestRef = useRef(0);
-  const cardTargetRequestRef = useRef(0);
+  const cardsRef = useRef(cards);
+  cardsRef.current = cards;
   const taskRecordsRef = useRef(taskRecords);
   taskRecordsRef.current = taskRecords;
   const droneRecordsRef = useRef(droneRecords);
@@ -437,14 +434,16 @@ export default function App({
       });
       switch (resolved.kind) {
         case "task": {
+          const nextTasks = applyTaskNavigationToViewState(
+            stateRef.current.viewState.tasks,
+            resolved.taskView,
+          );
           dispatchShellWithRail({ type: "navigate", destination: "tasks" });
           dispatchShell({
             type: "setProjectFocus",
             projectId: resolved.projectFocus,
           });
-          const requestId = taskNavigationRequestRef.current + 1;
-          taskNavigationRequestRef.current = requestId;
-          setTaskNavigation({ requestId, ...resolved.taskView });
+          dispatchShell({ type: "patchTasksView", patch: nextTasks });
           break;
         }
         case "project": {
@@ -456,9 +455,12 @@ export default function App({
           break;
         }
         case "card": {
-          const requestId = cardTargetRequestRef.current + 1;
-          cardTargetRequestRef.current = requestId;
-          setCardTarget({ cardId: resolved.cardId, requestId });
+          const nextCards = applyCardNavigationToViewState(
+            stateRef.current.viewState.cards,
+            cardsRef.current,
+            resolved.cardId,
+          );
+          dispatchShell({ type: "patchCardsView", patch: nextCards });
           dispatchShellWithRail({ type: "navigate", destination: "cards" });
           break;
         }
@@ -500,9 +502,13 @@ export default function App({
     };
   }, [notificationHost, cardDataSource, store, openCard]);
   useEffect(() => {
-    setTaskNavigation(null);
-    setCardTarget(null);
-  }, [shellState.view]);
+    dispatchShell({
+      type: "reconcileViewState",
+      cards,
+      tasks: taskRecords,
+      drones: droneRecords,
+    });
+  }, [cards, taskRecords, droneRecords, shellState.projectFocus]);
   const [isMac] = useState(() => detectMacPlatform());
   const [draft, setDraft] = useState("");
   const draftRef = useRef(draft);
@@ -848,16 +854,13 @@ export default function App({
       });
       return;
     }
+    const nextTasks = applyTaskNavigationToViewState(
+      stateRef.current.viewState.tasks,
+      { filter: null, selectedTaskId: null, activeTab: "overview" },
+    );
     dispatchShellWithRail({ type: "navigate", destination: "tasks" });
     dispatchShell({ type: "setProjectFocus", projectId: null });
-    const requestId = taskNavigationRequestRef.current + 1;
-    taskNavigationRequestRef.current = requestId;
-    setTaskNavigation({
-      requestId,
-      filter: null,
-      selectedTaskId: null,
-      activeTab: "overview",
-    });
+    dispatchShell({ type: "patchTasksView", patch: nextTasks });
   }
 
   function handleOpenProject(projectId: string) {
@@ -981,8 +984,10 @@ export default function App({
             projects={projectOptions}
             isMac={isMac}
             dataSource={cardDataSource}
-            initialCardId={cardTarget?.cardId ?? null}
-            initialCardRequestId={cardTarget?.requestId}
+            viewState={shellState.viewState.cards}
+            onViewStateChange={(patch) =>
+              dispatchShell({ type: "patchCardsView", patch })
+            }
             projectFocus={shellState.projectFocus}
             loading={stageLoading}
             error={stageError}
@@ -1010,7 +1015,10 @@ export default function App({
             loading={stageLoading}
             error={stageError}
             onRetry={handleRetryConnection}
-            navigationRequest={taskNavigation}
+            viewState={shellState.viewState.tasks}
+            onViewStateChange={(patch) =>
+              dispatchShell({ type: "patchTasksView", patch })
+            }
             onAnnounce={announce}
           />
         }
@@ -1020,6 +1028,10 @@ export default function App({
             status={conversationStatus}
             loading={stageLoading || conversationLoading}
             error={stageError || conversationError}
+            viewState={shellState.viewState.conversation}
+            onViewStateChange={(patch) =>
+              dispatchShell({ type: "patchConversationView", patch })
+            }
             onRetry={() => {
               if (stageError) {
                 handleRetryConnection();

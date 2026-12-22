@@ -55,14 +55,17 @@ function renderApp(store?: ViewStore): string {
   return renderToStaticMarkup(<App viewStore={store} />);
 }
 
-function withStoredDestination<T>(destination: string, run: () => T): T {
+function withStoredPreferences<T>(
+  preferences: { destination: string; projectFocus: string | null },
+  run: () => T,
+): T {
   const globalScope = globalThis as { window?: unknown };
   const previousWindow = globalScope.window;
   globalScope.window = {
     localStorage: {
       getItem: (key: string) =>
         key === SHELL_PREFERENCES_KEY
-          ? JSON.stringify({ destination, projectFocus: null })
+          ? JSON.stringify(preferences)
           : null,
       setItem: () => undefined,
     },
@@ -76,6 +79,10 @@ function withStoredDestination<T>(destination: string, run: () => T): T {
       globalScope.window = previousWindow;
     }
   }
+}
+
+function withStoredDestination<T>(destination: string, run: () => T): T {
+  return withStoredPreferences({ destination, projectFocus: null }, run);
 }
 
 function composerForm(html: string): string {
@@ -507,6 +514,39 @@ describe("App shell", () => {
     expect(html).toContain("data-cards-stage");
     expect(html).toContain(decisionCardFixture.title);
     expect(html).not.toContain("data-activity-error");
+  });
+
+  test("loads stored destination and project focus preferences into the shell", () => {
+    const rawProject = {
+      id: "0190d8f0-0000-7000-8000-000000000003",
+      key: "CORE",
+      name: "Core",
+    };
+    const store = createViewStore();
+    store.getState().setStatus("live");
+    store.getState().applySnapshot({
+      ...snapshotFixture,
+      cards: [],
+      projects: [rawProject] as unknown as ProjectSnapshot[],
+      tasks: [],
+      drones: [],
+      sessions: [],
+    });
+
+    const html = withStoredPreferences(
+      { destination: "tasks", projectFocus: rawProject.id },
+      () => renderApp(store),
+    );
+
+    expect(html).toContain('data-shell-view="tasks"');
+    expect(html).toContain("data-tasks-stage");
+    expect(html).toContain(
+      `<option value="${rawProject.id}" selected="">${rawProject.name}</option>`,
+    );
+    expect(html).toMatch(
+      /<button(?=[^>]*class="shell-rail-item")(?=[^>]*data-shell-destination="tasks")(?=[^>]*aria-current="page")[^>]*>/,
+    );
+    expect(html).toContain('data-composer=""');
   });
 
   test("renders SettingsStage in the shell when Settings is the stored destination", () => {

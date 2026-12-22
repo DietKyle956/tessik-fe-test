@@ -1,0 +1,519 @@
+import { describe, expect, test } from "bun:test";
+
+import {
+  CardAuthor,
+  CardStatus,
+  type CardSnapshot,
+} from "../contract/generated";
+import type { DroneRecord, TaskRecord } from "../tasks/taskWire";
+import {
+  applyCardNavigationToViewState,
+  applyTaskNavigationToViewState,
+  createShellViewState,
+  DEFAULT_CARDS_VIEW_STATE,
+  DEFAULT_CONVERSATION_VIEW_STATE,
+  DEFAULT_SETTINGS_VIEW_STATE,
+  DEFAULT_SHELL_VIEW_STATE,
+  DEFAULT_TASKS_VIEW_STATE,
+  patchCardsViewState,
+  patchConversationViewState,
+  patchSettingsViewState,
+  patchTasksViewState,
+  reconcileCardsViewState,
+  reconcileShellViewState,
+  reconcileTasksViewState,
+  type CardsViewState,
+  type TasksViewState,
+} from "./viewState";
+
+function makeCard(
+  overrides: Partial<CardSnapshot> & { id: string },
+): CardSnapshot {
+  return {
+    author: CardAuthor.Host,
+    title: `Card ${overrides.id}`,
+    status: CardStatus.Open,
+    currentRevisionId: `rev-${overrides.id}`,
+    actions: [],
+    createdAt: "2026-12-16T00:00:00.000Z",
+    updatedAt: "2026-12-16T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function makeTask(
+  overrides: Partial<TaskRecord> & { id: string },
+): TaskRecord {
+  return {
+    projectId: "proj-1",
+    key: overrides.id.toUpperCase(),
+    title: `Task ${overrides.id}`,
+    description: "",
+    status: "open",
+    outcome: null,
+    summary: null,
+    parentId: null,
+    repoId: null,
+    repoName: null,
+    links: [],
+    held: false,
+    curvedLinked: false,
+    curvedStatus: null,
+    createdAt: "2026-12-16T00:00:00.000Z",
+    updatedAt: "2026-12-16T00:00:00.000Z",
+    settledAt: null,
+    ...overrides,
+  };
+}
+
+function makeDrone(
+  overrides: Partial<DroneRecord> & { id: string },
+): DroneRecord {
+  return {
+    taskId: "t1",
+    status: "done",
+    modelRole: "worker",
+    report: null,
+    evidence: null,
+    createdAt: "2026-12-16T00:00:00.000Z",
+    updatedAt: "2026-12-16T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+describe("view state defaults", () => {
+  test("exports documented default slices", () => {
+    expect(DEFAULT_CARDS_VIEW_STATE).toEqual({
+      historyMode: false,
+      openSelectedId: null,
+      historySelectedId: null,
+      findOpen: false,
+      findQuery: "",
+      findIndex: 0,
+    });
+    expect(DEFAULT_TASKS_VIEW_STATE).toEqual({
+      filter: "ready",
+      selectedTaskId: null,
+      activeTab: "overview",
+    });
+    expect(DEFAULT_CONVERSATION_VIEW_STATE).toEqual({
+      scrollTop: 0,
+      pinnedToBottom: true,
+    });
+    expect(DEFAULT_SETTINGS_VIEW_STATE).toEqual({ section: "general" });
+    expect(DEFAULT_SHELL_VIEW_STATE).toEqual({
+      cards: DEFAULT_CARDS_VIEW_STATE,
+      tasks: DEFAULT_TASKS_VIEW_STATE,
+      conversation: DEFAULT_CONVERSATION_VIEW_STATE,
+      settings: DEFAULT_SETTINGS_VIEW_STATE,
+    });
+  });
+
+  test("createShellViewState returns fresh slice objects", () => {
+    const first = createShellViewState();
+    const second = createShellViewState();
+    expect(first).toEqual(DEFAULT_SHELL_VIEW_STATE);
+    expect(first).not.toBe(second);
+    expect(first.cards).not.toBe(second.cards);
+    expect(first.tasks).not.toBe(second.tasks);
+    expect(first.conversation).not.toBe(second.conversation);
+    expect(first.settings).not.toBe(second.settings);
+    expect(first.cards).not.toBe(DEFAULT_CARDS_VIEW_STATE);
+  });
+
+  test("normalizes invalid settings sections to general", () => {
+    expect(createShellViewState({ settingsSection: "providers" }).settings.section).toBe(
+      "providers",
+    );
+    expect(
+      createShellViewState({ settingsSection: "bogus" as never }).settings.section,
+    ).toBe("general");
+    expect(createShellViewState({ settingsSection: undefined }).settings.section).toBe(
+      "general",
+    );
+  });
+});
+
+describe("patchCardsViewState", () => {
+  test("merges values and returns the same reference when unchanged", () => {
+    const state = { ...DEFAULT_CARDS_VIEW_STATE };
+    expect(patchCardsViewState(state, {})).toBe(state);
+    expect(patchCardsViewState(state, { historyMode: false })).toBe(state);
+
+    const next = patchCardsViewState(state, {
+      historyMode: true,
+      openSelectedId: "  card-1  ",
+      findOpen: true,
+      findQuery: "needle",
+      findIndex: 2,
+    });
+    expect(next).toEqual({
+      historyMode: true,
+      openSelectedId: "card-1",
+      historySelectedId: null,
+      findOpen: true,
+      findQuery: "needle",
+      findIndex: 2,
+    });
+    expect(patchCardsViewState(next, next)).toBe(next);
+    expect(
+      patchCardsViewState(next, {
+        historyMode: true,
+        openSelectedId: "card-1",
+        historySelectedId: null,
+        findOpen: true,
+        findQuery: "needle",
+        findIndex: 2,
+      }),
+    ).toBe(next);
+  });
+
+  test("sanitizes invalid values", () => {
+    const state = { ...DEFAULT_CARDS_VIEW_STATE };
+    const next = patchCardsViewState(state, {
+      openSelectedId: "   ",
+      historySelectedId: null,
+      findQuery: 42 as never,
+      findIndex: -3,
+    });
+    expect(next.openSelectedId).toBeNull();
+    expect(next.historySelectedId).toBeNull();
+    expect(next.findQuery).toBe("");
+    expect(next.findIndex).toBe(0);
+
+    expect(patchCardsViewState(state, { findIndex: 1.5 }).findIndex).toBe(0);
+    expect(patchCardsViewState(state, { findIndex: Number.NaN }).findIndex).toBe(0);
+    expect(
+      patchCardsViewState(state, { findIndex: Number.POSITIVE_INFINITY }).findIndex,
+    ).toBe(0);
+    expect(patchCardsViewState(state, { findIndex: 0 }).findIndex).toBe(0);
+  });
+});
+
+describe("patchTasksViewState", () => {
+  test("validates filter and tab and keeps previous on invalid input", () => {
+    const state: TasksViewState = {
+      filter: "active",
+      selectedTaskId: "task-1",
+      activeTab: "timeline",
+    };
+    expect(patchTasksViewState(state, {})).toBe(state);
+    expect(
+      patchTasksViewState(state, {
+        filter: "bogus" as never,
+        activeTab: "bogus" as never,
+      }),
+    ).toBe(state);
+
+    const next = patchTasksViewState(state, {
+      filter: "closed",
+      activeTab: "cards",
+      selectedTaskId: "  task-2  ",
+    });
+    expect(next).toEqual({
+      filter: "closed",
+      selectedTaskId: "task-2",
+      activeTab: "cards",
+    });
+    expect(
+      patchTasksViewState(state, {
+        filter: "closed",
+        activeTab: "cards",
+        selectedTaskId: "task-2",
+      }),
+    ).toEqual(next);
+    expect(patchTasksViewState(next, { selectedTaskId: "   " }).selectedTaskId).toBeNull();
+  });
+});
+
+describe("patchConversationViewState", () => {
+  test("sanitizes scroll and pin state with reference stability", () => {
+    const state = { ...DEFAULT_CONVERSATION_VIEW_STATE };
+    expect(patchConversationViewState(state, {})).toBe(state);
+    expect(patchConversationViewState(state, { scrollTop: 0 })).toBe(state);
+
+    const next = patchConversationViewState(state, {
+      scrollTop: 120,
+      pinnedToBottom: false,
+    });
+    expect(next).toEqual({ scrollTop: 120, pinnedToBottom: false });
+    expect(patchConversationViewState(next, { scrollTop: 120, pinnedToBottom: false })).toBe(
+      next,
+    );
+
+    expect(patchConversationViewState(state, { scrollTop: -5 }).scrollTop).toBe(0);
+    expect(patchConversationViewState(state, { scrollTop: Number.NaN }).scrollTop).toBe(0);
+    expect(
+      patchConversationViewState(state, { pinnedToBottom: "no" as never }),
+    ).toBe(state);
+  });
+});
+
+describe("patchSettingsViewState", () => {
+  test("validates sections with reference stability", () => {
+    const state = { ...DEFAULT_SETTINGS_VIEW_STATE };
+    expect(patchSettingsViewState(state, {})).toBe(state);
+    expect(patchSettingsViewState(state, { section: "general" })).toBe(state);
+    expect(patchSettingsViewState(state, { section: "bogus" as never })).toBe(state);
+
+    const next = patchSettingsViewState(state, { section: "providers" });
+    expect(next).toEqual({ section: "providers" });
+    expect(patchSettingsViewState(next, { section: "providers" })).toBe(next);
+  });
+});
+
+describe("reconcileCardsViewState", () => {
+  test("keeps a selected id that is still present in its queue", () => {
+    const openA = makeCard({
+      id: "open-a",
+      createdAt: "2026-12-16T00:00:00.000Z",
+    });
+    const openB = makeCard({
+      id: "open-b",
+      createdAt: "2026-12-15T00:00:00.000Z",
+    });
+    const state: CardsViewState = {
+      ...DEFAULT_CARDS_VIEW_STATE,
+      openSelectedId: "open-b",
+      historySelectedId: null,
+    };
+    const next = reconcileCardsViewState(state, [openA, openB]);
+    expect(next.openSelectedId).toBe("open-b");
+    expect(next.historySelectedId).toBeNull();
+    expect(next).toBe(state);
+  });
+
+  test("falls back to the first id of a queue and clears ids for empty queues", () => {
+    const openA = makeCard({
+      id: "open-a",
+      createdAt: "2026-12-16T00:00:00.000Z",
+    });
+    const openB = makeCard({
+      id: "open-b",
+      createdAt: "2026-12-15T00:00:00.000Z",
+    });
+    const history = makeCard({
+      id: "hist-a",
+      status: CardStatus.Answered,
+      answeredAt: "2026-12-16T00:00:00.000Z",
+    });
+
+    const withMissingOpen = reconcileCardsViewState(
+      { ...DEFAULT_CARDS_VIEW_STATE, openSelectedId: "gone", historySelectedId: "gone" },
+      [openA, openB, history],
+    );
+    expect(withMissingOpen.openSelectedId).toBe("open-b");
+    expect(withMissingOpen.historySelectedId).toBe("hist-a");
+    expect(withMissingOpen).not.toBe(DEFAULT_CARDS_VIEW_STATE);
+
+    const empty = reconcileCardsViewState(withMissingOpen, []);
+    expect(empty.openSelectedId).toBeNull();
+    expect(empty.historySelectedId).toBeNull();
+  });
+});
+
+describe("reconcileTasksViewState", () => {
+  const tasks = [
+    makeTask({ id: "t1", projectId: "p1", status: "open" }),
+    makeTask({ id: "t2", projectId: "p2", status: "open" }),
+  ];
+  const drones: DroneRecord[] = [];
+
+  test("keeps valid selection and reference stability", () => {
+    const state: TasksViewState = {
+      filter: "ready",
+      selectedTaskId: "t1",
+      activeTab: "timeline",
+    };
+    const next = reconcileTasksViewState(state, {
+      tasks,
+      drones,
+      projectFocus: null,
+    });
+    expect(next).toBe(state);
+  });
+
+  test("clears selection hidden by project focus while preserving filter", () => {
+    const state: TasksViewState = {
+      filter: "ready",
+      selectedTaskId: "t2",
+      activeTab: "timeline",
+    };
+    const next = reconcileTasksViewState(state, {
+      tasks,
+      drones,
+      projectFocus: "p1",
+    });
+    expect(next).toEqual({
+      filter: "ready",
+      selectedTaskId: null,
+      activeTab: "overview",
+    });
+  });
+
+  test("clears selection hidden by filter and validates invalid field values", () => {
+    const closed = makeTask({ id: "t3", status: "done", outcome: "done" });
+    const state: TasksViewState = {
+      filter: "closed",
+      selectedTaskId: "t1",
+      activeTab: "cards",
+    };
+    const next = reconcileTasksViewState(state, {
+      tasks: [...tasks, closed],
+      drones,
+      projectFocus: null,
+    });
+    expect(next).toEqual({
+      filter: "closed",
+      selectedTaskId: null,
+      activeTab: "overview",
+    });
+
+    const invalid = reconcileTasksViewState(
+      {
+        filter: "bogus" as never,
+        selectedTaskId: null,
+        activeTab: "bogus" as never,
+      },
+      { tasks, drones, projectFocus: null },
+    );
+    expect(invalid).toEqual({
+      filter: "ready",
+      selectedTaskId: null,
+      activeTab: "overview",
+    });
+  });
+});
+
+describe("reconcileShellViewState", () => {
+  test("returns the same shell reference when neither slice changes", () => {
+    const view = createShellViewState();
+    expect(
+      reconcileShellViewState(view, {
+        cards: [],
+        tasks: [],
+        drones: [],
+        projectFocus: null,
+      }),
+    ).toBe(view);
+  });
+
+  test("preserves unchanged slice references when one slice changes", () => {
+    const view = {
+      ...createShellViewState(),
+      tasks: {
+        filter: "ready" as const,
+        selectedTaskId: "t1",
+        activeTab: "timeline" as const,
+      },
+    };
+    const card = makeCard({ id: "open-a" });
+    const task = makeTask({ id: "t1", projectId: "p1" });
+    const next = reconcileShellViewState(view, {
+      cards: [card],
+      tasks: [task],
+      drones: [],
+      projectFocus: null,
+    });
+    expect(next).not.toBe(view);
+    expect(next.cards).not.toBe(view.cards);
+    expect(next.cards.openSelectedId).toBe("open-a");
+    expect(next.tasks).toBe(view.tasks);
+    expect(next.conversation).toBe(view.conversation);
+    expect(next.settings).toBe(view.settings);
+  });
+});
+
+describe("applyCardNavigationToViewState", () => {
+  const open = makeCard({ id: "open-1" });
+  const history = makeCard({
+    id: "hist-1",
+    status: CardStatus.Answered,
+    answeredAt: "2026-12-16T00:00:00.000Z",
+  });
+  const cards = [open, history];
+
+  test("selects an open card and leaves find state intact", () => {
+    const view: CardsViewState = {
+      ...DEFAULT_CARDS_VIEW_STATE,
+      historyMode: true,
+      historySelectedId: "hist-1",
+      findOpen: true,
+      findQuery: "query",
+      findIndex: 3,
+    };
+    const next = applyCardNavigationToViewState(view, cards, "open-1");
+    expect(next.historyMode).toBe(false);
+    expect(next.openSelectedId).toBe("open-1");
+    expect(next.findOpen).toBe(true);
+    expect(next.findQuery).toBe("query");
+    expect(next.findIndex).toBe(3);
+  });
+
+  test("selects a history card", () => {
+    const next = applyCardNavigationToViewState(
+      { ...DEFAULT_CARDS_VIEW_STATE },
+      cards,
+      "hist-1",
+    );
+    expect(next.historyMode).toBe(true);
+    expect(next.historySelectedId).toBe("hist-1");
+  });
+
+  test("returns the same reference for unknown cards or no-op navigation", () => {
+    const view = { ...DEFAULT_CARDS_VIEW_STATE };
+    expect(applyCardNavigationToViewState(view, cards, "missing")).toBe(view);
+    const openView = applyCardNavigationToViewState(view, cards, "open-1");
+    expect(applyCardNavigationToViewState(openView, cards, "open-1")).toBe(openView);
+  });
+});
+
+describe("applyTaskNavigationToViewState", () => {
+  test("applies filter, selection and tab", () => {
+    const view = { ...DEFAULT_TASKS_VIEW_STATE, filter: "active" as const };
+    const next = applyTaskNavigationToViewState(view, {
+      filter: "closed",
+      selectedTaskId: "t2",
+      activeTab: "drones",
+    });
+    expect(next).toEqual({
+      filter: "closed",
+      selectedTaskId: "t2",
+      activeTab: "drones",
+    });
+  });
+
+  test("preserves stored filter when target filter is null", () => {
+    const view = { ...DEFAULT_TASKS_VIEW_STATE, filter: "blocked" as const };
+    const next = applyTaskNavigationToViewState(view, {
+      filter: null,
+      selectedTaskId: "t1",
+      activeTab: "overview",
+    });
+    expect(next.filter).toBe("blocked");
+    expect(next.selectedTaskId).toBe("t1");
+  });
+
+  test("sanitizes selection and returns the same reference when unchanged", () => {
+    const view: TasksViewState = {
+      filter: "ready",
+      selectedTaskId: null,
+      activeTab: "overview",
+    };
+    expect(
+      applyTaskNavigationToViewState(view, {
+        filter: null,
+        selectedTaskId: "   ",
+        activeTab: "overview",
+      }),
+    ).toBe(view);
+
+    expect(
+      applyTaskNavigationToViewState(view, {
+        filter: null,
+        selectedTaskId: null,
+        activeTab: "overview",
+      }),
+    ).toBe(view);
+  });
+});

@@ -1,5 +1,19 @@
 import { SETTINGS_SECTIONS, type SettingsSection } from "../cards/cardWire";
+import type { CardSnapshot } from "../contract/generated";
 import type { MessageId } from "../generated/messages";
+import type { DroneRecord, TaskRecord } from "../tasks/taskWire";
+import {
+  createShellViewState,
+  patchCardsViewState,
+  patchConversationViewState,
+  patchSettingsViewState,
+  patchTasksViewState,
+  reconcileShellViewState,
+  type CardsViewState,
+  type ConversationViewState,
+  type ShellViewState,
+  type TasksViewState,
+} from "./viewState";
 
 export type ShellDestination = "cards" | "tasks" | "activity" | "settings";
 export type ShellView = ShellDestination | "conversation";
@@ -27,6 +41,7 @@ export interface ShellState {
   projectFocus: string | null;
   paletteOpen: boolean;
   settingsSection: SettingsSection;
+  viewState: ShellViewState;
 }
 
 export type ShellAction =
@@ -41,7 +56,16 @@ export type ShellAction =
   | { type: "openPalette" }
   | { type: "closePalette" }
   | { type: "togglePalette" }
-  | { type: "escape" };
+  | { type: "escape" }
+  | { type: "patchCardsView"; patch: Partial<CardsViewState> }
+  | { type: "patchTasksView"; patch: Partial<TasksViewState> }
+  | { type: "patchConversationView"; patch: Partial<ConversationViewState> }
+  | {
+      type: "reconcileViewState";
+      cards: readonly CardSnapshot[];
+      tasks: readonly TaskRecord[];
+      drones: readonly DroneRecord[];
+    };
 
 export interface ShellKeyInput {
   key: string;
@@ -98,12 +122,14 @@ export function createShellState(
   } = {},
 ): ShellState {
   const view = initial.view ?? DEFAULT_SHELL_DESTINATION;
+  const settingsSection = normalizeSettingsSection(initial.settingsSection);
   return {
     view,
     returnDestination: view,
     projectFocus: normalizeProjectFocus(initial.projectFocus),
     paletteOpen: false,
-    settingsSection: normalizeSettingsSection(initial.settingsSection),
+    settingsSection,
+    viewState: createShellViewState({ settingsSection }),
   };
 }
 
@@ -112,12 +138,16 @@ export function reduceShellState(state: ShellState, action: ShellAction): ShellS
     case "navigate": {
       const settingsSection =
         action.destination === "settings" && action.settingsSection !== undefined
-          ? action.settingsSection
+          ? normalizeSettingsSection(action.settingsSection)
           : state.settingsSection;
+      const settings = patchSettingsViewState(state.viewState.settings, {
+        section: settingsSection,
+      });
       if (
         state.view === action.destination &&
         state.returnDestination === action.destination &&
         state.settingsSection === settingsSection &&
+        settings === state.viewState.settings &&
         !state.paletteOpen
       ) {
         return state;
@@ -126,7 +156,11 @@ export function reduceShellState(state: ShellState, action: ShellAction): ShellS
         ...state,
         view: action.destination,
         returnDestination: action.destination,
-        settingsSection,
+        settingsSection: settings.section,
+        viewState:
+          settings === state.viewState.settings
+            ? state.viewState
+            : { ...state.viewState, settings },
         paletteOpen: false,
       };
     }
@@ -177,6 +211,46 @@ export function reduceShellState(state: ShellState, action: ShellAction): ShellS
         return { ...state, view: state.returnDestination };
       }
       return state;
+    }
+    case "patchCardsView": {
+      const cards = patchCardsViewState(state.viewState.cards, action.patch);
+      if (cards === state.viewState.cards) {
+        return state;
+      }
+      return { ...state, viewState: { ...state.viewState, cards } };
+    }
+    case "patchTasksView": {
+      const tasks = patchTasksViewState(state.viewState.tasks, action.patch);
+      if (tasks === state.viewState.tasks) {
+        return state;
+      }
+      return { ...state, viewState: { ...state.viewState, tasks } };
+    }
+    case "patchConversationView": {
+      const conversation = patchConversationViewState(
+        state.viewState.conversation,
+        action.patch,
+      );
+      if (conversation === state.viewState.conversation) {
+        return state;
+      }
+      return { ...state, viewState: { ...state.viewState, conversation } };
+    }
+    case "reconcileViewState": {
+      const viewState = reconcileShellViewState(state.viewState, {
+        cards: action.cards,
+        tasks: action.tasks,
+        drones: action.drones,
+        projectFocus: state.projectFocus,
+      });
+      if (viewState === state.viewState) {
+        return state;
+      }
+      return {
+        ...state,
+        settingsSection: viewState.settings.section,
+        viewState,
+      };
     }
     default:
       return state;

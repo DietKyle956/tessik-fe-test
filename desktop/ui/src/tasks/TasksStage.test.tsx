@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import {
@@ -8,8 +9,11 @@ import {
 } from "../contract/generated";
 import type { CardEvidence } from "../cards/cardWire";
 import { formatMessage, getMessage } from "../generated/messages";
-import type { TaskNavigationRequest } from "../shell/navigationTarget";
 import type { ProjectOption } from "../shell/shellData";
+import {
+  patchTasksViewState,
+  type TasksViewState,
+} from "../shell/viewState";
 import TasksStage, { TaskDetailChrome } from "./TasksStage";
 import type {
   DroneRecord,
@@ -164,6 +168,191 @@ function makeTimelineEntry(
     toStatus: null,
     ...overrides,
   };
+}
+
+interface StageElement {
+  type: unknown;
+  props: Record<string, unknown> & { children?: unknown };
+}
+
+function isStageElement(value: unknown): value is StageElement {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "type" in value &&
+    "props" in value
+  );
+}
+
+function findStageElement(
+  node: unknown,
+  predicate: (element: StageElement) => boolean,
+): StageElement | null {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const match = findStageElement(child, predicate);
+      if (match !== null) {
+        return match;
+      }
+    }
+    return null;
+  }
+  if (!isStageElement(node)) {
+    return null;
+  }
+  if (predicate(node)) {
+    return node;
+  }
+  return findStageElement(node.props.children, predicate);
+}
+
+type TasksStageInput = Parameters<typeof TasksStage>[0];
+
+function createTasksStageTestHarness() {
+  interface HookSlot {
+    value: unknown;
+    deps?: readonly unknown[];
+    cleanup?: () => void;
+  }
+  const slots: HookSlot[] = [];
+  let cursor = 0;
+  let pendingEffects: Array<{
+    slot: HookSlot;
+    create: () => void | (() => void);
+  }> = [];
+  type ReactInternals = {
+    __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE: {
+      H: unknown;
+    };
+  };
+  const reactInternals = React as unknown as ReactInternals;
+  const internals =
+    reactInternals.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+
+  const depsChanged = (
+    previous: readonly unknown[] | undefined,
+    next: readonly unknown[] | undefined,
+  ): boolean => {
+    if (previous === undefined || next === undefined) {
+      return true;
+    }
+    if (previous.length !== next.length) {
+      return true;
+    }
+    return previous.some((dep, index) => !Object.is(dep, next[index]));
+  };
+
+  function useStateImpl<T>(
+    initial: T | (() => T),
+  ): [T, (action: T | ((previous: T) => T)) => void] {
+    const index = cursor++;
+    let slot: HookSlot | undefined = slots[index];
+    if (slot === undefined) {
+      const value =
+        typeof initial === "function" ? (initial as () => T)() : initial;
+      slot = { value };
+      slots[index] = slot;
+    }
+    const stateSlot = slot;
+    const setState = (action: T | ((previous: T) => T)) => {
+      const previous = stateSlot.value as T;
+      const next =
+        typeof action === "function"
+          ? (action as (state: T) => T)(previous)
+          : action;
+      if (!Object.is(previous, next)) {
+        stateSlot.value = next;
+      }
+    };
+    return [stateSlot.value as T, setState];
+  }
+
+  function useRefImpl<T>(initial: T): { current: T } {
+    const index = cursor++;
+    let slot: HookSlot | undefined = slots[index];
+    if (slot === undefined) {
+      slot = { value: { current: initial } };
+      slots[index] = slot;
+    }
+    return slot.value as { current: T };
+  }
+
+  function useMemoImpl<T>(factory: () => T, deps: readonly unknown[]): T {
+    const index = cursor++;
+    const slot: HookSlot | undefined = slots[index];
+    if (slot === undefined || depsChanged(slot.deps, deps)) {
+      const value = factory();
+      slots[index] = { value, deps };
+      return value;
+    }
+    return slot.value as T;
+  }
+
+  function useCallbackImpl<T>(callback: T, deps: readonly unknown[]): T {
+    return useMemoImpl(() => callback, deps);
+  }
+
+  function useEffectImpl(
+    create: () => void | (() => void),
+    deps?: readonly unknown[],
+  ): void {
+    const index = cursor++;
+    const previous: HookSlot | undefined = slots[index];
+    const shouldRun =
+      previous === undefined ||
+      deps === undefined ||
+      depsChanged(previous.deps, deps);
+    if (!shouldRun) {
+      return;
+    }
+    const slot = previous ?? { value: undefined };
+    slot.deps = deps;
+    slots[index] = slot;
+    pendingEffects.push({ slot, create });
+  }
+
+  const dispatcher = {
+    useState: useStateImpl,
+    useRef: useRefImpl,
+    useMemo: useMemoImpl,
+    useCallback: useCallbackImpl,
+    useEffect: useEffectImpl,
+    useLayoutEffect: useEffectImpl,
+  };
+
+  function render(props: TasksStageInput): unknown {
+    cursor = 0;
+    pendingEffects = [];
+    const previousDispatcher = internals.H;
+    internals.H = dispatcher;
+    let tree: unknown;
+    try {
+      tree = TasksStage(props);
+    } finally {
+      internals.H = previousDispatcher;
+    }
+    const effects = pendingEffects;
+    pendingEffects = [];
+    for (const entry of effects) {
+      if (typeof entry.slot.cleanup === "function") {
+        entry.slot.cleanup();
+      }
+      const cleanup = entry.create();
+      entry.slot.cleanup = typeof cleanup === "function" ? cleanup : undefined;
+    }
+    return tree;
+  }
+
+  function unmount(): void {
+    for (const slot of slots) {
+      if (typeof slot.cleanup === "function") {
+        slot.cleanup();
+        slot.cleanup = undefined;
+      }
+    }
+  }
+
+  return { render, unmount };
 }
 
 describe("TasksStage list and filters", () => {
@@ -532,10 +721,9 @@ describe("TasksStage list and filters", () => {
     expect(html).not.toContain('aria-current="true"');
   });
 
-  test("initial navigationRequest overrides initial filter, selection, and tab", () => {
+  test("controlled viewState overrides initial filter, selection, and tab", () => {
     const { ready, active, blocked, closed, drones } = seedFilterTasks();
-    const request: TaskNavigationRequest = {
-      requestId: 1,
+    const viewState: TasksViewState = {
       filter: "closed",
       selectedTaskId: closed.id,
       activeTab: "drones",
@@ -550,7 +738,7 @@ describe("TasksStage list and filters", () => {
         initialFilter="ready"
         initialSelectedTaskId={ready.id}
         initialTab="overview"
-        navigationRequest={request}
+        viewState={viewState}
       />,
     );
 
@@ -569,11 +757,10 @@ describe("TasksStage list and filters", () => {
     expect(html).not.toContain(`data-task-id="${ready.id}"`);
   });
 
-  test("navigationRequest with null filter and selection keeps the default filter and shows the hint", () => {
+  test("controlled viewState with null selection keeps its filter and shows the select hint", () => {
     const { ready, active, blocked, closed, drones } = seedFilterTasks();
-    const request: TaskNavigationRequest = {
-      requestId: 2,
-      filter: null,
+    const viewState: TasksViewState = {
+      filter: "ready",
       selectedTaskId: null,
       activeTab: "overview",
     };
@@ -584,16 +771,253 @@ describe("TasksStage list and filters", () => {
         cards={[]}
         projects={PROJECTS}
         projectFocus={null}
-        initialFilter="ready"
-        navigationRequest={request}
+        initialFilter="closed"
+        initialSelectedTaskId={active.id}
+        viewState={viewState}
       />,
     );
 
     expect(html).toMatch(
       /<button(?=[^>]*data-task-filter="ready")(?=[^>]*aria-pressed="true")[^>]*>/,
     );
+    expect(html).toMatch(
+      /<button(?=[^>]*data-task-filter="closed")(?=[^>]*aria-pressed="false")[^>]*>/,
+    );
     expect(html).toContain('data-task-select-hint=""');
     expect(html).not.toContain('data-task-detail=""');
+    expect(html).not.toContain('data-task-selected=""');
+  });
+
+  test("changing the controlled filter clears hidden selection and resets the tab in one patch", () => {
+    const { ready, active, blocked, closed, drones } = seedFilterTasks();
+    const tasks = [ready, active, blocked, closed];
+    let viewState: TasksViewState = {
+      filter: "active",
+      selectedTaskId: active.id,
+      activeTab: "drones",
+    };
+    const patches: Array<Partial<TasksViewState>> = [];
+    const harness = createTasksStageTestHarness();
+    const renderStage = () =>
+      harness.render({
+        tasks,
+        drones,
+        cards: [],
+        projects: PROJECTS,
+        projectFocus: null,
+        viewState,
+        onViewStateChange: (patch) => {
+          patches.push(patch);
+          viewState = patchTasksViewState(viewState, patch);
+        },
+      });
+
+    const tree = renderStage();
+    expect(patches).toEqual([]);
+    const filterButton = findStageElement(
+      tree,
+      (element) =>
+        element.type === "button" &&
+        element.props["data-task-filter"] === "ready",
+    );
+    expect(filterButton).not.toBeNull();
+    const onClick = filterButton?.props.onClick;
+    expect(typeof onClick).toBe("function");
+    (onClick as () => void)();
+
+    expect(patches).toEqual([
+      { filter: "ready", selectedTaskId: null, activeTab: "overview" },
+    ]);
+    renderStage();
+    expect(patches.length).toBe(1);
+
+    const html = renderToStaticMarkup(
+      <TasksStage
+        tasks={tasks}
+        drones={drones}
+        cards={[]}
+        projects={PROJECTS}
+        projectFocus={null}
+        viewState={viewState}
+      />,
+    );
+    expect(html).toMatch(
+      /<button(?=[^>]*data-task-filter="ready")(?=[^>]*aria-pressed="true")[^>]*>/,
+    );
+    expect(html).toContain('data-task-select-hint=""');
+    expect(html).not.toContain('data-task-detail=""');
+  });
+
+  test("changing project focus clears hidden controlled selection and resets the tab while preserving the filter", () => {
+    const { ready, active, blocked, closed, drones } = seedFilterTasks();
+    const tasks = [ready, active, blocked, closed];
+    let viewState: TasksViewState = {
+      filter: "active",
+      selectedTaskId: active.id,
+      activeTab: "timeline",
+    };
+    const patches: Array<Partial<TasksViewState>> = [];
+    const harness = createTasksStageTestHarness();
+    const renderStage = (projectFocus: string) =>
+      harness.render({
+        tasks,
+        drones,
+        cards: [],
+        projects: PROJECTS,
+        projectFocus,
+        viewState,
+        onViewStateChange: (patch) => {
+          patches.push(patch);
+          viewState = patchTasksViewState(viewState, patch);
+        },
+      });
+
+    renderStage("p1");
+    expect(patches).toEqual([]);
+    renderStage("p2");
+    expect(patches).toEqual([
+      { selectedTaskId: null, activeTab: "overview" },
+    ]);
+    expect(viewState.filter).toBe("active");
+    renderStage("p2");
+    expect(patches.length).toBe(1);
+
+    const html = renderToStaticMarkup(
+      <TasksStage
+        tasks={tasks}
+        drones={drones}
+        cards={[]}
+        projects={PROJECTS}
+        projectFocus="p2"
+        viewState={viewState}
+      />,
+    );
+    expect(html).toMatch(
+      /<button(?=[^>]*data-task-filter="active")(?=[^>]*aria-pressed="true")[^>]*>/,
+    );
+    expect(html).toContain('data-task-select-hint=""');
+    expect(html).not.toContain('data-task-detail=""');
+  });
+
+  test("controlled task selection, tab change, and back emit expected patches", () => {
+    const { ready, active, blocked, closed, drones } = seedFilterTasks();
+    const tasks = [ready, active, blocked, closed];
+    let viewState: TasksViewState = {
+      filter: "ready",
+      selectedTaskId: null,
+      activeTab: "overview",
+    };
+    const patches: Array<Partial<TasksViewState>> = [];
+    const harness = createTasksStageTestHarness();
+    const renderStage = () =>
+      harness.render({
+        tasks,
+        drones,
+        cards: [],
+        projects: PROJECTS,
+        projectFocus: null,
+        viewState,
+        onViewStateChange: (patch) => {
+          patches.push(patch);
+          viewState = patchTasksViewState(viewState, patch);
+        },
+      });
+
+    let tree = renderStage();
+    expect(patches).toEqual([]);
+    const taskButton = findStageElement(
+      tree,
+      (element) =>
+        element.type === "button" &&
+        element.props["data-task-id"] === ready.id,
+    );
+    expect(taskButton).not.toBeNull();
+    const onClick = taskButton?.props.onClick;
+    expect(typeof onClick).toBe("function");
+    (onClick as () => void)();
+    expect(patches).toEqual([
+      { selectedTaskId: ready.id, activeTab: "overview" },
+    ]);
+
+    tree = renderStage();
+    expect(patches.length).toBe(1);
+    let chrome = findStageElement(
+      tree,
+      (element) => element.type === TaskDetailChrome,
+    );
+    expect(chrome).not.toBeNull();
+    const onTabChange = chrome?.props.onTabChange;
+    expect(typeof onTabChange).toBe("function");
+    (onTabChange as (tab: "cards") => void)("cards");
+    expect(patches[1]).toEqual({ activeTab: "cards" });
+    expect(patches.length).toBe(2);
+
+    tree = renderStage();
+    chrome = findStageElement(
+      tree,
+      (element) => element.type === TaskDetailChrome,
+    );
+    expect(chrome).not.toBeNull();
+    const onBack = chrome?.props.onBack;
+    expect(typeof onBack).toBe("function");
+    (onBack as () => void)();
+    expect(patches[2]).toEqual({
+      selectedTaskId: null,
+      activeTab: "overview",
+    });
+    expect(patches.length).toBe(3);
+    renderStage();
+    expect(patches.length).toBe(3);
+
+    const html = renderToStaticMarkup(
+      <TasksStage
+        tasks={tasks}
+        drones={drones}
+        cards={[]}
+        projects={PROJECTS}
+        projectFocus={null}
+        viewState={viewState}
+      />,
+    );
+    expect(html).toContain('data-task-select-hint=""');
+    expect(html).not.toContain('data-task-detail=""');
+  });
+
+  test("remount with persisted controlled viewState restores filter, selection, and tab", () => {
+    const { ready, active, blocked, closed, drones } = seedFilterTasks();
+    const tasks = [ready, active, blocked, closed];
+    const viewState: TasksViewState = {
+      filter: "closed",
+      selectedTaskId: closed.id,
+      activeTab: "cards",
+    };
+    for (let mount = 0; mount < 2; mount += 1) {
+      const html = renderToStaticMarkup(
+        <TasksStage
+          tasks={tasks}
+          drones={drones}
+          cards={[]}
+          projects={PROJECTS}
+          projectFocus={null}
+          initialFilter="ready"
+          initialSelectedTaskId={ready.id}
+          initialTab="overview"
+          viewState={viewState}
+        />,
+      );
+      expect(html).toMatch(
+        /<button(?=[^>]*data-task-filter="closed")(?=[^>]*aria-pressed="true")[^>]*>/,
+      );
+      expect(html).toMatch(
+        /<button(?=[^>]*data-task-filter="ready")(?=[^>]*aria-pressed="false")[^>]*>/,
+      );
+      expect(html).toContain(`data-task-id="${closed.id}"`);
+      expect(html).toContain('data-task-detail=""');
+      expect(html).toContain('data-task-panel="cards"');
+      expect(html).toContain(
+        `<h2 class="tasks-detail-title">${closed.title}</h2>`,
+      );
+    }
   });
 });
 

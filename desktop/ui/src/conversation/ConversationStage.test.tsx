@@ -4,6 +4,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { getMessage } from "../generated/messages";
 import { formatReplyTimestamp } from "../lib/format";
 import ConversationStage, {
+  CONVERSATION_PIN_THRESHOLD,
+  clampConversationScrollTop,
+  computePinnedToBottom,
+  computeRestoredConversationView,
+  computeScrollViewPatch,
   type ConversationStageProps,
 } from "./ConversationStage";
 import type { ConversationItem, ConversationStatus } from "./conversationWire";
@@ -340,5 +345,150 @@ describe("ConversationStage", () => {
     expect(html).not.toContain("<select");
     expect(html).not.toContain("<form");
     expect(html.toLowerCase()).not.toContain("contenteditable");
+  });
+
+  test("renders statically with controlled view state props", () => {
+    const items: readonly ConversationItem[] = [
+      message("m1", "citizen", "Question"),
+      message("m2", "mind", "Answer", true),
+    ];
+    const unpinned = renderToStaticMarkup(
+      <ConversationStage
+        {...stageProps({ items, status: "busy" })}
+        viewState={{ scrollTop: 120, pinnedToBottom: false }}
+        onViewStateChange={() => {}}
+      />,
+    );
+    expect(unpinned).toContain('class="conversation-stage"');
+    expect(unpinned).toContain('data-conversation-stage=""');
+    expect(unpinned).toContain('data-conversation-status="busy"');
+    expect(unpinned).toContain('data-conversation-list=""');
+    expect(unpinned).toContain('data-conversation-streaming="true"');
+
+    const pinned = renderToStaticMarkup(
+      <ConversationStage
+        {...stageProps({ items })}
+        viewState={{ scrollTop: 0, pinnedToBottom: true }}
+        onViewStateChange={() => {}}
+      />,
+    );
+    expect(pinned).toContain('data-message-id="m1"');
+    expect(pinned).toContain('data-message-id="m2"');
+  });
+
+  test("computes pinned-to-bottom with a small tolerance and for fitting content", () => {
+    expect(CONVERSATION_PIN_THRESHOLD).toBe(4);
+    expect(
+      computePinnedToBottom({
+        scrollHeight: 1000,
+        scrollTop: 600,
+        clientHeight: 400,
+      }),
+    ).toBe(true);
+    expect(
+      computePinnedToBottom({
+        scrollHeight: 1000,
+        scrollTop: 596,
+        clientHeight: 400,
+      }),
+    ).toBe(true);
+    expect(
+      computePinnedToBottom({
+        scrollHeight: 1000,
+        scrollTop: 595,
+        clientHeight: 400,
+      }),
+    ).toBe(false);
+    expect(
+      computePinnedToBottom({
+        scrollHeight: 300,
+        scrollTop: 0,
+        clientHeight: 400,
+      }),
+    ).toBe(true);
+  });
+
+  test("clamps saved scroll positions to the visible scroll range", () => {
+    expect(clampConversationScrollTop(-20, 1000, 400)).toBe(0);
+    expect(clampConversationScrollTop(900, 1000, 400)).toBe(600);
+    expect(clampConversationScrollTop(250, 1000, 400)).toBe(250);
+    expect(clampConversationScrollTop(50, 300, 400)).toBe(0);
+  });
+
+  test("restores pinned bottom, clamped saved position, and fitting content", () => {
+    expect(
+      computeRestoredConversationView(
+        { scrollTop: 120, pinnedToBottom: true },
+        { scrollHeight: 1000, clientHeight: 400 },
+      ),
+    ).toEqual({ scrollTop: 600, pinnedToBottom: true });
+    expect(
+      computeRestoredConversationView(
+        { scrollTop: 120, pinnedToBottom: false },
+        { scrollHeight: 1000, clientHeight: 400 },
+      ),
+    ).toEqual({ scrollTop: 120, pinnedToBottom: false });
+    expect(
+      computeRestoredConversationView(
+        { scrollTop: 900, pinnedToBottom: false },
+        { scrollHeight: 1000, clientHeight: 400 },
+      ),
+    ).toEqual({ scrollTop: 600, pinnedToBottom: false });
+    expect(
+      computeRestoredConversationView(
+        { scrollTop: 120, pinnedToBottom: false },
+        { scrollHeight: 300, clientHeight: 400 },
+      ),
+    ).toEqual({ scrollTop: 0, pinnedToBottom: true });
+
+    const persisted = { scrollTop: 120, pinnedToBottom: false };
+    const firstMount = computeRestoredConversationView(persisted, {
+      scrollHeight: 1000,
+      clientHeight: 400,
+    });
+    const remount = computeRestoredConversationView(firstMount, {
+      scrollHeight: 1000,
+      clientHeight: 400,
+    });
+    expect(remount).toEqual(firstMount);
+  });
+
+  test("builds scroll patches only when rounded state changes", () => {
+    expect(
+      computeScrollViewPatch(
+        { scrollTop: 500, pinnedToBottom: true },
+        { scrollHeight: 1000, scrollTop: 600, clientHeight: 400 },
+      ),
+    ).toEqual({ scrollTop: 600, pinnedToBottom: true });
+    expect(
+      computeScrollViewPatch(
+        { scrollTop: 600, pinnedToBottom: true },
+        { scrollHeight: 1000, scrollTop: 500, clientHeight: 400 },
+      ),
+    ).toEqual({ scrollTop: 500, pinnedToBottom: false });
+    expect(
+      computeScrollViewPatch(
+        { scrollTop: 500, pinnedToBottom: false },
+        { scrollHeight: 1000, scrollTop: 598, clientHeight: 400 },
+      ),
+    ).toEqual({ scrollTop: 598, pinnedToBottom: true });
+    expect(
+      computeScrollViewPatch(
+        { scrollTop: 500, pinnedToBottom: true },
+        { scrollHeight: 1000, scrollTop: 500.4, clientHeight: 400 },
+      ),
+    ).toEqual({ scrollTop: 500, pinnedToBottom: false });
+    expect(
+      computeScrollViewPatch(
+        { scrollTop: 10, pinnedToBottom: false },
+        { scrollHeight: 300, scrollTop: 0, clientHeight: 400 },
+      ),
+    ).toEqual({ scrollTop: 0, pinnedToBottom: true });
+    expect(
+      computeScrollViewPatch(
+        { scrollTop: 0, pinnedToBottom: true },
+        { scrollHeight: 300, scrollTop: 0, clientHeight: 400 },
+      ),
+    ).toBeNull();
   });
 });

@@ -726,15 +726,20 @@
       "area": "shell",
       "title": "Lift per-destination view state into session-scoped shell state",
       "user_visible_behavior": "Switching between Cards, Tasks, Conversation, and Settings preserves each destination's view state within the session: Cards open/history mode, selected Card, find query/index and pager position; Tasks filter, selected Task and tab; Conversation draft and scroll position; and the last Settings section.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Switch Cards to Tasks and back and verify Cards mode, selected Card, find query/index, and pager position are preserved.",
         "Switch away from Tasks and back and verify filter, selected Task, and active tab are preserved while invalid stored selections are cleared.",
         "Switch away from Conversation and back and verify the composer draft and transcript scroll position or bottom pin are preserved.",
         "Switch away from Settings and back and verify the last Settings section is restored, and confirm existing destination and Project focus preferences still load after the change."
       ],
-      "evidence": [],
-      "notes": "Blocked by: fe-031 (Introduce the shell navigation target contract and reconcile Task scope, filter, and selection). Session-scoped shell state, not persisted across app restart except existing destination and Project focus preferences; ephemeral state such as open dialogs, pending actions, fetched revision/timeline data, frame answers, expanded viewer, reply submission state, and transient errors stays local; stage components accept controlled view state and change callbacks."
+      "evidence": [
+        "[2026-12-22T13:52:47Z] Added pure shell/viewState.ts (Cards/Tasks/Conversation/Settings slices, defaults, patch+reconcile helpers, applyCardNavigationToViewState, applyTaskNavigationToViewState) and integrated session-scoped viewState into shellState.ts reducer with mirrored settingsSection; destination/project focus preference persistence unchanged.",
+        "[2026-12-22T13:52:47Z] CardsStage, TasksStage, and ConversationStage accept controlled viewState/onViewStateChange with standalone local fallback; Cards preserves history mode, selected card, find open/query/index (no reset across remount), and derived pager position; Tasks preserves filter/selection/tab and clears invalid/hidden selections while preserving filter; Conversation restores scroll offset or bottom pin.",
+        "[2026-12-22T13:52:47Z] App wires controlled slices, reconciles stored view state on cards/tasks/drones/project focus changes, applies navigation targets directly to shell view state, and keeps composer draft across destination switches.",
+        "[2026-12-22T13:52:47Z] ./init.sh passes: drift checks up to date, bridge:check ok, contract:mirror:check ok (80 files), tsc --noEmit exit 0, 1341 Bun tests pass / 0 fail (63 files, 362965 expect calls), browser suite 376/376 checks across 5 suites (particles 44/44, accessibility 130/130, notifications 18/18, containment-bridge 20/20, navigation 164/164 incl. cards/tasks/conversation/settings state persistence and preferences load), verify-state all passes."
+      ],
+      "notes": "Blocked by: fe-031 (Introduce the shell navigation target contract and reconcile Task scope, filter, and selection). Session-scoped shell state, not persisted across app restart except existing destination and Project focus preferences; ephemeral state such as open dialogs, pending actions, fetched revision/timeline data, frame answers, expanded viewer, reply submission state, and transient errors stays local; stage components accept controlled view state and change callbacks.\n[2026-12-22T13:43:36Z] Starting fe-032: lift per-destination view state into session-scoped shell state"
     },
     {
       "id": "fe-033",
