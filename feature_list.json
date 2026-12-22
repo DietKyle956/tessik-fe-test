@@ -992,15 +992,20 @@
       "area": "activity",
       "title": "Give clickable Activity rows an always-visible affordance",
       "user_visible_behavior": "Clickable Activity rows show a persistent resting-state affordance and trailing open indicator instead of revealing clickability only on hover, while non-clickable rows remain plain text and day grouping, time elements, and target selection behavior are preserved.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Open Activity with clickable and non-clickable rows and verify clickable rows show an always-visible affordance and open indicator without hovering.",
         "Verify non-clickable rows remain plain text spans and day grouping and time elements are preserved.",
         "Activate a clickable Activity row with pointer and keyboard and verify it still opens the intended Task, Card, or Project target with existing reconciliation.",
         "Verify clickable rows still meet the minimum target height."
       ],
-      "evidence": [],
-      "notes": "Blocked by: none (can start immediately). Use persistent boundary/row styling plus a visible trailing indicator; keep hover styling as enhancement only, and do not change Activity data or grouping behavior."
+      "evidence": [
+        "[2026-12-22T17:16:41Z] ActivityStage clickable rows render a label span plus a decorative trailing open indicator (data-activity-open-indicator, aria-hidden=true, 16px ChevronRightIcon SVG); targetless rows remain plain span.activity-line with no indicator, preserving day grouping, labels, time elements, data attributes, and onClick target navigation. styles.css gives button.activity-line an inline-flex space-between row, persistent elevated resting background with strong 1px border and pointer cursor, hover as an enhancement switching to canvas background, and indicator text-secondary with hover text-primary; min-height stays 32px and existing focus outline/motion retained.",
+        "[2026-12-22T17:16:41Z] Added ChevronRightIcon to shell Icons and extended ActivityStage component tests for clickable label+indicator markup, aria-hidden SVG, equal button/indicator counts, and absence on targetless spans (ActivityStage.test.tsx 8/8 pass).",
+        "[2026-12-22T17:16:41Z] Added built-UI activity-affordance Playwright suite (registered in browser-tests/run.ts) with 31/31 checks: resting affordance without hover (opaque elevated background, strong border, pointer cursor), visible trailing indicator geometry/opacity/aria-hidden/svg, non-clickable span semantics with no indicator or target, two-day grouping and time elements preserved, hover background enhancement and restore, >=24px target heights and no overlap, pointer plus keyboard activation opening matching Task/Card targets, clean axe scan, and zero page/console errors.",
+        "[2026-12-22T17:16:41Z] ./init.sh passed: tokens/messages/bridge/contract mirror drift clean (bridge 6222f5067de66bfbf75117968d11268efe50c261b20075cac8795fad2f654b95, 80 contract files); tsc --noEmit exit 0; 1376 Bun tests pass / 0 fail across 64 files (363695 expect calls); browser suite 2379/2379 checks across 13 suites (activity-affordance 31/31) with zero axe violations and zero page/console errors; verify-state all pass."
+      ],
+      "notes": "Blocked by: none (can start immediately). Use persistent boundary/row styling plus a visible trailing indicator; keep hover styling as enhancement only, and do not change Activity data or grouping behavior.\n[2026-12-22T17:12:56Z] Started fe-045: give clickable Activity rows an always-visible resting affordance and trailing open indicator."
     },
     {
       "id": "fe-046",

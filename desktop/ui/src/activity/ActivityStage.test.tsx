@@ -351,6 +351,11 @@ describe("ActivityStage", () => {
     expect(taskItem).toContain('data-activity-line=""');
     expect(taskItem).toContain('data-activity-target="task:t1"');
     expect(taskItem).toContain('class="activity-time"');
+    expect(taskItem).toContain('<span class="activity-line-label">');
+    expect(taskItem).toContain("T1 Target task");
+    expect(taskItem).toMatch(
+      /<span class="activity-open-indicator" data-activity-open-indicator="" aria-hidden="true"><svg[^>]*aria-hidden="true"[^>]*focusable="false"[^>]*>[\s\S]*?<\/svg><\/span>/,
+    );
 
     const cardItem = itemMarkup(html, 2);
     expect(cardItem).toContain("<button");
@@ -358,21 +363,39 @@ describe("ActivityStage", () => {
     expect(cardItem).toContain('class="activity-line"');
     expect(cardItem).toContain('data-activity-target="card:c1"');
     expect(cardItem).toContain('class="activity-time"');
+    expect(cardItem).toContain('<span class="activity-line-label">');
+    expect(cardItem).toContain("Target card");
+    expect(cardItem).toMatch(
+      /<span class="activity-open-indicator" data-activity-open-indicator="" aria-hidden="true"><svg[^>]*>[\s\S]*?<\/svg><\/span>/,
+    );
 
     const targetlessItem = itemMarkup(html, 3);
     expect(targetlessItem).toContain('<span class="activity-line">');
     expect(targetlessItem).not.toContain("<button");
     expect(targetlessItem).not.toContain("data-activity-target");
+    expect(targetlessItem).not.toContain("data-activity-open-indicator");
+    expect(targetlessItem).not.toContain("activity-line-label");
+    expect(targetlessItem).not.toContain("activity-open-indicator");
     expect(targetlessItem).toContain('class="activity-line"');
     expect(targetlessItem).toContain('class="activity-time"');
 
     expect((html.match(/class="activity-line"/g) ?? []).length).toBe(3);
-    expect(
-      (html.match(/<button[^>]*class="activity-line"/g) ?? []).length,
-    ).toBe(2);
+    const clickableButtons = html.match(
+      /<button[^>]*class="activity-line"/g,
+    ) ?? [];
+    expect(clickableButtons.length).toBe(2);
     expect(
       (html.match(/<span class="activity-line">/g) ?? []).length,
     ).toBe(1);
+    expect(
+      (html.match(/<span class="activity-line-label">/g) ?? []).length,
+    ).toBe(clickableButtons.length);
+    expect(
+      (html.match(/data-activity-open-indicator=""/g) ?? []).length,
+    ).toBe(clickableButtons.length);
+    expect(
+      (html.match(/aria-hidden="true"><svg/g) ?? []).length,
+    ).toBe(clickableButtons.length);
   });
 
   test("renders no inline editing controls", () => {
