@@ -372,6 +372,99 @@ async function measureSettings(page: Page): Promise<SettingsSnapshot> {
   });
 }
 
+interface RoleSummaryState {
+  pressed: boolean;
+  provider: string;
+  model: string;
+  thinking: string | null;
+}
+
+interface ModelRoleEditorState {
+  role: string | null;
+  provider: string;
+  providerDisabled: boolean;
+  modelId: string;
+  thinkingPresent: boolean;
+  thinkingLevel: string | null;
+  savePresent: boolean;
+  saveDisabled: boolean;
+  feedback: string;
+  summaries: Record<string, RoleSummaryState>;
+}
+
+async function readModelRoleEditorState(
+  page: Page,
+): Promise<ModelRoleEditorState> {
+  return await page.evaluate((): ModelRoleEditorState => {
+    const text = (el: Element | null | undefined): string =>
+      el === null || el === undefined ? "" : (el.textContent ?? "").trim();
+    const editor = document.querySelector("[data-settings-model-role]");
+    const providerEl = editor?.querySelector(
+      "[data-settings-model-provider]",
+    );
+    const modelEl = editor?.querySelector("[data-settings-model-id]");
+    const thinkingEl = editor?.querySelector(
+      "[data-settings-model-thinking]",
+    );
+    const saveEl = editor?.querySelector("[data-settings-model-save]");
+    const feedbackEl = editor?.querySelector(".settings-feedback");
+
+    const summaries: Record<string, RoleSummaryState> = {};
+    for (const row of Array.from(
+      document.querySelectorAll("[data-settings-model-role-row]"),
+    )) {
+      const role = row.getAttribute("data-settings-model-role-row");
+      if (role === null) {
+        continue;
+      }
+      const thinkingSummary = row.querySelector(
+        '[data-settings-model-summary="thinking"]',
+      );
+      summaries[role] = {
+        pressed: row.getAttribute("aria-pressed") === "true",
+        provider: text(
+          row.querySelector('[data-settings-model-summary="provider"]'),
+        ),
+        model: text(row.querySelector('[data-settings-model-summary="model"]')),
+        thinking:
+          thinkingSummary === null ? null : text(thinkingSummary),
+      };
+    }
+
+    return {
+      role: editor?.getAttribute("data-settings-model-role") ?? null,
+      provider:
+        providerEl instanceof HTMLSelectElement ? providerEl.value : "",
+      providerDisabled:
+        providerEl instanceof HTMLSelectElement
+          ? providerEl.disabled || providerEl.hasAttribute("disabled")
+          : false,
+      modelId: modelEl instanceof HTMLInputElement ? modelEl.value : "",
+      thinkingPresent: thinkingEl !== null,
+      thinkingLevel:
+        thinkingEl instanceof HTMLSelectElement ? thinkingEl.value : null,
+      savePresent: saveEl !== null,
+      saveDisabled:
+        saveEl instanceof HTMLButtonElement
+          ? saveEl.disabled || saveEl.hasAttribute("disabled")
+          : false,
+      feedback: text(feedbackEl),
+      summaries,
+    };
+  });
+}
+
+async function waitForModelRoleEditorState(
+  page: Page,
+  predicate: (state: ModelRoleEditorState) => boolean,
+  timeoutMs = WAIT_TIMEOUT_MS,
+): Promise<ModelRoleEditorState | null> {
+  return await waitForCondition(page, async () => {
+    const state = await readModelRoleEditorState(page);
+    return predicate(state) ? state : null;
+  }, timeoutMs);
+}
+
 function checkSubnavLayout(
   checker: Checker,
   label: string,
@@ -757,6 +850,244 @@ async function runDesktopViewportChecks(
             subMindSnapshot?.thinkingFieldPresent ?? null,
           saveButtonPresent: subMindSnapshot?.saveButtonPresent ?? null,
         }),
+      );
+
+      // Exercise Save role dirty-gating on the active Model role editor.
+      const mindRow = page
+        .locator('[data-settings-model-role-row="mind"]')
+        .first();
+      const droneRowAgain = page
+        .locator('[data-settings-model-role-row="drone"]')
+        .first();
+      const subMindRowAgain = page
+        .locator('[data-settings-model-role-row="sub_mind"]')
+        .first();
+      const activeEditor = page.locator("[data-settings-model-role]").first();
+      const activeProvider = activeEditor
+        .locator("select[data-settings-model-provider]")
+        .first();
+      const activeModel = activeEditor
+        .locator("input[data-settings-model-id]")
+        .first();
+      const activeThinking = activeEditor
+        .locator("select[data-settings-model-thinking]")
+        .first();
+      const activeSave = activeEditor
+        .locator("[data-settings-model-save]")
+        .first();
+
+      await mindRow.click();
+      const initialMind = await waitForModelRoleEditorState(
+        page,
+        (state) => state.role === "mind",
+      );
+      checker.check(
+        `${label}: Save role disabled initially on unchanged mind editor`,
+        initialMind !== null &&
+          initialMind.provider === "deepseek" &&
+          initialMind.modelId === "deepseek-v4-flash" &&
+          initialMind.thinkingLevel === "high" &&
+          initialMind.savePresent &&
+          initialMind.saveDisabled,
+        JSON.stringify(initialMind),
+      );
+
+      await activeThinking.selectOption("low");
+      const thinkingLow = await waitForModelRoleEditorState(
+        page,
+        (state) => state.thinkingLevel === "low" && !state.saveDisabled,
+      );
+      checker.check(
+        `${label}: changing thinking level enables Save role`,
+        thinkingLow !== null && !thinkingLow.saveDisabled,
+        JSON.stringify(thinkingLow),
+      );
+      await activeThinking.selectOption("high");
+      const thinkingRestored = await waitForModelRoleEditorState(
+        page,
+        (state) => state.thinkingLevel === "high" && state.saveDisabled,
+      );
+      checker.check(
+        `${label}: restoring thinking level disables Save role`,
+        thinkingRestored !== null && thinkingRestored.saveDisabled,
+        JSON.stringify(thinkingRestored),
+      );
+
+      await activeModel.fill("deepseek-v4-other");
+      const modelChanged = await waitForModelRoleEditorState(
+        page,
+        (state) =>
+          state.modelId === "deepseek-v4-other" && !state.saveDisabled,
+      );
+      checker.check(
+        `${label}: changing model id enables Save role`,
+        modelChanged !== null && !modelChanged.saveDisabled,
+        JSON.stringify(modelChanged),
+      );
+      await activeModel.fill("deepseek-v4-flash");
+      const modelRestored = await waitForModelRoleEditorState(
+        page,
+        (state) =>
+          state.modelId === "deepseek-v4-flash" && state.saveDisabled,
+      );
+      checker.check(
+        `${label}: restoring model id disables Save role`,
+        modelRestored !== null && modelRestored.saveDisabled,
+        JSON.stringify(modelRestored),
+      );
+
+      await activeProvider.selectOption("zai");
+      const providerChanged = await waitForModelRoleEditorState(
+        page,
+        (state) =>
+          state.provider === "zai" &&
+          state.modelId === "glm-5.3-flashx" &&
+          !state.saveDisabled,
+      );
+      checker.check(
+        `${label}: changing provider resets model and enables Save role`,
+        providerChanged !== null && !providerChanged.saveDisabled,
+        JSON.stringify(providerChanged),
+      );
+
+      await droneRowAgain.click();
+      await waitForModelRoleEditorState(
+        page,
+        (state) => state.role === "drone",
+      );
+      await mindRow.click();
+      const mindAfterSwitch = await waitForModelRoleEditorState(
+        page,
+        (state) =>
+          state.role === "mind" &&
+          state.provider === "deepseek" &&
+          state.modelId === "deepseek-v4-flash" &&
+          state.thinkingLevel === "high" &&
+          state.saveDisabled,
+      );
+      checker.check(
+        `${label}: switching roles resets dirty mind editor and disables Save role`,
+        mindAfterSwitch !== null && mindAfterSwitch.saveDisabled,
+        JSON.stringify(mindAfterSwitch),
+      );
+
+      await activeProvider.selectOption("zai");
+      const dirtyMind = await waitForModelRoleEditorState(
+        page,
+        (state) =>
+          state.role === "mind" &&
+          state.provider === "zai" &&
+          state.modelId === "glm-5.3-flashx" &&
+          !state.saveDisabled,
+      );
+      checker.check(
+        `${label}: dirty mind editor enables Save role before saving`,
+        dirtyMind !== null && !dirtyMind.saveDisabled,
+        JSON.stringify(dirtyMind),
+      );
+      await activeSave.click();
+      const savedMind = await waitForModelRoleEditorState(
+        page,
+        (state) =>
+          state.saveDisabled && state.feedback === "Role updated.",
+      );
+      checker.check(
+        `${label}: saving mind role disables Save role and shows feedback`,
+        savedMind !== null &&
+          savedMind.saveDisabled &&
+          savedMind.feedback === "Role updated." &&
+          savedMind.summaries.mind?.provider === "z.AI" &&
+          savedMind.summaries.mind?.model === "glm-5.3-flashx",
+        JSON.stringify(savedMind),
+      );
+
+      await droneRowAgain.click();
+      await waitForModelRoleEditorState(
+        page,
+        (state) => state.role === "drone",
+      );
+      await mindRow.click();
+      const mindAfterSavedSwitch = await waitForModelRoleEditorState(
+        page,
+        (state) =>
+          state.role === "mind" &&
+          state.provider === "zai" &&
+          state.modelId === "glm-5.3-flashx" &&
+          state.saveDisabled,
+      );
+      checker.check(
+        `${label}: switching away and back preserves saved mind role with Save role disabled`,
+        mindAfterSavedSwitch !== null && mindAfterSavedSwitch.saveDisabled,
+        JSON.stringify(mindAfterSavedSwitch),
+      );
+
+      await subMindRowAgain.click();
+      const initialSubMind = await waitForModelRoleEditorState(
+        page,
+        (state) => state.role === "sub_mind",
+      );
+      checker.check(
+        `${label}: Sub-Mind editor starts clean with locked provider and no thinking field`,
+        initialSubMind !== null &&
+          initialSubMind.provider === "local_jev" &&
+          initialSubMind.providerDisabled &&
+          !initialSubMind.thinkingPresent &&
+          initialSubMind.modelId === "jev-1.14" &&
+          initialSubMind.saveDisabled,
+        JSON.stringify(initialSubMind),
+      );
+
+      await activeModel.fill("jev-2.0");
+      const subMindDirty = await waitForModelRoleEditorState(
+        page,
+        (state) => state.modelId === "jev-2.0" && !state.saveDisabled,
+      );
+      checker.check(
+        `${label}: changing Sub-Mind model id enables Save role`,
+        subMindDirty !== null && !subMindDirty.saveDisabled,
+        JSON.stringify(subMindDirty),
+      );
+
+      await mindRow.click();
+      await waitForModelRoleEditorState(
+        page,
+        (state) => state.role === "mind",
+      );
+      await subMindRowAgain.click();
+      const subMindAfterSwitch = await waitForModelRoleEditorState(
+        page,
+        (state) =>
+          state.role === "sub_mind" &&
+          state.modelId === "jev-1.14" &&
+          state.saveDisabled,
+      );
+      checker.check(
+        `${label}: switching roles resets dirty Sub-Mind editor and disables Save role`,
+        subMindAfterSwitch !== null && subMindAfterSwitch.saveDisabled,
+        JSON.stringify(subMindAfterSwitch),
+      );
+
+      await activeModel.fill("jev-2.0");
+      await waitForModelRoleEditorState(
+        page,
+        (state) => state.modelId === "jev-2.0" && !state.saveDisabled,
+      );
+      await activeSave.click();
+      const savedSubMind = await waitForModelRoleEditorState(
+        page,
+        (state) =>
+          state.role === "sub_mind" &&
+          state.saveDisabled &&
+          state.feedback === "Role updated.",
+      );
+      checker.check(
+        `${label}: saving Sub-Mind role disables Save role and updates summary model`,
+        savedSubMind !== null &&
+          savedSubMind.saveDisabled &&
+          savedSubMind.summaries.sub_mind?.model === "jev-2.0" &&
+          savedSubMind.summaries.sub_mind?.provider === "Local JEV" &&
+          savedSubMind.summaries.sub_mind?.thinking === null,
+        JSON.stringify(savedSubMind),
       );
     },
   );

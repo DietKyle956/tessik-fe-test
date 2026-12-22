@@ -48,6 +48,7 @@ import {
   type UpdateProjectInput,
   type VerificationState,
 } from "./settingsWire";
+import { isModelRoleDirty } from "./settingsModel";
 
 const SECTION_LABEL_IDS: Record<SettingsSection, MessageId> = {
   general: "settings.section.general",
@@ -521,6 +522,11 @@ function ModelRoleEditor({
     ? (["local_jev"] as const)
     : CHAT_PROVIDERS;
 
+  const dirty = isModelRoleDirty(
+    { role, provider, modelId, thinkingLevel },
+    assignment,
+  );
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (saving) {
@@ -529,6 +535,9 @@ function ModelRoleEditor({
     const trimmed = modelId.trim();
     if (trimmed.length === 0) {
       setFeedback({ tone: "alert", messageId: "settings.modelRoles.invalid" });
+      return;
+    }
+    if (!dirty) {
       return;
     }
     const next: ModelRoleAssignment = {
@@ -658,7 +667,7 @@ function ModelRoleEditor({
             type="submit"
             className="settings-button settings-button-primary"
             data-settings-model-save=""
-            disabled={saving}
+            disabled={saving || !dirty}
           >
             {getMessage(
               saving ? "settings.modelRoles.saving" : "settings.modelRoles.save",
