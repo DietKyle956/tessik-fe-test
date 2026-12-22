@@ -340,6 +340,9 @@ describe("SettingsStage Model roles", () => {
     );
     expect(editorHtml).toContain(getMessage("settings.modelRoles.thinking.high"));
     expect(editorHtml).toContain("data-settings-model-save");
+    expect(editorHtml).toMatch(
+      /<button(?=[^>]*data-settings-model-save="")(?=[^>]*disabled="")[^>]*>/,
+    );
   });
 });
 

@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
+  isModelRoleDirty,
+  normalizeModelRoleDraft,
+  normalizePersistedModelRole,
   parseSettingsCommandResult,
   parseSettingsOverview,
   parseSettingsProjectRecord,
@@ -7,6 +10,7 @@ import {
 } from "./settingsModel";
 import {
   DEFAULT_MODEL_ROLES,
+  type ModelRoleAssignment,
   type SettingsCommand,
   type SettingsProjectRecord,
 } from "./settingsWire";
@@ -559,5 +563,169 @@ describe("parseSettingsCommandResult", () => {
         content: [],
       }),
     ).toThrow();
+  });
+});
+
+describe("model role normalization and dirty state", () => {
+  const mind: ModelRoleAssignment = {
+    role: "mind",
+    provider: "deepseek",
+    modelId: "deepseek-v4-flash",
+    thinkingLevel: "high",
+  };
+  const drone: ModelRoleAssignment = {
+    role: "drone",
+    provider: "deepseek",
+    modelId: "deepseek-v4-flash",
+    thinkingLevel: "medium",
+  };
+  const special: ModelRoleAssignment = {
+    role: "special_circumstances",
+    provider: "zai",
+    modelId: "glm-5.3-flashx",
+    thinkingLevel: "high",
+  };
+  const subMind: ModelRoleAssignment = {
+    role: "sub_mind",
+    provider: "local_jev",
+    modelId: "jev-1.14",
+    thinkingLevel: null,
+  };
+
+  test("normalizes persisted assignments for every role", () => {
+    expect(normalizePersistedModelRole(mind)).toEqual({
+      provider: "deepseek",
+      modelId: "deepseek-v4-flash",
+      thinkingLevel: "high",
+    });
+    expect(normalizePersistedModelRole(drone)).toEqual({
+      provider: "deepseek",
+      modelId: "deepseek-v4-flash",
+      thinkingLevel: "medium",
+    });
+    expect(normalizePersistedModelRole(special)).toEqual({
+      provider: "zai",
+      modelId: "glm-5.3-flashx",
+      thinkingLevel: "high",
+    });
+    expect(normalizePersistedModelRole(subMind)).toEqual({
+      provider: "local_jev",
+      modelId: "jev-1.14",
+      thinkingLevel: null,
+    });
+  });
+
+  test("trims model ids and defaults absent thinking to high", () => {
+    expect(
+      normalizeModelRoleDraft("mind", "deepseek", "  deepseek-v4-flash  ", null),
+    ).toEqual({
+      provider: "deepseek",
+      modelId: "deepseek-v4-flash",
+      thinkingLevel: "high",
+    });
+    expect(
+      normalizeModelRoleDraft("sub_mind", "deepseek", "  jev-1.14  ", "low"),
+    ).toEqual({
+      provider: "local_jev",
+      modelId: "jev-1.14",
+      thinkingLevel: null,
+    });
+  });
+
+  test("dirty helper returns false for normalized-equal values", () => {
+    expect(
+      isModelRoleDirty(
+        {
+          role: "mind",
+          provider: "deepseek",
+          modelId: "  deepseek-v4-flash  ",
+          thinkingLevel: "high",
+        },
+        mind,
+      ),
+    ).toBe(false);
+    expect(
+      isModelRoleDirty(
+        {
+          role: "mind",
+          provider: "deepseek",
+          modelId: "deepseek-v4-flash",
+          thinkingLevel: null,
+        },
+        mind,
+      ),
+    ).toBe(false);
+    expect(
+      isModelRoleDirty(
+        {
+          role: "special_circumstances",
+          provider: "zai",
+          modelId: "glm-5.3-flashx",
+          thinkingLevel: "high",
+        },
+        special,
+      ),
+    ).toBe(false);
+  });
+
+  test("dirty helper returns true for provider, model, and thinking deltas", () => {
+    expect(
+      isModelRoleDirty(
+        {
+          role: "mind",
+          provider: "zai",
+          modelId: "deepseek-v4-flash",
+          thinkingLevel: "high",
+        },
+        mind,
+      ),
+    ).toBe(true);
+    expect(
+      isModelRoleDirty(
+        {
+          role: "drone",
+          provider: "deepseek",
+          modelId: "deepseek-v4",
+          thinkingLevel: "medium",
+        },
+        drone,
+      ),
+    ).toBe(true);
+    expect(
+      isModelRoleDirty(
+        {
+          role: "mind",
+          provider: "deepseek",
+          modelId: "deepseek-v4-flash",
+          thinkingLevel: "low",
+        },
+        mind,
+      ),
+    ).toBe(true);
+  });
+
+  test("Sub-Mind ignores draft provider and thinking but not model changes", () => {
+    expect(
+      isModelRoleDirty(
+        {
+          role: "sub_mind",
+          provider: "deepseek",
+          modelId: "  jev-1.14  ",
+          thinkingLevel: "high",
+        },
+        subMind,
+      ),
+    ).toBe(false);
+    expect(
+      isModelRoleDirty(
+        {
+          role: "sub_mind",
+          provider: "local_jev",
+          modelId: "jev-2",
+          thinkingLevel: null,
+        },
+        subMind,
+      ),
+    ).toBe(true);
   });
 });

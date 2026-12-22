@@ -173,6 +173,68 @@ function parseModelRoleAssignment(
   };
 }
 
+export interface NormalizedModelRoleDraft {
+  provider: ProviderId;
+  modelId: string;
+  thinkingLevel: ThinkingLevel | null;
+}
+
+export interface ModelRoleDraft {
+  role: ModelRole;
+  provider: ProviderId;
+  modelId: string;
+  thinkingLevel: ThinkingLevel | null;
+}
+
+export function normalizeModelRoleDraft(
+  role: ModelRole,
+  provider: ProviderId,
+  modelId: string,
+  thinkingLevel: ThinkingLevel | null,
+): NormalizedModelRoleDraft {
+  if (role === "sub_mind") {
+    return {
+      provider: "local_jev",
+      modelId: modelId.trim(),
+      thinkingLevel: null,
+    };
+  }
+  return {
+    provider,
+    modelId: modelId.trim(),
+    thinkingLevel: thinkingLevel ?? "high",
+  };
+}
+
+export function normalizePersistedModelRole(
+  assignment: ModelRoleAssignment,
+): NormalizedModelRoleDraft {
+  return normalizeModelRoleDraft(
+    assignment.role,
+    assignment.provider,
+    assignment.modelId,
+    assignment.thinkingLevel,
+  );
+}
+
+export function isModelRoleDirty(
+  draft: ModelRoleDraft,
+  assignment: ModelRoleAssignment,
+): boolean {
+  const current = normalizeModelRoleDraft(
+    draft.role,
+    draft.provider,
+    draft.modelId,
+    draft.thinkingLevel,
+  );
+  const baseline = normalizePersistedModelRole(assignment);
+  return (
+    current.provider !== baseline.provider ||
+    current.modelId !== baseline.modelId ||
+    current.thinkingLevel !== baseline.thinkingLevel
+  );
+}
+
 function parseOverviewModelRoles(value: unknown): ModelRoleAssignment[] {
   if (value === undefined) {
     return MODEL_ROLES.map((role) => defaultModelRole(role));

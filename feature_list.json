@@ -1033,15 +1033,19 @@
       "area": "settings",
       "title": "Dirty-gate Save role on the active Model role editor",
       "user_visible_behavior": "Save role is disabled when the active role editor matches its persisted baseline or while saving, enables only after a provider, model, or thinking change, and disables again after a successful save or role switch.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Open a Model role editor and verify Save role is disabled when unchanged and while saving.",
         "Change provider, model, and thinking fields and verify Save role enables only when the normalized values differ from the persisted baseline.",
         "Save successfully and verify the baseline resets and Save role disables again; switch roles or receive updated persisted data and verify dirty state resets.",
         "Verify Sub-Mind's locked provider and absent thinking normalize consistently, and existing validation, feedback, and error copy remain unchanged."
       ],
-      "evidence": [],
-      "notes": "Blocked by: fe-034 (Move Settings sub-navigation horizontal and present Model roles as compact rows with one editor). Compare normalized provider/modelId/thinkingLevel against the persisted baseline; reuse existing save feedback and validation copy."
+      "evidence": [
+        "[2026-12-22T17:28:03Z] cd desktop/ui && bun run verify:drift && bun run typecheck && TESSIK_BROWSER_SUITE=settings bun run test:browser: drift checks ok, tsc strict exit 0, settings browser suite 103/103 checks.",
+        "[2026-12-22T17:28:03Z] cd desktop/ui && bun test src/settings/settingsModel.test.ts src/settings/SettingsStage.test.tsx: 34 pass, 0 fail.",
+        "[2026-12-22T17:28:03Z] ./init.sh: drift checks ok (tokens, messages, bridge, contract mirror 80 files), tsc --noEmit exit 0, 1381 Bun tests pass / 0 fail across 64 files (363712 expect calls), browser suite 2434/2434 checks across 14 suites including settings 103/103, zero axe/console/page errors, verify-state all pass."
+      ],
+      "notes": "Blocked by: fe-034 (Move Settings sub-navigation horizontal and present Model roles as compact rows with one editor). Compare normalized provider/modelId/thinkingLevel against the persisted baseline; reuse existing save feedback and validation copy.\n[2026-12-22T17:25:07Z] Starting dirty-gating for Save role on the active Model role editor.\n[2026-12-22T17:28:03Z] Implemented normalized Model role dirty comparison and disabled Save role when unchanged or saving; role switches and successful saves reset dirty state."
     },
     {
       "id": "fe-048",
