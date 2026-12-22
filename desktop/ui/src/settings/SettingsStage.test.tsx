@@ -120,9 +120,9 @@ describe("SettingsStage navigation", () => {
     expect(html).toContain('role="tablist"');
     expect(html).not.toContain("<nav");
     expect(html).toMatch(
-      /<div(?=[^>]*class="settings-subnav")(?=[^>]*role="tablist")(?=[^>]*aria-orientation="vertical")[^>]*>/,
+      /<div(?=[^>]*class="settings-subnav")(?=[^>]*role="tablist")(?=[^>]*aria-orientation="horizontal")[^>]*>/,
     );
-    expect(html).toContain('aria-orientation="vertical"');
+    expect(html).toContain('aria-orientation="horizontal"');
     expect(html).toContain(
       `aria-label="${getMessage("settings.subnav.label")}"`,
     );
@@ -231,55 +231,115 @@ describe("SettingsStage General", () => {
 });
 
 describe("SettingsStage Model roles", () => {
-  test("renders all roles in order with locked sub_mind provider and chat thinking levels", () => {
+  test("renders compact role rows in order with only mind selected", () => {
     const html = renderWithSection("modelRoles");
 
     expect(html).toContain(getMessage("settings.modelRoles.description"));
-    const roles = [...html.matchAll(/data-settings-model-role="([^"]+)"/g)].map(
-      (match) => match[1],
+    expect(html).toMatch(
+      /<div(?=[^>]*class="settings-model-role-rows")(?=[^>]*role="group")(?=[^>]*aria-label="[^"]+")[^>]*>/,
     );
-    expect(roles).toEqual([...MODEL_ROLES]);
-    for (const role of MODEL_ROLES) {
-      expect(html).toContain(getMessage(MODEL_ROLE_LABEL_IDS[role]));
-    }
 
-    const mindStart = html.indexOf('data-settings-model-role="mind"');
-    const droneStart = html.indexOf('data-settings-model-role="drone"');
-    const mindHtml = html.slice(mindStart, droneStart);
-    expect(mindHtml).toContain(
+    const rowMarkers = MODEL_ROLES.map(
+      (role) => `data-settings-model-role-row="${role}"`,
+    );
+    const rows = [
+      ...html.matchAll(/data-settings-model-role-row="([^"]+)"/g),
+    ].map((match) => match[1]);
+    expect(rows).toEqual([...MODEL_ROLES]);
+    expect(html.match(/aria-pressed="true"/g)?.length).toBe(1);
+    expect(html.match(/aria-pressed="false"/g)?.length).toBe(
+      MODEL_ROLES.length - 1,
+    );
+
+    MODEL_ROLES.forEach((role, index) => {
+      const start = html.indexOf(rowMarkers[index] ?? "");
+      const nextMarker = rowMarkers[index + 1];
+      const end = nextMarker === undefined ? undefined : html.indexOf(nextMarker);
+      const rowHtml = html.slice(start, end === -1 ? undefined : end);
+      expect(rowHtml).toContain(getMessage(MODEL_ROLE_LABEL_IDS[role]));
+      expect(rowHtml).toContain('data-settings-model-summary="provider"');
+      expect(rowHtml).toContain('data-settings-model-summary="model"');
+      if (role === "mind") {
+        expect(rowHtml).toContain('aria-pressed="true"');
+      } else {
+        expect(rowHtml).toContain('aria-pressed="false"');
+      }
+    });
+
+    const mindStart = html.indexOf(rowMarkers[0] ?? "");
+    const mindEnd = html.indexOf(rowMarkers[1] ?? "");
+    const mindRow = html.slice(mindStart, mindEnd);
+    expect(mindRow).toContain(
       getMessage("settings.modelRoles.provider.deepseek"),
     );
-    expect(mindHtml).toContain(getMessage("settings.modelRoles.provider.zai"));
-    expect(mindHtml).toContain('value="deepseek-v4-flash"');
-    expect(mindHtml).toContain(
-      getMessage("settings.modelRoles.field.thinking"),
-    );
-    expect(mindHtml).toContain(getMessage("settings.modelRoles.thinking.low"));
-    expect(mindHtml).toContain(
-      getMessage("settings.modelRoles.thinking.medium"),
-    );
-    expect(mindHtml).toContain(getMessage("settings.modelRoles.thinking.high"));
-    expect(mindHtml).toContain("data-settings-model-save");
+    expect(mindRow).toContain("deepseek-v4-flash");
+    expect(mindRow).toContain(getMessage("settings.modelRoles.thinking.high"));
 
-    const subMindStart = html.indexOf(
-      'data-settings-model-role="sub_mind"',
+    const droneStart = html.indexOf(rowMarkers[1] ?? "");
+    const specialStart = html.indexOf(rowMarkers[2] ?? "");
+    const droneRow = html.slice(droneStart, specialStart);
+    expect(droneRow).toContain(
+      getMessage("settings.modelRoles.provider.deepseek"),
     );
-    const subMindHtml = html.slice(subMindStart);
-    expect(subMindHtml).toContain(
+    expect(droneRow).toContain("deepseek-v4-flash");
+    expect(droneRow).toContain(getMessage("settings.modelRoles.thinking.high"));
+
+    const specialStartRow = html.indexOf(rowMarkers[2] ?? "");
+    const subMindStart = html.indexOf(rowMarkers[3] ?? "");
+    const specialRow = html.slice(specialStartRow, subMindStart);
+    expect(specialRow).toContain(getMessage("settings.modelRoles.provider.zai"));
+    expect(specialRow).toContain("glm-5.3-flashx");
+    expect(specialRow).toContain(
+      getMessage("settings.modelRoles.thinking.high"),
+    );
+
+    const editorStart = html.indexOf(
+      '<form class="settings-model-role"',
+    );
+    const subMindRow = html.slice(subMindStart, editorStart);
+    expect(subMindRow).toContain(
       getMessage("settings.modelRoles.provider.local_jev"),
     );
-    expect(subMindHtml).not.toContain(
+    expect(subMindRow).toContain("jev-1.14");
+    expect(subMindRow).not.toContain(
+      'data-settings-model-summary="thinking"',
+    );
+    expect(subMindRow).not.toContain(
       getMessage("settings.modelRoles.provider.deepseek"),
     );
-    expect(subMindHtml).not.toContain(
+    expect(subMindRow).not.toContain(
       getMessage("settings.modelRoles.provider.zai"),
     );
-    expect(subMindHtml).toMatch(
-      /<select(?=[^>]*data-settings-model-provider="")(?=[^>]*disabled="")[^>]*>/,
+  });
+
+  test("renders exactly one editor for the selected mind role", () => {
+    const html = renderWithSection("modelRoles");
+
+    const editors = [
+      ...html.matchAll(/data-settings-model-role="([^"]+)"/g),
+    ].map((match) => match[1]);
+    expect(editors).toEqual(["mind"]);
+    expect(html.match(/class="settings-model-role"/g)?.length).toBe(1);
+
+    const editorStart = html.indexOf('<form');
+    const editorEnd = html.indexOf("</form>", editorStart);
+    const editorHtml = html.slice(editorStart, editorEnd + "</form>".length);
+    expect(editorHtml).toContain('data-settings-model-role="mind"');
+    expect(editorHtml).toContain('class="settings-model-role-fields"');
+    expect(editorHtml).toContain(
+      getMessage("settings.modelRoles.provider.deepseek"),
     );
-    expect(subMindHtml).not.toContain(
+    expect(editorHtml).toContain(getMessage("settings.modelRoles.provider.zai"));
+    expect(editorHtml).toContain('value="deepseek-v4-flash"');
+    expect(editorHtml).toContain(
       getMessage("settings.modelRoles.field.thinking"),
     );
+    expect(editorHtml).toContain(getMessage("settings.modelRoles.thinking.low"));
+    expect(editorHtml).toContain(
+      getMessage("settings.modelRoles.thinking.medium"),
+    );
+    expect(editorHtml).toContain(getMessage("settings.modelRoles.thinking.high"));
+    expect(editorHtml).toContain("data-settings-model-save");
   });
 });
 

@@ -767,15 +767,20 @@
       "area": "settings",
       "title": "Move Settings sub-navigation horizontal and present Model roles as compact rows with one editor",
       "user_visible_behavior": "Settings shows its section navigation horizontally above a full-width form, and the Model section shows compact selectable role rows with one active editor form at a time while preserving labels, validation, save feedback, and the existing API contract.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Open Settings and verify the section tablist sits horizontally above the form with aria-orientation horizontal, roving tab index, and Left/Right/Home/End keyboard operation.",
         "Verify the active form panel spans the destination width and switching sections still works from keyboard and pointer.",
         "In Model roles verify compact rows for Mind, Drones, Special Circumstances, and Sub-Mind show role name and provider/model/thinking summary with accessible selected state, and only one editor renders at a time.",
         "Verify field labels, validation, save feedback, and API calls remain unchanged, editor fields lay out horizontally at wide panels and stack at narrow panels, and new copy goes through the message catalog drift check."
       ],
-      "evidence": [],
-      "notes": "Blocked by: fe-033 (Rework the shell workspace allocation with destination-aware panel widths). Preserves existing Settings section selection semantics and API contract; role rows use pressed/selected accessible state; one active editor at a time. Save role dirty-gating is a separate follow-up ticket."
+      "evidence": [
+        "[2026-12-22T14:16:46Z] ./init.sh passed: tokens/messages up to date; bridge:check ok; contract:mirror:check ok (80 files); tsc --noEmit strict exit 0; bun test 1342 pass / 0 fail across 63 files (362996 expect calls); browser suite 827/827 checks across 7 suites (particles 44/44, accessibility 132/132, notifications 18/18, containment-bridge 20/20, navigation 164/164, layout 360/360, settings 89/89); verify-state all pass.",
+        "[2026-12-22T14:16:46Z] Settings subnav browser checks: aria-orientation horizontal, flex-direction row tablist sits above the panel, panel spans stage content width at 1280/1440/1600, roving tabindex preserved; ArrowRight/ArrowLeft wrap and End/Home move focus and switch panels.",
+        "[2026-12-22T14:16:46Z] Model roles browser checks: compact role rows in order mind/drone/special_circumstances/sub_mind with role name and provider/model(/thinking) summaries, group semantics, exactly one aria-pressed=true; clicking Drone/Sub-Mind swaps the single keyed editor, Sub-Mind locks provider and omits thinking; editor fields share one row at 1280/1440/1600 and stack at 1024x768 drawer; axe clean on all six Settings sections.",
+        "[2026-12-22T14:16:46Z] SettingsStage unit tests assert horizontal tablist semantics, compact row order/summaries/pressed state, and exactly one mind editor; ModelRoleEditor labels, validation, save feedback, and dataSource.setModelRole API behavior unchanged."
+      ],
+      "notes": "Blocked by: fe-033 (Rework the shell workspace allocation with destination-aware panel widths). Preserves existing Settings section selection semantics and API contract; role rows use pressed/selected accessible state; one active editor at a time. Save role dirty-gating is a separate follow-up ticket.\n[2026-12-22T14:14:04Z] Starting fe-034: horizontal Settings subnav and compact Model role rows with one active editor."
     },
     {
       "id": "fe-035",

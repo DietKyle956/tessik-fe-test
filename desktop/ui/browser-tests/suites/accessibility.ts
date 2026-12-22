@@ -1019,8 +1019,11 @@ async function runBehaviorChecks(
 
       if (view === "settings") {
         await page.locator('[data-settings-tab="general"]').first().focus();
-        await page.keyboard.press("ArrowDown");
-        const afterDown = await activeElementInfo(page);
+        await page.keyboard.press("ArrowRight");
+        const afterRight = await waitForCondition(page, async () => {
+          const info = await activeElementInfo(page);
+          return info.settingsTab === "modelRoles" ? info : null;
+        }, 1500);
         const modelPanelShown =
           (await waitForVisible(
             page,
@@ -1028,17 +1031,20 @@ async function runBehaviorChecks(
             1500,
           )) === true;
         checker.check(
-          "settings: ArrowDown moves focus between roving tabs",
-          afterDown.settingsTab === "modelRoles",
-          `active tab=${String(afterDown.settingsTab)}`,
+          "settings: ArrowRight moves focus to the next roving tab",
+          afterRight !== null && afterRight.settingsTab === "modelRoles",
+          `active tab=${String(afterRight?.settingsTab ?? null)}`,
         );
         checker.check(
-          "settings: ArrowDown switches the active panel",
+          "settings: ArrowRight switches the active panel",
           modelPanelShown,
           "modelRoles panel was not rendered",
         );
-        await page.keyboard.press("ArrowUp");
-        const afterUp = await activeElementInfo(page);
+        await page.keyboard.press("ArrowLeft");
+        const afterLeft = await waitForCondition(page, async () => {
+          const info = await activeElementInfo(page);
+          return info.settingsTab === "general" ? info : null;
+        }, 1500);
         const generalPanelShown =
           (await waitForVisible(
             page,
@@ -1046,9 +1052,41 @@ async function runBehaviorChecks(
             1500,
           )) === true;
         checker.check(
-          "settings: ArrowUp returns focus and panel to the previous tab",
-          afterUp.settingsTab === "general" && generalPanelShown,
-          `active tab=${String(afterUp.settingsTab)} generalPanel=${generalPanelShown}`,
+          "settings: ArrowLeft returns focus and panel to the previous tab",
+          afterLeft !== null && generalPanelShown,
+          `active tab=${String(afterLeft?.settingsTab ?? null)} generalPanel=${generalPanelShown}`,
+        );
+        await page.keyboard.press("End");
+        const afterEnd = await waitForCondition(page, async () => {
+          const info = await activeElementInfo(page);
+          return info.settingsTab === "data" ? info : null;
+        }, 1500);
+        const dataPanelShown =
+          (await waitForVisible(
+            page,
+            '[data-settings-panel="data"]',
+            1500,
+          )) === true;
+        checker.check(
+          "settings: End moves focus and panel to the last roving tab",
+          afterEnd !== null && dataPanelShown,
+          `active tab=${String(afterEnd?.settingsTab ?? null)} dataPanel=${dataPanelShown}`,
+        );
+        await page.keyboard.press("Home");
+        const afterHome = await waitForCondition(page, async () => {
+          const info = await activeElementInfo(page);
+          return info.settingsTab === "general" ? info : null;
+        }, 1500);
+        const homePanelShown =
+          (await waitForVisible(
+            page,
+            '[data-settings-panel="general"]',
+            1500,
+          )) === true;
+        checker.check(
+          "settings: Home moves focus and panel to the first roving tab",
+          afterHome !== null && homePanelShown,
+          `active tab=${String(afterHome?.settingsTab ?? null)} generalPanel=${homePanelShown}`,
         );
       }
     }
