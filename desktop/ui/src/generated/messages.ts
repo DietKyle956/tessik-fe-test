@@ -308,7 +308,9 @@ export const MESSAGE_IDS = [
   "shell.composer.scopeAll",
   "shell.connection.label",
   "shell.connection.retry",
-  "shell.content.toggle",
+  "shell.content.sheetClose",
+  "shell.content.toggleAria",
+  "shell.content.toggleLabel",
   "shell.destination.activity",
   "shell.destination.cards",
   "shell.destination.conversation",
@@ -778,7 +780,9 @@ export type MessageParams = {
   "shell.composer.scopeAll": Record<never, never>;
   "shell.connection.label": Record<never, never>;
   "shell.connection.retry": Record<never, never>;
-  "shell.content.toggle": Record<never, never>;
+  "shell.content.sheetClose": Record<never, never>;
+  "shell.content.toggleAria": { "count": string | number };
+  "shell.content.toggleLabel": Record<never, never>;
   "shell.destination.activity": Record<never, never>;
   "shell.destination.cards": Record<never, never>;
   "shell.destination.conversation": Record<never, never>;
@@ -1248,7 +1252,9 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "shell.composer.scopeAll": "All Projects",
     "shell.connection.label": "Hub connection",
     "shell.connection.retry": "Retry",
-    "shell.content.toggle": "Toggle content panel",
+    "shell.content.sheetClose": "Close content panel",
+    "shell.content.toggleAria": "Content panel, {count} open Cards",
+    "shell.content.toggleLabel": "Content",
     "shell.destination.activity": "Activity",
     "shell.destination.cards": "Cards",
     "shell.destination.conversation": "Conversation",

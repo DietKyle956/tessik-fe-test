@@ -395,36 +395,69 @@ export default function App({
     undefined,
     createInitialShellState,
   );
-  const [contentRailOpen, setContentRailOpen] = useState(false);
+  const [isNarrow, setIsNarrow] = useState(() => isNarrowContentRail());
+  const isNarrowRef = useRef(isNarrow);
+  isNarrowRef.current = isNarrow;
+  const [contentRailOpen, setContentRailOpen] = useState(() =>
+    isNarrowContentRail(),
+  );
   const contentRailOpenRef = useRef(contentRailOpen);
   contentRailOpenRef.current = contentRailOpen;
-  const previousContentRailOpenRef = useRef(contentRailOpen);
-  useEffect(() => {
-    const wasOpen = previousContentRailOpenRef.current;
-    previousContentRailOpenRef.current = contentRailOpen;
-    if (
-      wasOpen &&
-      !contentRailOpen &&
-      isNarrowContentRail() &&
-      typeof document !== "undefined"
-    ) {
-      const toggle = document.querySelector<HTMLElement>(
-        "[data-content-toggle]",
-      );
-      if (toggle !== null && toggle.isConnected) {
-        toggle.focus();
-      }
-    }
-  }, [contentRailOpen]);
-  const dispatchShellWithRail = useCallback((action: ShellAction) => {
-    if (
-      (action.type === "navigate" || action.type === "openConversation") &&
-      isNarrowContentRail()
-    ) {
-      setContentRailOpen(true);
-    }
-    dispatchShell(action);
+  const contentRailDismissedRef = useRef(false);
+  const contentToggleRef = useRef<HTMLButtonElement | null>(null);
+  const openContentRail = useCallback(() => {
+    contentRailDismissedRef.current = false;
+    setContentRailOpen(true);
   }, []);
+  const closeContentRail = useCallback(() => {
+    contentRailDismissedRef.current = true;
+    setContentRailOpen(false);
+  }, []);
+  const toggleContentRail = useCallback(() => {
+    if (contentRailOpenRef.current) {
+      closeContentRail();
+    } else {
+      openContentRail();
+    }
+  }, [openContentRail, closeContentRail]);
+  useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      typeof window.matchMedia !== "function"
+    ) {
+      return;
+    }
+    const mediaQuery = window.matchMedia(CONTENT_RAIL_MEDIA_QUERY);
+    const handleChange = (event: MediaQueryListEvent) => {
+      const matches = event.matches;
+      setIsNarrow(matches);
+      if (matches) {
+        if (!contentRailDismissedRef.current) {
+          setContentRailOpen(true);
+        }
+      } else {
+        setContentRailOpen(false);
+      }
+    };
+    if (typeof mediaQuery.addEventListener === "function") {
+      mediaQuery.addEventListener("change", handleChange);
+      return () => mediaQuery.removeEventListener("change", handleChange);
+    }
+    mediaQuery.addListener(handleChange);
+    return () => mediaQuery.removeListener(handleChange);
+  }, []);
+  const dispatchShellWithRail = useCallback(
+    (action: ShellAction) => {
+      if (
+        (action.type === "navigate" || action.type === "openConversation") &&
+        isNarrowRef.current
+      ) {
+        openContentRail();
+      }
+      dispatchShell(action);
+    },
+    [openContentRail],
+  );
   const navigateToTarget = useCallback(
     (target: NavigationTarget) => {
       const resolved = resolveNavigationTarget(target, {
@@ -710,10 +743,10 @@ export default function App({
             dispatchShell({ type: "escape" });
           } else if (
             contentRailOpenRef.current &&
-            isNarrowContentRail()
+            isNarrowRef.current
           ) {
             event.preventDefault();
-            setContentRailOpen(false);
+            closeContentRail();
           }
           break;
       }
@@ -721,7 +754,7 @@ export default function App({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [dispatchShellWithRail, isMac]);
+  }, [dispatchShellWithRail, isMac, closeContentRail]);
 
   const composerVisible = isComposerVisible(shellState.view);
   useEffect(() => {
@@ -934,9 +967,9 @@ export default function App({
         connectionStatus={connectionStatus}
         error={viewError}
         contentRailOpen={contentRailOpen}
-        onToggleContentRail={() =>
-          setContentRailOpen((open) => !open)
-        }
+        onToggleContentRail={toggleContentRail}
+        openCardCount={openCardCount}
+        contentToggleRef={contentToggleRef}
         onRetryConnection={handleRetryConnection}
         onProjectFocusChange={(focus) =>
           dispatchShell({ type: "setProjectFocus", projectId: focus })
@@ -1062,6 +1095,9 @@ export default function App({
           />
         }
         settingsSection={shellState.settingsSection}
+        sheetOpen={isNarrow && contentRailOpen}
+        onCloseSheet={closeContentRail}
+        returnFocusRef={contentToggleRef}
       />
       {shellState.paletteOpen ? (
         <CommandPalette

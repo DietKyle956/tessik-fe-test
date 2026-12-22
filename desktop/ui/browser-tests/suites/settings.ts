@@ -143,10 +143,47 @@ async function waitForNoSelector(
   }
 }
 
+async function closeNarrowSheetIfOpen(page: Page): Promise<void> {
+  const size = page.viewportSize();
+  if (size === null || size.width > 1180) {
+    return;
+  }
+  const open = await page.evaluate(
+    () =>
+      document.querySelector(".app")?.getAttribute("data-content-rail") ===
+      "open",
+  );
+  if (!open) {
+    return;
+  }
+  await page.keyboard.press("Escape");
+  await waitForCondition(page, async () => {
+    const closed = await page.evaluate(() => {
+      const app = document.querySelector(".app");
+      if (app?.getAttribute("data-content-rail") === "open") {
+        return false;
+      }
+      const rail = document.querySelector("nav.shell-rail");
+      const stage = document.querySelector(".shell-stage");
+      return (
+        rail !== null &&
+        rail.closest("[inert]") === null &&
+        stage !== null &&
+        stage.closest("[inert]") === null
+      );
+    });
+    return closed === true;
+  });
+  await page.waitForTimeout(30);
+}
+
 async function ensureSettingsOpen(
   page: Page,
   viewport: ViewportSize,
 ): Promise<boolean> {
+  if (viewport.width <= 1180) {
+    await closeNarrowSheetIfOpen(page);
+  }
   await page
     .locator('button[data-shell-destination="settings"]')
     .first()

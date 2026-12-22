@@ -85,6 +85,33 @@ function withStoredDestination<T>(destination: string, run: () => T): T {
   return withStoredPreferences({ destination, projectFocus: null }, run);
 }
 
+function withMatchMediaWindow<T>(matches: boolean, run: () => T): T {
+  const globalScope = globalThis as { window?: unknown };
+  const previousWindow = globalScope.window;
+  const mediaQueryList = {
+    matches,
+    media: "(max-width: 1180px)",
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  };
+  globalScope.window = {
+    localStorage: {
+      getItem: () => null,
+      setItem: () => undefined,
+    },
+    matchMedia: () => mediaQueryList,
+  };
+  try {
+    return run();
+  } finally {
+    if (previousWindow === undefined) {
+      delete globalScope.window;
+    } else {
+      globalScope.window = previousWindow;
+    }
+  }
+}
+
 function composerForm(html: string): string {
   const match = html.match(/<form[^>]*data-composer=""[^>]*>.*?<\/form>/s);
   expect(match).not.toBeNull();
@@ -152,16 +179,63 @@ describe("App shell", () => {
     expect(html).toMatch(
       /<div(?=[^>]*class="app")(?=[^>]*data-active-destination="cards")[^>]*>/,
     );
+    expect(html).toMatch(
+      /<div(?=[^>]*class="shell-content-sheet")(?=[^>]*data-content-sheet="")[^>]*>/,
+    );
     expect(html).toContain(
       '<main class="shell-content-rail" id="shell-content-rail" data-shell-content-rail="" aria-labelledby="shell-stage-heading">',
     );
+    expect(html).not.toMatch(/<main[^>]*role="dialog"/);
+    expect(html).not.toContain("aria-modal");
+    expect(html).not.toContain("data-sheet-close");
     expect(html).toMatch(
       new RegExp(
-        `<button(?=[^>]*data-content-toggle="")(?=[^>]*aria-expanded="false")(?=[^>]*aria-controls="shell-content-rail")(?=[^>]*aria-label="${getMessage("shell.content.toggle")}")[^>]*>`,
+        `<button(?=[^>]*data-content-toggle="")(?=[^>]*aria-expanded="false")(?=[^>]*aria-controls="shell-content-rail")(?=[^>]*aria-label="${formatMessage("shell.content.toggleAria", { count: 0 })}")[^>]*>`,
       ),
     );
+    expect(html).toContain(
+      `<span class="shell-content-toggle-label">${getMessage("shell.content.toggleLabel")}</span>`,
+    );
+    expect(html).toContain(
+      '<span class="shell-content-toggle-badge" data-content-toggle-badge="" aria-hidden="true">0</span>',
+    );
+    expect(html).not.toContain("Toggle content panel");
     expect(html.indexOf('data-shell-content-rail')).toBeLessThan(
       html.indexOf("data-cards-stage"),
+    );
+  });
+
+  test("opens the content sheet as a modal dialog by default on narrow viewports", () => {
+    const store = createViewStore();
+    store.getState().applySnapshot(seededSnapshot());
+
+    const html = withMatchMediaWindow(true, () => renderApp(store));
+
+    expect(html).toMatch(
+      /<div(?=[^>]*class="app")(?=[^>]*data-content-rail="open")[^>]*>/,
+    );
+    expect(html).toMatch(
+      /<div(?=[^>]*class="shell-content-sheet")(?=[^>]*data-content-sheet="")[^>]*>/,
+    );
+    expect(html).toMatch(
+      /<main(?=[^>]*class="shell-content-rail")(?=[^>]*id="shell-content-rail")(?=[^>]*role="dialog")(?=[^>]*aria-modal="true")[^>]*>/,
+    );
+    expect(html).toMatch(
+      new RegExp(
+        `<button(?=[^>]*data-content-toggle="")(?=[^>]*aria-expanded="true")(?=[^>]*aria-controls="shell-content-rail")(?=[^>]*aria-label="${formatMessage("shell.content.toggleAria", { count: 2 })}")[^>]*>`,
+      ),
+    );
+    expect(html).toContain(
+      `<span class="shell-content-toggle-label">${getMessage("shell.content.toggleLabel")}</span>`,
+    );
+    expect(html).toContain(
+      '<span class="shell-content-toggle-badge" data-content-toggle-badge="" aria-hidden="true">2</span>',
+    );
+    expect(html).toMatch(
+      /<button(?=[^>]*class="shell-sheet-close")(?=[^>]*data-sheet-close="")(?=[^>]*aria-label="[^"]*")[^>]*>/,
+    );
+    expect(html).toContain(
+      `aria-label="${getMessage("shell.content.sheetClose")}"`,
     );
   });
 

@@ -771,6 +771,51 @@ async function runAxeChecks(
   }
 }
 
+async function runNarrowDrawerAxeChecks(
+  context: BrowserSuiteContext,
+  checker: Checker,
+): Promise<void> {
+  const handle = await context.openApp({
+    viewport: { width: 1024, height: 768 },
+    reducedMotion: "reduce",
+  });
+  const { page } = handle;
+  try {
+    const axeReady = await installAxe(context, page, checker);
+    const cardsReady = await waitForStageReady(page, "cards");
+    const sheetReady = await waitForCondition(page, async () => {
+      return await page.evaluate(() => {
+        const app = document.querySelector(".app");
+        const dialog = document.querySelector(
+          'main[data-shell-content-rail][role="dialog"]',
+        );
+        return (
+          app?.getAttribute("data-content-rail") === "open" &&
+          dialog?.getAttribute("aria-modal") === "true"
+        );
+      });
+    }, 4000);
+    checker.check(
+      "axe setup: narrow destination sheet open on first load",
+      cardsReady && sheetReady === true,
+      JSON.stringify({ cardsReady, sheetReady }),
+    );
+    if (axeReady && cardsReady && sheetReady === true) {
+      await runAxeScan(context, page, checker, "NarrowDrawer");
+    }
+  } catch (error) {
+    checker.fail("narrow drawer axe suite unexpected error", String(error));
+  } finally {
+    checkHandleErrors(
+      handle,
+      checker,
+      context,
+      "narrow drawer axe handle",
+    );
+    await handle.close().catch(() => undefined);
+  }
+}
+
 async function runBehaviorChecks(
   context: BrowserSuiteContext,
   checker: Checker,
@@ -1986,6 +2031,8 @@ export const accessibilitySuite: BrowserSuite = {
     const checker = createChecker("accessibility");
     context.log("accessibility: running axe scans across shells and settings");
     await runAxeChecks(context, checker);
+    context.log("accessibility: running narrow drawer axe scan");
+    await runNarrowDrawerAxeChecks(context, checker);
     context.log("accessibility: running keyboard, dialog, and announcement checks");
     await runBehaviorChecks(context, checker);
     context.log("accessibility: running conversation timestamp checks");

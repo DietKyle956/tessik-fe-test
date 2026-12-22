@@ -112,6 +112,7 @@ function applyInertSiblings(container: HTMLElement): () => void {
 export interface ModalFocusOptions {
   initialFocusRef?: RefObject<HTMLElement | null>;
   onEscape?: () => void;
+  returnFocusRef?: RefObject<HTMLElement | null>;
 }
 
 /**
@@ -127,6 +128,7 @@ export function useModalFocus(
   const onEscapeRef = useRef(options.onEscape);
   onEscapeRef.current = options.onEscape;
   const initialFocusRef = options.initialFocusRef;
+  const returnFocusRef = options.returnFocusRef;
 
   useEffect(() => {
     if (!active || typeof document === "undefined") {
@@ -234,13 +236,20 @@ export function useModalFocus(
       document.removeEventListener("keydown", handleKeyDown, true);
       document.removeEventListener("focusin", handleFocusIn, true);
       restoreInert();
-      if (previouslyFocused !== null && previouslyFocused.isConnected) {
+      const explicitReturn = returnFocusRef?.current ?? null;
+      const restoreTarget =
+        explicitReturn !== null && explicitReturn.isConnected
+          ? explicitReturn
+          : previouslyFocused !== null && previouslyFocused.isConnected
+            ? previouslyFocused
+            : null;
+      if (restoreTarget !== null) {
         try {
-          previouslyFocused.focus();
+          restoreTarget.focus();
         } catch {
           // Ignore focus restoration failures when the opener is gone.
         }
       }
     };
-  }, [active, containerRef, initialFocusRef]);
+  }, [active, containerRef, initialFocusRef, returnFocusRef]);
 }
