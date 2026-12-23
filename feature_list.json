@@ -1136,15 +1136,20 @@
       "area": "tasks",
       "title": "Unify Task and Drone speaker and actor vocabulary with Tessik's You and Mind",
       "user_visible_behavior": "Drone transcripts and Task timelines use the product's human vocabulary (You for the Citizen, Mind for the assistant, Drone, Tool, System) instead of generic User/Assistant or raw actor kinds such as citizen, and Conversation and Tasks share one speakership table.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Render seeded Drone transcripts with user and assistant roles and assert the visible role labels use You and Mind (plus Drone/Tool/System for other known roles) through the shared catalog copy, matching Conversation speaker labels.",
         "Render Task timeline entries with host, mind, drone, and citizen actor kinds and assert no raw internal kind such as citizen appears; labels resolve to catalog product vocabulary with a safe fallback for unknown kinds.",
         "Update or add Bun component tests and built-UI browser checks for the transcript and timeline labels, keeping aria structure, timestamps, and existing source/copy drift gates green.",
         "Run ./init.sh and verify drift checks, strict TypeScript, Bun tests, and the built-UI browser suite pass with zero failures, zero axe violations on covered surfaces, and zero console or page errors."
       ],
-      "evidence": [],
-      "notes": "Blocked by: none (can start immediately). Source: 2026-12-22 post-remediation design review priority issue 4 (Drone transcripts render User/Assistant while Conversation uses You/Mind; Task timeline actorLabel falls through for citizen). Use the message catalog and generation workflow rather than hand-editing generated copy."
+      "evidence": [
+        "[2026-12-23T13:28:29Z] Shared speakership module and generated catalog: added desktop/ui/src/lib/speakership.ts + speakership.test.ts with You/Mind/Drone/Tessik/Tool/System/Other mappings, replaced duplicate cards.author.*, conversation.speaker.*, tasks.transcript.role.* keys with canonical speakers.* keys, regenerated messages.ts.",
+        "[2026-12-23T13:28:29Z] Bun component tests: TasksStage, ConversationStage, cardFind, and CardsStage tests cover host/mind/drone/citizen timeline actors and user/assistant/drone/tool/system transcript roles with shared You/Mind labels, raw-kind hiding, safe unknown fallback, aria and timestamps; 1424 tests pass across 67 files.",
+        "[2026-12-23T13:28:29Z] Built-UI browser: registered speakership suite asserts timeline labels [Tessik, Mind, Drone, You, Other], transcript labels [You, Mind, Drone, Tool, System, Other], raw-kind hiding, region roles/labels, timestamps, Conversation parity, zero axe violations, and zero console/page errors; full browser suite 2779/2779 checks across 18 suites.",
+        "[2026-12-23T13:28:29Z] ./init.sh passed: drift checks (tokens/messages/bridge/contract mirror 80 files), strict tsc --noEmit, 1424 Bun tests / 0 fail, 2779/2779 browser checks / 0 fail, verify-state all checks passed."
+      ],
+      "notes": "Blocked by: none (can start immediately). Source: 2026-12-22 post-remediation design review priority issue 4 (Drone transcripts render User/Assistant while Conversation uses You/Mind; Task timeline actorLabel falls through for citizen). Use the message catalog and generation workflow rather than hand-editing generated copy.\n[2026-12-23T13:23:52Z] Session 063: implement unified speakership vocabulary for Drone transcripts and Task timelines"
     },
     {
       "id": "fe-053",

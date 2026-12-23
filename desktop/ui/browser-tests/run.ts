@@ -29,6 +29,7 @@ import { cardConversationMetadataSuite } from "./suites/cardConversationMetadata
 import { cardFindScopeSuite } from "./suites/cardFindScope";
 import { chromeStatusSuite } from "./suites/chromeStatus";
 import { narrowModalStackSuite } from "./suites/narrowModalStack";
+import { speakershipSuite } from "./suites/speakership";
 
 const uiRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const appConfig = path.join(uiRoot, "vite.config.ts");
@@ -171,6 +172,7 @@ async function main(): Promise<number> {
       cardFindScopeSuite,
       chromeStatusSuite,
       narrowModalStackSuite,
+      speakershipSuite,
     ];
 
     const filter = process.env.TESSIK_BROWSER_SUITE?.trim();

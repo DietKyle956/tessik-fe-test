@@ -8,6 +8,7 @@ import {
 
 import { formatMessage, getMessage } from "../generated/messages";
 import { formatReplyTimestamp } from "../lib/format";
+import { speakerLabel } from "../lib/speakership";
 import {
   DEFAULT_CONVERSATION_VIEW_STATE,
   type ConversationViewState,
@@ -22,7 +23,6 @@ import type {
   ConversationItem,
   ConversationMarkerItem,
   ConversationMessageItem,
-  ConversationSpeaker,
   ConversationStatus,
 } from "./conversationWire";
 
@@ -34,12 +34,6 @@ export interface ConversationStageProps {
   onRetry?: () => void;
   viewState?: ConversationViewState;
   onViewStateChange?: (patch: Partial<ConversationViewState>) => void;
-}
-
-function speakerLabel(speaker: ConversationSpeaker): string {
-  return speaker === "citizen"
-    ? getMessage("conversation.speaker.citizen")
-    : getMessage("conversation.speaker.mind");
 }
 
 function markerLabel(marker: ConversationMarkerItem): string {

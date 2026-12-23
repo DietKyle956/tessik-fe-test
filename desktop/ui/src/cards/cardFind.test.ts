@@ -5,6 +5,7 @@ import {
   CardStatus,
   type CardSnapshot,
 } from "../contract/generated";
+import { getMessage } from "../generated/messages";
 import type { DroneRecord, TaskRecord } from "../tasks/taskWire";
 import {
   buildCardFindModel,
@@ -116,11 +117,11 @@ function makeMessage(
 
 describe("label helpers", () => {
   test("maps author labels with fallback", () => {
-    expect(cardAuthorLabel("host")).toBe("Tessik");
-    expect(cardAuthorLabel("mind")).toBe("Mind");
-    expect(cardAuthorLabel("drone")).toBe("Drone");
-    expect(cardAuthorLabel("citizen")).toBe("You");
-    expect(cardAuthorLabel("stranger")).toBe("stranger");
+    expect(cardAuthorLabel("host")).toBe(getMessage("speakers.host"));
+    expect(cardAuthorLabel("mind")).toBe(getMessage("speakers.mind"));
+    expect(cardAuthorLabel("drone")).toBe(getMessage("speakers.drone"));
+    expect(cardAuthorLabel("citizen")).toBe(getMessage("speakers.citizen"));
+    expect(cardAuthorLabel("stranger")).toBe(getMessage("speakers.other"));
   });
 
   test("maps status labels with open fallback", () => {

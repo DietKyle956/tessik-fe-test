@@ -227,7 +227,7 @@ describe("CardsStage seeded cards without a data source", () => {
     expect(html).toContain('data-card-kind="decision"');
     expect(html).toContain('data-card-chip=""');
     expect(html).toContain(getMessage("cards.kind.decision"));
-    expect(html).toContain(getMessage("cards.author.mind"));
+    expect(html).toContain(getMessage("speakers.mind"));
     expect(html).toContain(
       formatMessage("shell.card.projectChip", { project: "Alpha" }),
     );
@@ -269,7 +269,7 @@ describe("CardsStage seeded cards without a data source", () => {
     expect(html).toContain('data-card-kind="note"');
     expect(html).toContain(getMessage("cards.kind.note"));
     expect(html).not.toContain('data-card-kind="decision"');
-    expect(html).toContain(getMessage("cards.author.drone"));
+    expect(html).toContain(getMessage("speakers.drone"));
     expect(html).toContain(
       formatMessage("cards.pager.position", { current: 1, total: 1 }),
     );
@@ -737,8 +737,8 @@ describe("CardHostChrome replies and history", () => {
     expect(html).toContain('data-reply-message="m1"');
     expect(html).toContain("Earlier question");
     expect(html).toContain("Later reply");
-    expect(html).toContain(getMessage("cards.author.mind"));
-    expect(html).toContain(getMessage("cards.author.citizen"));
+    expect(html).toContain(getMessage("speakers.mind"));
+    expect(html).toContain(getMessage("speakers.citizen"));
     expect(html.indexOf("Earlier question")).toBeLessThan(
       html.indexOf("Later reply"),
     );
@@ -815,7 +815,7 @@ describe("CardHostChrome replies and history", () => {
     );
     expect(html).toContain("Updated the parser");
     expect(html).toContain("Closed thread reply");
-    expect(html).toContain(getMessage("cards.author.host"));
+    expect(html).toContain(getMessage("speakers.host"));
     expect(html).toContain(getMessage("cards.history.hide"));
     expect(html).not.toContain("data-card-action");
     expect(html).not.toContain("Archived action");

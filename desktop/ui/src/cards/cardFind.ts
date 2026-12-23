@@ -1,5 +1,6 @@
 import type { CardSnapshot } from "../contract/generated";
 import { formatMessage, getMessage, type MessageId } from "../generated/messages";
+import { speakerLabel } from "../lib/speakership";
 import {
   resolveProjectName,
   type ProjectOption,
@@ -90,18 +91,7 @@ function nonEmpty(value: string | null | undefined): string | null {
 }
 
 export function cardAuthorLabel(author: string): string {
-  switch (author) {
-    case "host":
-      return getMessage("cards.author.host");
-    case "mind":
-      return getMessage("cards.author.mind");
-    case "drone":
-      return getMessage("cards.author.drone");
-    case "citizen":
-      return getMessage("cards.author.citizen");
-    default:
-      return author;
-  }
+  return speakerLabel(author);
 }
 
 export function cardStatusLabel(status: string): string {
