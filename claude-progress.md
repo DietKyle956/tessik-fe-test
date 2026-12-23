@@ -807,3 +807,15 @@ agents do not update it automatically.
 - Files or artifacts updated: `desktop/ui/src/cards/CardsStage.tsx`, `CardsStage.test.tsx`; `desktop/ui/src/styles.css`; `desktop/ui/browser-tests/suites/expandedCardDecision.ts`; `desktop/ui/browser-tests/run.ts`; `claude-progress.md`, `feature_list.json`, `feature-events.jsonl`.
 - Known risk or unresolved issue: `.card-expanded-footer` caps at 50% panel height with internal overflow as a short-viewport fallback; footer actions wrap rather than overflow. Contract mirror drift from `~/projects/tessik` remains unchanged.
 - Next best step: None - all 54 features in `feature_list.json` are passing; stop and report completion.
+
+### Session 066
+
+- Date: 2026-12-23
+- Goal: Align and specify the docked content rail and shared detail modal redesign (grill-with-docs then to-spec).
+- Completed: Wrote `spec/2026-12-23-docked-content-rail-and-detail-modal.md` covering the 352px docked content rail for Cards/Tasks/Activity, 860px sheet fallback breakpoint, shared rail rows (title + Decision/Note kind + one status affordance per existing contract derivation), shared DetailModal replacing the inline Card/Expand and Tasks two-pane detail, Activity event modal with nested Open Task/Card, selection/deep-link/reconciliation rules, local ADR and direction-doc updates, and testing seams.
+- Verification run: Documentation synthesis only; no code changes. Seams proposed against existing browser suites and view-state/component tests for user confirmation.
+- Evidence captured: Spec saved in `spec/2026-12-23-docked-content-rail-and-detail-modal.md`.
+- Commits: docs: add docked content rail and detail modal spec.
+- Files or artifacts updated: `spec/2026-12-23-docked-content-rail-and-detail-modal.md`, `claude-progress.md`.
+- Known risk or unresolved issue: Implementation not started; proposed test seams await user confirmation; existing direction docs/ADR update happens with implementation.
+- Next best step: Confirm seams, then create the work item and implement the spec.
