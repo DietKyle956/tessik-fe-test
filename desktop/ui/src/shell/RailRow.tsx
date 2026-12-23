@@ -2,8 +2,8 @@ import type { ButtonHTMLAttributes, Ref } from "react";
 
 export interface RailRowProps {
   title: string;
-  typeLabel: string;
-  statusLabel: string;
+  typeLabel?: string;
+  statusLabel?: string;
   statusKind?: string;
   current?: boolean;
   unread?: boolean;
@@ -49,13 +49,17 @@ export function RailRow({
       >
         <span className="rail-row-title">{title}</span>
         <span className="rail-row-meta">
-          <span className="rail-row-type">{typeLabel}</span>
-          <span
-            className={`rail-row-status rail-row-status-${statusKey}`}
-            data-rail-status={statusKey}
-          >
-            {statusLabel}
-          </span>
+          {typeLabel !== undefined && typeLabel.length > 0 ? (
+            <span className="rail-row-type">{typeLabel}</span>
+          ) : null}
+          {statusLabel !== undefined && statusLabel.length > 0 ? (
+            <span
+              className={`rail-row-status rail-row-status-${statusKey}`}
+              data-rail-status={statusKey}
+            >
+              {statusLabel}
+            </span>
+          ) : null}
           {unread ? (
             <span className="rail-row-unread-dot" aria-hidden="true" />
           ) : null}

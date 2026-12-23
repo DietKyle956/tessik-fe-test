@@ -478,7 +478,27 @@ async function openTaskDetail(page: Page): Promise<boolean> {
   } else {
     await page.locator("button[data-task-id]:visible").first().click();
   }
-  return await waitForVisible(page, "[data-task-detail]");
+  const modalReady = await waitForVisible(page, '[data-detail-modal="task"]');
+  return modalReady && (await waitForVisible(page, "[data-task-detail]"));
+}
+
+async function readSelectedTaskId(page: Page): Promise<string | null> {
+  return await page.evaluate(
+    () =>
+      document
+        .querySelector("button[data-task-id][data-task-selected]")
+        ?.getAttribute("data-task-id") ?? null,
+  );
+}
+
+async function taskRowHasFocus(page: Page, taskId: string): Promise<boolean> {
+  return await page.evaluate((id: string) => {
+    const active = document.activeElement;
+    return (
+      active instanceof HTMLElement &&
+      active.matches(`button[data-task-id="${id}"]`)
+    );
+  }, taskId);
 }
 
 export const controlBoundarySuite: BrowserSuite = {
@@ -926,29 +946,23 @@ export const controlBoundarySuite: BrowserSuite = {
           '.tasks-filter[data-task-filter="ready"]',
           tokens,
         );
-        await checkSelectorBorder(
-          page,
-          checker,
-          "button[data-task-id]",
-          "button[data-task-id]",
-          tokens.strong,
-          "border-strong",
-        );
-        const desktopBackHidden = await page.evaluate(() => {
-          const back = document.querySelector("[data-task-back]");
-          if (!(back instanceof HTMLElement)) {
-            return false;
-          }
-          const style = window.getComputedStyle(back);
-          const rect = back.getBoundingClientRect();
-          return (
-            style.display === "none" ||
-            (rect.width === 0 && rect.height === 0)
-          );
-        });
         checker.check(
-          "control-boundary: desktop [data-task-back] hidden in two-pane layout",
-          desktopBackHidden,
+          "control-boundary: task modal is a labelled dialog",
+          await page.evaluate(() => {
+            const modal = document.querySelector('[data-detail-modal="task"]');
+            if (!(modal instanceof HTMLElement)) {
+              return false;
+            }
+            const labelledBy = modal.getAttribute("aria-labelledby");
+            const title =
+              labelledBy === null ? null : document.getElementById(labelledBy);
+            return (
+              modal.getAttribute("role") === "dialog" &&
+              modal.getAttribute("aria-modal") === "true" &&
+              title !== null &&
+              title.matches("h2.tasks-detail-title")
+            );
+          }),
         );
         await checkSelectorBorder(
           page,
@@ -1022,11 +1036,52 @@ export const controlBoundarySuite: BrowserSuite = {
         await checkSelectorBorder(
           page,
           checker,
-          ".tasks-detail-pane",
-          ".tasks-detail-pane",
+          '[data-detail-modal="task"]',
+          '[data-detail-modal="task"]',
+          tokens.strong,
+          "border-strong",
+        );
+
+        const selectedTaskId = await readSelectedTaskId(page);
+        await page
+          .locator('[data-detail-modal="task"] [data-detail-modal-close]')
+          .click();
+        checker.check(
+          "control-boundary: task modal closes",
+          await waitForAbsent(page, '[data-detail-modal="task"]'),
+        );
+        const focusReturned = await waitForCondition(page, async () =>
+          selectedTaskId === null
+            ? false
+            : await taskRowHasFocus(page, selectedTaskId),
+        );
+        checker.check(
+          "control-boundary: closing task modal returns focus to originating row",
+          selectedTaskId !== null && focusReturned === true,
+          JSON.stringify({ selectedTaskId, focusReturned }),
+        );
+        const taskRowUnselected = await page.evaluate(() => {
+          const row = document.querySelector("button[data-task-id]");
+          if (!(row instanceof HTMLElement)) {
+            return false;
+          }
+          return (
+            row.getAttribute("data-rail-current") !== "true" &&
+            row.getAttribute("aria-current") !== "true" &&
+            !row.hasAttribute("data-task-selected")
+          );
+        });
+        checker.check(
+          "control-boundary: task row is unselected after modal close",
+          taskRowUnselected,
+        );
+        await checkSelectorBorder(
+          page,
+          checker,
+          "button[data-task-id]",
+          "button[data-task-id]",
           tokens.subtle,
           "border-subtle",
-          { sides: ["left"] },
         );
       },
     );
@@ -1397,11 +1452,11 @@ export const controlBoundarySuite: BrowserSuite = {
       },
     );
 
-    // 7. Narrow 1024x768 stacked Tasks detail keeps the visible back border.
+    // 7. Narrow 1024x768 Tasks detail opens in the shared Task modal.
     await withApp(
       context,
       checker,
-      "narrow-tasks-back",
+      "narrow-tasks-modal",
       { viewport: NARROW_VIEWPORT },
       async ({ page }) => {
         const initialSheetClose = page.locator("[data-sheet-close]").first();
@@ -1430,23 +1485,40 @@ export const controlBoundarySuite: BrowserSuite = {
           await openTaskDetail(page),
         );
         const tokens = await resolveTokens(page, checker);
+        const closeSelector =
+          '[data-detail-modal="task"] [data-detail-modal-close]';
         checker.check(
-          "control-boundary: narrow [data-task-back] visible in stacked layout",
-          await isVisible(page, "[data-task-back]"),
+          "control-boundary: narrow task modal close control visible",
+          await isVisible(page, closeSelector),
         );
         await checkSelectorBorder(
           page,
           checker,
-          "[data-task-back]",
-          "[data-task-back]",
+          closeSelector,
+          closeSelector,
           tokens.strong,
           "border-strong",
         );
 
-        await page.locator("[data-task-back]").first().click();
+        const selectedTaskId = await readSelectedTaskId(page);
+        await page.keyboard.press("Escape");
+        const modalClosed = await waitForAbsent(
+          page,
+          '[data-detail-modal="task"]',
+        );
         checker.check(
-          "control-boundary: narrow tasks back clears detail",
-          await waitForVisible(page, "[data-task-select-hint]"),
+          "control-boundary: narrow Escape clears task modal",
+          modalClosed,
+        );
+        const focusReturned = await waitForCondition(page, async () =>
+          selectedTaskId === null
+            ? false
+            : await taskRowHasFocus(page, selectedTaskId),
+        );
+        checker.check(
+          "control-boundary: narrow Escape returns focus to originating row",
+          selectedTaskId !== null && focusReturned === true,
+          JSON.stringify({ selectedTaskId, focusReturned }),
         );
         const sheetClose = page.locator("[data-sheet-close]").first();
         if ((await sheetClose.count()) > 0 && (await sheetClose.isVisible())) {

@@ -2171,6 +2171,40 @@ const TASKS_LAYOUT_LONG_TASK_ID =
   "0190d8f0-0000-7000-8000-100000000000";
 const TASKS_LAYOUT_LONG_TASK_TITLE =
   "Long description task for detail scrolling";
+const TASKS_LAYOUT_EMPTY_PROJECT_ID =
+  "0190d8f0-0000-7000-8000-100000000001";
+
+function createTasksLayoutSeedProjects(): readonly Record<string, unknown>[] {
+  return [
+    {
+      id: SEED_IDS.projectCore,
+      key: SEED_TEXT.projectCoreKey,
+      name: SEED_TEXT.projectCoreName,
+      kind: "standard",
+      autonomy: "open-pr",
+      defaultRepoName: null,
+      curvedProjectKey: null,
+    },
+    {
+      id: SEED_IDS.projectHarbor,
+      key: SEED_TEXT.projectHarborKey,
+      name: SEED_TEXT.projectHarborName,
+      kind: "standard",
+      autonomy: "ask",
+      defaultRepoName: null,
+      curvedProjectKey: null,
+    },
+    {
+      id: TASKS_LAYOUT_EMPTY_PROJECT_ID,
+      key: "EMPTY",
+      name: "Empty",
+      kind: "standard",
+      autonomy: "open-pr",
+      defaultRepoName: null,
+      curvedProjectKey: null,
+    },
+  ];
+}
 
 interface TasksLayoutRect {
   left: number;
@@ -2200,6 +2234,25 @@ interface TasksLayoutRowInfo {
   centerHitIsRow: boolean;
 }
 
+interface TasksLayoutModalInfo {
+  rect: TasksLayoutRect;
+  role: string | null;
+  ariaModal: string | null;
+  ariaLabelledBy: string | null;
+  labelledHeadingMatches: boolean;
+  detailExists: boolean;
+  closeVisible: boolean;
+  panel: TasksLayoutPaneInfo | null;
+  actions: TasksLayoutRect | null;
+  actionsVisible: boolean;
+  actionsInsideModal: boolean;
+}
+
+interface TasksLayoutSheetRail {
+  visible: boolean;
+  rect: TasksLayoutRect | null;
+}
+
 interface TasksLayoutSnapshot {
   viewport: {
     width: number;
@@ -2207,6 +2260,7 @@ interface TasksLayoutSnapshot {
     scrollX: number;
     scrollY: number;
   };
+  sheetRail: TasksLayoutSheetRail;
   documentOverflow: {
     scrollWidth: number;
     scrollHeight: number;
@@ -2222,9 +2276,10 @@ interface TasksLayoutSnapshot {
   contentRailOpen: string | null;
   containerWidth: number;
   stage: TasksLayoutRect | null;
-  listPane: TasksLayoutPaneInfo | null;
-  detailPane: TasksLayoutPaneInfo | null;
+  filters: TasksLayoutRect | null;
+  list: TasksLayoutPaneInfo | null;
   rows: TasksLayoutRowInfo[];
+  modal: TasksLayoutModalInfo | null;
 }
 
 interface TasksLayoutFocusSnapshot {
@@ -2236,15 +2291,12 @@ interface TasksLayoutFocusSnapshot {
 }
 
 interface TasksLayoutEmptyGeometry {
-  listPane: TasksLayoutRect | null;
-  listPaneClient: TasksLayoutRect | null;
-  detailPane: TasksLayoutRect | null;
-  detailPaneClient: TasksLayoutRect | null;
+  stage: TasksLayoutRect | null;
   empty: TasksLayoutRect | null;
-  hint: TasksLayoutRect | null;
-  detailExists: boolean;
+  emptyKind: string | null;
+  listExists: boolean;
+  modalExists: boolean;
   emptyVisible: boolean;
-  hintVisible: boolean;
 }
 
 function createTasksLayoutSeedTasks(): readonly Record<string, unknown>[] {
@@ -2344,10 +2396,44 @@ async function measureTasksLayout(page: Page): Promise<TasksLayoutSnapshot> {
       };
     };
 
+    const isVisible = (el: Element | null): boolean => {
+      if (!(el instanceof HTMLElement)) {
+        return false;
+      }
+      const bounds = el.getBoundingClientRect();
+      const style = window.getComputedStyle(el);
+      return (
+        bounds.width > 0 &&
+        bounds.height > 0 &&
+        style.display !== "none" &&
+        style.visibility !== "hidden" &&
+        Number(style.opacity) > 0
+      );
+    };
+
+    const sheetEl = document.querySelector(".shell-content-sheet");
+    const sheetRailEl =
+      sheetEl === null
+        ? null
+        : sheetEl.querySelector(":scope > .shell-content-rail");
+    let sheetRail: TasksLayoutSheetRail = { visible: false, rect: null };
+    if (
+      sheetEl instanceof HTMLElement &&
+      sheetRailEl instanceof HTMLElement &&
+      window.getComputedStyle(sheetEl).position === "absolute" &&
+      isVisible(sheetEl) &&
+      isVisible(sheetRailEl)
+    ) {
+      sheetRail = {
+        visible: true,
+        rect: toRect(sheetRailEl.getBoundingClientRect()),
+      };
+    }
+
     const stageEl = document.querySelector("[data-tasks-stage]");
     const stageBodyEl = document.querySelector(".shell-stage-body");
-    const listEl = document.querySelector("[data-tasks-list-pane]");
-    const detailEl = document.querySelector("[data-tasks-detail-pane]");
+    const filtersEl = document.querySelector(".tasks-filters");
+    const listEl = document.querySelector("[data-tasks-list]");
     const listPane = toPane(listEl);
     const listClient = listPane?.clientRect ?? null;
     const rowEls =
@@ -2381,8 +2467,47 @@ async function measureTasksLayout(page: Page): Promise<TasksLayoutSnapshot> {
       };
     });
 
+    let modal: TasksLayoutModalInfo | null = null;
+    const modalEl = document.querySelector('[data-detail-modal="task"]');
+    if (modalEl instanceof HTMLElement) {
+      const modalRect = toRect(modalEl.getBoundingClientRect());
+      const labelledBy = modalEl.getAttribute("aria-labelledby");
+      const labelledHeading =
+        labelledBy === null || labelledBy.length === 0
+          ? null
+          : document.getElementById(labelledBy);
+      const closeEl = modalEl.querySelector("[data-detail-modal-close]");
+      const panelEl = modalEl.querySelector("[data-task-panel]");
+      const actionsEl = modalEl.querySelector("[data-task-actions]");
+      const actionsRect =
+        actionsEl instanceof HTMLElement
+          ? toRect(actionsEl.getBoundingClientRect())
+          : null;
+      const modalClient = toClientRect(modalEl);
+      modal = {
+        rect: modalRect,
+        role: modalEl.getAttribute("role"),
+        ariaModal: modalEl.getAttribute("aria-modal"),
+        ariaLabelledBy: labelledBy,
+        labelledHeadingMatches:
+          labelledHeading instanceof HTMLElement &&
+          labelledHeading.matches("h2.tasks-detail-title"),
+        detailExists: modalEl.querySelector("[data-task-detail]") !== null,
+        closeVisible: isVisible(closeEl),
+        panel: toPane(panelEl),
+        actions: actionsRect,
+        actionsVisible: isVisible(actionsEl),
+        actionsInsideModal:
+          actionsRect !== null &&
+          actionsRect.left >= modalClient.left - 1.5 &&
+          actionsRect.right <= modalClient.right + 1.5 &&
+          actionsRect.top >= modalClient.top - 1.5 &&
+          actionsRect.bottom <= modalClient.bottom + 1.5,
+      };
+    }
+
     // Container width is measured on .shell-stage-body, the named container
-    // queried by the Tasks stage two-pane/stacked rules.
+    // queried by the Tasks stage rules.
     const containerWidth =
       stageBodyEl !== null
         ? stageBodyEl.getBoundingClientRect().width
@@ -2412,11 +2537,16 @@ async function measureTasksLayout(page: Page): Promise<TasksLayoutSnapshot> {
         clientHeight: body.clientHeight,
       },
       contentRailOpen: app?.getAttribute("data-content-rail") ?? null,
+      sheetRail,
       containerWidth,
       stage: stageEl === null ? null : toRect(stageEl.getBoundingClientRect()),
-      listPane,
-      detailPane: toPane(detailEl),
+      filters:
+        filtersEl instanceof HTMLElement
+          ? toRect(filtersEl.getBoundingClientRect())
+          : null,
+      list: listPane,
       rows,
+      modal,
     };
   });
 }
@@ -2431,18 +2561,6 @@ function tasksRectInside(
     inner.right <= outer.right + tolerance &&
     inner.top >= outer.top - tolerance &&
     inner.bottom <= outer.bottom + tolerance
-  );
-}
-
-function tasksRectsIntersect(
-  first: TasksLayoutRect,
-  second: TasksLayoutRect,
-): boolean {
-  return (
-    first.left < second.right &&
-    second.left < first.right &&
-    first.top < second.bottom &&
-    second.top < first.bottom
   );
 }
 
@@ -2471,12 +2589,8 @@ function tasksPaneGeometryStable(
 ): boolean {
   return (
     tasksRectsClose(first.stage, second.stage, tolerance) &&
-    tasksRectsClose(first.listPane?.rect ?? null, second.listPane?.rect ?? null, tolerance) &&
-    tasksRectsClose(
-      first.detailPane?.rect ?? null,
-      second.detailPane?.rect ?? null,
-      tolerance,
-    )
+    tasksRectsClose(first.filters, second.filters, tolerance) &&
+    tasksRectsClose(first.list?.rect ?? null, second.list?.rect ?? null, tolerance)
   );
 }
 
@@ -2485,7 +2599,7 @@ async function readTasksFocusSnapshot(
 ): Promise<TasksLayoutFocusSnapshot> {
   return await page.evaluate((): TasksLayoutFocusSnapshot => {
     const active = document.activeElement;
-    const list = document.querySelector("[data-tasks-list-pane]");
+    const list = document.querySelector("[data-tasks-list]");
     const activeButton =
       active instanceof HTMLButtonElement &&
       active.matches("button[data-task-id]")
@@ -2555,19 +2669,6 @@ async function readTasksEmptyGeometry(
       width: rect.width,
       height: rect.height,
     });
-    const toClientRect = (el: HTMLElement): TasksLayoutRect => {
-      const bounds = el.getBoundingClientRect();
-      const left = bounds.left + el.clientLeft;
-      const top = bounds.top + el.clientTop;
-      return {
-        left,
-        top,
-        right: left + el.clientWidth,
-        bottom: top + el.clientHeight,
-        width: el.clientWidth,
-        height: el.clientHeight,
-      };
-    };
     const visible = (el: Element | null): boolean => {
       if (!(el instanceof HTMLElement)) {
         return false;
@@ -2582,34 +2683,24 @@ async function readTasksEmptyGeometry(
         Number(style.opacity) > 0
       );
     };
-    const listPane = document.querySelector("[data-tasks-list-pane]");
-    const detailPane = document.querySelector("[data-tasks-detail-pane]");
-    const emptyEl = document.querySelector(
-      '[data-tasks-list-empty="filter"]',
-    );
-    const hintEl = document.querySelector("[data-task-select-hint]");
+    const stageEl = document.querySelector("[data-tasks-stage]");
+    const emptyEl =
+      document.querySelector('[data-tasks-list-empty="filter"]') ??
+      document.querySelector('[data-tasks-list-empty="scope"]');
     return {
-      listPane:
-        listPane instanceof HTMLElement
-          ? toRect(listPane.getBoundingClientRect())
+      stage:
+        stageEl instanceof HTMLElement
+          ? toRect(stageEl.getBoundingClientRect())
           : null,
-      listPaneClient:
-        listPane instanceof HTMLElement ? toClientRect(listPane) : null,
-      detailPane:
-        detailPane instanceof HTMLElement
-          ? toRect(detailPane.getBoundingClientRect())
-          : null,
-      detailPaneClient:
-        detailPane instanceof HTMLElement ? toClientRect(detailPane) : null,
       empty:
         emptyEl instanceof HTMLElement
           ? toRect(emptyEl.getBoundingClientRect())
           : null,
-      hint:
-        hintEl instanceof HTMLElement ? toRect(hintEl.getBoundingClientRect()) : null,
-      detailExists: document.querySelector("[data-task-detail]") !== null,
+      emptyKind: emptyEl?.getAttribute("data-tasks-list-empty") ?? null,
+      listExists: document.querySelector("[data-tasks-list]") !== null,
+      modalExists:
+        document.querySelector('[data-detail-modal="task"]') !== null,
       emptyVisible: visible(emptyEl),
-      hintVisible: visible(hintEl),
     };
   });
 }
@@ -2637,27 +2728,27 @@ async function runTasksLayoutChecks(
         if (!ready) {
           return;
         }
-        const panesReady = await waitForCondition(page, async () => {
+        const listReady = await waitForCondition(page, async () => {
           if (!(await waitForVisible(page, "[data-tasks-list]", 5000))) {
             return null;
           }
           const current = await measureTasksLayout(page);
           return current.rows.length >= 18 &&
-            current.listPane !== null &&
-            current.detailPane !== null &&
+            current.list !== null &&
+            current.filters !== null &&
             current.stage !== null
             ? current
             : null;
         }, 8000);
         checker.check(
-          `${label}: task panes and rows ready`,
-          panesReady !== null,
-          JSON.stringify({ rowCount: panesReady?.rows.length ?? 0 }),
+          `${label}: task list and rows ready`,
+          listReady !== null,
+          JSON.stringify({ rowCount: listReady?.rows.length ?? 0 }),
         );
-        if (panesReady === null) {
+        if (listReady === null) {
           return;
         }
-        const initial = panesReady;
+        const initial = listReady;
 
         if (viewport.width <= 1180) {
           checker.check(
@@ -2670,6 +2761,40 @@ async function runTasksLayoutChecks(
           );
         }
 
+        const listCount = await page.locator("[data-tasks-list]").count();
+        const modalCountBeforeSelection = await page
+          .locator('[data-detail-modal="task"]')
+          .count();
+        checker.check(
+          `${label}: Tasks rail uses one list with no open modal`,
+          listCount === 1 && modalCountBeforeSelection === 0,
+          JSON.stringify({ listCount, modalCountBeforeSelection }),
+        );
+
+        const list = initial.list;
+        const filters = initial.filters;
+        const stage = initial.stage;
+        checker.check(
+          `${label}: tasks filters sit fixed above the single scrollable list`,
+          filters !== null &&
+            list !== null &&
+            stage !== null &&
+            tasksRectInside(filters, stage) &&
+            tasksRectInside(list.rect, stage) &&
+            list.rect.top >= filters.bottom - TASKS_LAYOUT_TOLERANCE &&
+            (list.overflowY === "auto" || list.overflowY === "scroll") &&
+            list.scrollHeight > list.clientHeight + 1,
+          JSON.stringify({
+            filters,
+            list: list?.rect ?? null,
+            listClient: list?.clientRect ?? null,
+            listOverflowY: list?.overflowY ?? null,
+            listScrollHeight: list?.scrollHeight ?? null,
+            listClientHeight: list?.clientHeight ?? null,
+            stage,
+          }),
+        );
+
         const containedHitRows = initial.rows.filter(
           (row) =>
             row.fullyInsideList &&
@@ -2677,11 +2802,11 @@ async function runTasksLayoutChecks(
             row.centerHitTaskId === row.id,
         );
         checker.check(
-          `${label}: visible task row sits fully inside list pane and hit-test reaches row button`,
+          `${label}: visible task row sits fully inside list and hit-test reaches row button`,
           containedHitRows.length > 0,
           JSON.stringify({
             containerWidth: initial.containerWidth,
-            paneClientRect: initial.listPane?.clientRect ?? null,
+            listClientRect: list?.clientRect ?? null,
             rows: initial.rows.slice(0, 4),
           }),
         );
@@ -2706,83 +2831,34 @@ async function runTasksLayoutChecks(
             bodyOverflow: initial.bodyOverflow,
           }),
         );
-
-        const listPane = initial.listPane;
-        const detailPane = initial.detailPane;
-        const twoPane = initial.containerWidth >= 560;
-        const expectedTwoPane = viewport.width >= 1280;
-        checker.check(
-          `${label}: container width selects expected layout branch`,
-          twoPane === expectedTwoPane,
-          JSON.stringify({
-            containerWidth: initial.containerWidth,
-            twoPane,
-            expectedTwoPane,
-            viewport,
-          }),
-        );
-        if (listPane !== null && detailPane !== null) {
-          if (twoPane) {
-            checker.check(
-              `${label}: two-pane layout has list and detail side by side`,
-              detailPane.rect.left >= listPane.rect.right - 2 &&
-                listPane.rect.width >= 239 &&
-                detailPane.rect.width >= 319 &&
-                listPane.rect.height > 0 &&
-                detailPane.rect.height > 0,
-              JSON.stringify({
-                containerWidth: initial.containerWidth,
-                listPane: listPane.rect,
-                detailPane: detailPane.rect,
-              }),
-            );
-          } else {
-            const listMaxHeight = listPane.maxHeight.trim();
-            checker.check(
-              `${label}: stacked layout keeps bounded list and detail rows`,
-              detailPane.rect.top >= listPane.rect.bottom - 2 &&
-                listPane.rect.height >= 199 &&
-                detailPane.rect.height > 0 &&
-                !listMaxHeight.endsWith("%"),
-              JSON.stringify({
-                containerWidth: initial.containerWidth,
-                listPane: listPane.rect,
-                detailPane: detailPane.rect,
-                listMaxHeight: listPane.maxHeight,
-                listOverflowY: listPane.overflowY,
-              }),
-            );
-          }
+        if (list === null || filters === null) {
+          return;
         }
 
-        // Pointer scrolling over the list pane.
-        const wheelStart = listPane?.scrollTop ?? 0;
+        // Pointer scrolling over the single task list.
+        const wheelStart = list.scrollTop;
         const viewportRowIdsBefore = new Set(
           initial.rows
             .filter((row) => row.fullyInsideList)
             .map((row) => row.id),
         );
-        if (listPane !== null) {
-          const wheelX =
-            listPane.clientRect.left + listPane.clientRect.width / 2;
-          const wheelY =
-            listPane.clientRect.top + listPane.clientRect.height / 2;
-          await page.mouse.move(wheelX, wheelY);
-          await page.mouse.wheel(0, 600);
-        }
+        const wheelX = list.clientRect.left + list.clientRect.width / 2;
+        const wheelY = list.clientRect.top + list.clientRect.height / 2;
+        await page.mouse.move(wheelX, wheelY);
+        await page.mouse.wheel(0, 600);
         const wheeled = await waitForCondition(page, async () => {
           const current = await measureTasksLayout(page);
-          return current.listPane !== null &&
-            current.listPane.scrollTop > wheelStart + 1
+          return current.list !== null &&
+            current.list.scrollTop > wheelStart + 1
             ? current
             : null;
         }, 3000, 50);
         checker.check(
-          `${label}: pointer wheel scrolls list pane`,
+          `${label}: pointer wheel scrolls task list`,
           wheeled !== null,
           JSON.stringify({
             wheelStart,
-            listScrollTop: wheeled?.listPane?.scrollTop ?? null,
+            listScrollTop: wheeled?.list?.scrollTop ?? null,
           }),
         );
         const newlyVisibleRows =
@@ -2802,13 +2878,25 @@ async function runTasksLayoutChecks(
               .map((row) => row.id) ?? [],
           }),
         );
+        checker.check(
+          `${label}: wheel scrolling keeps filters fixed above the list`,
+          wheeled !== null &&
+            tasksRectsClose(wheeled.filters, filters) &&
+            tasksRectsClose(wheeled.list?.rect ?? null, list.rect),
+          JSON.stringify({
+            filtersBefore: filters,
+            filtersAfter: wheeled?.filters ?? null,
+            listBefore: list.rect,
+            listAfter: wheeled?.list?.rect ?? null,
+          }),
+        );
 
         // Keyboard scrolling: reset to top, focus first row, Tab until list scrolls.
-        await setTasksPaneScrollTop(page, "[data-tasks-list-pane]", 0);
+        await setTasksPaneScrollTop(page, "[data-tasks-list]", 0);
         await waitForCondition(page, async () => {
           const current = await measureTasksLayout(page);
-          return current.listPane !== null &&
-            Math.abs(current.listPane.scrollTop) <= 1
+          return current.list !== null &&
+            Math.abs(current.list.scrollTop) <= 1
             ? current
             : null;
         }, 2000, 30);
@@ -2834,19 +2922,19 @@ async function runTasksLayoutChecks(
           JSON.stringify({ focusResult }),
         );
         checker.check(
-          `${label}: keyboard-focused task row fully inside list pane`,
+          `${label}: keyboard-focused task row fully inside list`,
           focusResult !== null &&
             focusResult.focusedIsRow &&
             focusResult.focusedFullyInside,
           JSON.stringify({ focusResult }),
         );
 
-        // Independent pane scrolling and geometry stability.
-        await setTasksPaneScrollTop(page, "[data-tasks-list-pane]", 0);
+        // Task modal and panel scrolling geometry.
+        await setTasksPaneScrollTop(page, "[data-tasks-list]", 0);
         await waitForCondition(page, async () => {
           const current = await measureTasksLayout(page);
-          return current.listPane !== null &&
-            Math.abs(current.listPane.scrollTop) <= 1
+          return current.list !== null &&
+            Math.abs(current.list.scrollTop) <= 1
             ? current
             : null;
         }, 2000, 30);
@@ -2856,204 +2944,321 @@ async function runTasksLayoutChecks(
           .first()
           .click();
         const detailReady = await waitForVisible(page, "[data-task-detail]", 5000);
-        const detailOverflow = await waitForCondition(page, async () => {
+        const modalReady = await waitForCondition(page, async () => {
           const current = await measureTasksLayout(page);
-          const detail = current.detailPane;
-          return detail !== null && detail.scrollHeight > detail.clientHeight + 1
+          const modal = current.modal;
+          return modal !== null &&
+            modal.detailExists &&
+            modal.panel !== null &&
+            modal.panel.scrollHeight > modal.panel.clientHeight + 1
             ? current
             : null;
         }, 5000, 50);
         checker.check(
-          `${label}: long-description task detail overflows detail pane`,
-          detailReady && detailOverflow !== null,
+          `${label}: long-description task opens a scrollable Task modal`,
+          detailReady && modalReady !== null,
           JSON.stringify({
             detailReady,
-            detailPane: detailOverflow?.detailPane ?? null,
+            modal: modalReady?.modal ?? null,
           }),
         );
-        if (detailOverflow === null) {
+        if (modalReady === null) {
           return;
         }
+        const modal = modalReady.modal;
+        if (modal === null) {
+          return;
+        }
+        const sheetRail =
+          modalReady.sheetRail.visible && modalReady.sheetRail.rect !== null
+            ? modalReady.sheetRail.rect
+            : null;
+        const modalContainer: TasksLayoutRect = sheetRail ?? {
+          left: 0,
+          top: 0,
+          right: modalReady.viewport.width,
+          bottom: modalReady.viewport.height,
+          width: modalReady.viewport.width,
+          height: modalReady.viewport.height,
+        };
+        const modalContainerSource =
+          sheetRail === null ? "viewport" : "sheet-rail";
+        const expectedModalWidth = Math.min(modalContainer.width - 32, 768);
+        const expectedModalHeight = modalContainer.height - 32;
         checker.check(
-          `${label}: selecting a task keeps stage and pane rects stable`,
-          tasksPaneGeometryStable(beforeSelection, detailOverflow),
+          `${label}: Task modal is a labelled fill-height dialog`,
+          modal.role === "dialog" &&
+            modal.ariaModal === "true" &&
+            modal.labelledHeadingMatches &&
+            modal.closeVisible,
+          JSON.stringify({
+            role: modal.role,
+            ariaModal: modal.ariaModal,
+            ariaLabelledBy: modal.ariaLabelledBy,
+            labelledHeadingMatches: modal.labelledHeadingMatches,
+            closeVisible: modal.closeVisible,
+          }),
+        );
+        checker.check(
+          `${label}: Task modal width is bounded to min(100%, 768px)`,
+          Math.abs(modal.rect.width - expectedModalWidth) <= 2 &&
+            modal.rect.width <= 768 + TASKS_LAYOUT_TOLERANCE &&
+            tasksRectInside(modal.rect, modalContainer),
+          JSON.stringify({
+            modalWidth: modal.rect.width,
+            expectedModalWidth,
+            modalContainerSource,
+            modalContainer,
+            modalRect: modal.rect,
+            sheetRail: modalReady.sheetRail,
+            viewport,
+          }),
+        );
+        checker.check(
+          `${label}: Task modal fills viewport height inside backdrop padding`,
+          Math.abs(modal.rect.height - expectedModalHeight) <= 2 &&
+            tasksRectInside(modal.rect, modalContainer),
+          JSON.stringify({
+            modalRect: modal.rect,
+            expectedModalHeight,
+            modalContainerSource,
+            modalContainer,
+            sheetRail: modalReady.sheetRail,
+            viewport: modalReady.viewport,
+          }),
+        );
+        checker.check(
+          `${label}: Task modal panel scrolls with pinned actions reachable`,
+          modal.panel !== null &&
+            (modal.panel.overflowY === "auto" ||
+              modal.panel.overflowY === "scroll") &&
+            modal.panel.scrollHeight > modal.panel.clientHeight + 1 &&
+            modal.actions !== null &&
+            modal.actionsVisible &&
+            modal.actionsInsideModal,
+          JSON.stringify({
+            panel: modal.panel,
+            actions: modal.actions,
+            actionsVisible: modal.actionsVisible,
+            actionsInsideModal: modal.actionsInsideModal,
+          }),
+        );
+        checker.check(
+          `${label}: selecting a task keeps stage, filters, and list rects stable`,
+          tasksPaneGeometryStable(beforeSelection, modalReady),
           JSON.stringify({
             before: {
               stage: beforeSelection.stage,
-              list: beforeSelection.listPane?.rect ?? null,
-              detail: beforeSelection.detailPane?.rect ?? null,
+              filters: beforeSelection.filters,
+              list: beforeSelection.list?.rect ?? null,
             },
             after: {
-              stage: detailOverflow.stage,
-              list: detailOverflow.listPane?.rect ?? null,
-              detail: detailOverflow.detailPane?.rect ?? null,
+              stage: modalReady.stage,
+              filters: modalReady.filters,
+              list: modalReady.list?.rect ?? null,
             },
           }),
         );
+        checker.check(
+          `${label}: Task modal open keeps page free of horizontal and vertical overflow`,
+          modalReady.documentOverflow.scrollWidth <=
+            modalReady.viewport.width + 1 &&
+            modalReady.bodyOverflow.scrollWidth <=
+              modalReady.viewport.width + 1 &&
+            modalReady.documentOverflow.scrollHeight <=
+              modalReady.viewport.height + 1 &&
+            modalReady.bodyOverflow.scrollHeight <=
+              modalReady.viewport.height + 1,
+          JSON.stringify({
+            viewport: modalReady.viewport,
+            documentOverflow: modalReady.documentOverflow,
+            bodyOverflow: modalReady.bodyOverflow,
+          }),
+        );
 
-        await setTasksPaneScrollTop(page, "[data-tasks-list-pane]", 0);
-        await setTasksPaneScrollTop(page, "[data-tasks-detail-pane]", 0);
+        const panelSelector = '[data-detail-modal="task"] [data-task-panel]';
+        await setTasksPaneScrollTop(page, panelSelector, 0);
         const baseline = await waitForCondition(page, async () => {
           const current = await measureTasksLayout(page);
-          return current.listPane !== null &&
-            current.detailPane !== null &&
-            Math.abs(current.listPane.scrollTop) <= 1 &&
-            Math.abs(current.detailPane.scrollTop) <= 1
+          return current.modal !== null &&
+            current.modal.panel !== null &&
+            Math.abs(current.modal.panel.scrollTop) <= 1
             ? current
             : null;
         }, 2000, 30);
         checker.check(
-          `${label}: task panes reset to scroll origin`,
+          `${label}: Task modal panel resets to scroll origin`,
           baseline !== null,
           JSON.stringify({
-            listScrollTop: baseline?.listPane?.scrollTop ?? null,
-            detailScrollTop: baseline?.detailPane?.scrollTop ?? null,
+            panelScrollTop: baseline?.modal?.panel?.scrollTop ?? null,
           }),
         );
         if (baseline === null) {
           return;
         }
-
-        const baselineListScroll = baseline.listPane?.scrollTop ?? 0;
-        const baselineDetailScroll = baseline.detailPane?.scrollTop ?? 0;
-        const detailMax = Math.max(
+        const baselineModal = baseline.modal;
+        const baselinePanel = baselineModal?.panel ?? null;
+        const baselineActions = baselineModal?.actions ?? null;
+        if (baselineModal === null || baselinePanel === null) {
+          return;
+        }
+        const baselineListScroll = baseline.list?.scrollTop ?? 0;
+        const panelMax = Math.max(
           0,
-          (baseline.detailPane?.scrollHeight ?? 0) -
-            (baseline.detailPane?.clientHeight ?? 0),
+          baselinePanel.scrollHeight - baselinePanel.clientHeight,
         );
-        const listMax = Math.max(
-          0,
-          (baseline.listPane?.scrollHeight ?? 0) -
-            (baseline.listPane?.clientHeight ?? 0),
-        );
-        const detailFirstTarget = Math.min(detailMax, 60);
-        await setTasksPaneScrollTop(
-          page,
-          "[data-tasks-detail-pane]",
-          detailFirstTarget,
-        );
-        const detailScrolled = await waitForCondition(page, async () => {
+        const panelFirstTarget = Math.min(panelMax, 60);
+        await setTasksPaneScrollTop(page, panelSelector, panelFirstTarget);
+        const panelScrolled = await waitForCondition(page, async () => {
           const current = await measureTasksLayout(page);
-          const detail = current.detailPane;
-          return detail !== null &&
-            Math.abs(detail.scrollTop - detailFirstTarget) <= 1
+          const panel = current.modal?.panel ?? null;
+          return panel !== null &&
+            Math.abs(panel.scrollTop - panelFirstTarget) <= 1
             ? current
             : null;
         }, 2000, 40);
-        const detailAfterFirst = detailScrolled?.detailPane?.scrollTop ?? 0;
+        const panelAfterFirst =
+          panelScrolled?.modal?.panel?.scrollTop ?? 0;
         checker.check(
-          `${label}: detail pane scrolls independently`,
-          detailScrolled !== null &&
-            detailFirstTarget > 0 &&
-            detailAfterFirst > baselineDetailScroll,
+          `${label}: Task modal panel scrolls independently`,
+          panelScrolled !== null &&
+            panelFirstTarget > 0 &&
+            panelAfterFirst > 0,
           JSON.stringify({
-            detailFirstTarget,
-            detailAfterFirst,
-            detailScrollHeight: baseline.detailPane?.scrollHeight ?? null,
-            detailClientHeight: baseline.detailPane?.clientHeight ?? null,
+            panelFirstTarget,
+            panelAfterFirst,
+            panelScrollHeight: baselinePanel.scrollHeight,
+            panelClientHeight: baselinePanel.clientHeight,
           }),
         );
         checker.check(
-          `${label}: scrolling detail pane leaves list pane scroll position unchanged`,
-          detailScrolled !== null &&
-            Math.abs(
-              (detailScrolled.listPane?.scrollTop ?? 0) - baselineListScroll,
-            ) <= 1,
+          `${label}: scrolling Task modal panel leaves list scroll position unchanged`,
+          panelScrolled !== null &&
+            Math.abs((panelScrolled.list?.scrollTop ?? 0) - baselineListScroll) <= 1,
           JSON.stringify({
             baselineListScroll,
-            listScrollAfterDetail: detailScrolled?.listPane?.scrollTop ?? null,
+            listScrollAfterPanel: panelScrolled?.list?.scrollTop ?? null,
+          }),
+        );
+        checker.check(
+          `${label}: scrolling Task modal panel keeps actions pinned and reachable`,
+          panelScrolled !== null &&
+            panelScrolled.modal !== null &&
+            panelScrolled.modal.actionsVisible &&
+            panelScrolled.modal.actionsInsideModal &&
+            tasksRectsClose(panelScrolled.modal.actions, baselineActions),
+          JSON.stringify({
+            actionsBefore: baselineActions,
+            actionsAfter: panelScrolled?.modal?.actions ?? null,
+            actionsVisible: panelScrolled?.modal?.actionsVisible ?? null,
+            actionsInsideModal:
+              panelScrolled?.modal?.actionsInsideModal ?? null,
           }),
         );
 
-        const listTarget = Math.min(
-          listMax,
-          Math.max(90, baselineListScroll + 40),
-        );
-        await setTasksPaneScrollTop(page, "[data-tasks-list-pane]", listTarget);
-        const listScrolled = await waitForCondition(page, async () => {
+        await setTasksPaneScrollTop(page, panelSelector, panelMax);
+        const panelBottom = await waitForCondition(page, async () => {
           const current = await measureTasksLayout(page);
-          const list = current.listPane;
-          return list !== null && Math.abs(list.scrollTop - listTarget) <= 1
+          const panel = current.modal?.panel ?? null;
+          return panel !== null &&
+            Math.abs(panel.scrollTop - panelMax) <= 1
             ? current
             : null;
         }, 2000, 40);
-        const listAfter = listScrolled?.listPane?.scrollTop ?? 0;
         checker.check(
-          `${label}: list pane scrolls independently`,
-          listScrolled !== null && listAfter > baselineListScroll,
+          `${label}: scrolling Task modal panel to bottom keeps actions reachable`,
+          panelBottom !== null &&
+            panelBottom.modal !== null &&
+            panelBottom.modal.actionsVisible &&
+            panelBottom.modal.actionsInsideModal &&
+            tasksRectsClose(panelBottom.modal.actions, baselineActions),
           JSON.stringify({
-            listTarget,
-            listAfter,
-            listScrollHeight: baseline.listPane?.scrollHeight ?? null,
-            listClientHeight: baseline.listPane?.clientHeight ?? null,
+            panelMax,
+            panelScrollTop: panelBottom?.modal?.panel?.scrollTop ?? null,
+            actionsBefore: baselineActions,
+            actionsAfter: panelBottom?.modal?.actions ?? null,
           }),
         );
         checker.check(
-          `${label}: scrolling list pane leaves detail scroll position unchanged`,
-          listScrolled !== null &&
-            Math.abs(
-              (listScrolled.detailPane?.scrollTop ?? 0) - detailAfterFirst,
-            ) <= 1,
+          `${label}: Task modal and stage keep geometry across panel scrolling`,
+          panelBottom !== null &&
+            tasksRectsClose(panelBottom.modal?.rect ?? null, baselineModal.rect) &&
+            tasksPaneGeometryStable(baseline, panelBottom),
           JSON.stringify({
-            detailAfterFirst,
-            detailScrollAfterList:
-              listScrolled?.detailPane?.scrollTop ?? null,
+            modalBefore: baselineModal.rect,
+            modalAfter: panelBottom?.modal?.rect ?? null,
+            stageBefore: baseline.stage,
+            stageAfter: panelBottom?.stage ?? null,
+            filtersBefore: baseline.filters,
+            filtersAfter: panelBottom?.filters ?? null,
+            listBefore: baseline.list?.rect ?? null,
+            listAfter: panelBottom?.list?.rect ?? null,
           }),
         );
 
-        const detailSecondTarget = Math.min(
-          detailMax,
-          Math.max(120, detailAfterFirst + 40),
+        const selectedTaskId = await page.evaluate(
+          () =>
+            document
+              .querySelector("button[data-task-id][data-task-selected]")
+              ?.getAttribute("data-task-id") ?? null,
         );
-        await setTasksPaneScrollTop(
+        await page
+          .locator('[data-detail-modal="task"] [data-detail-modal-close]')
+          .click();
+        const modalClosed = await waitForCondition(page, async () =>
+          (await page.locator('[data-detail-modal="task"]').count()) === 0
+            ? true
+            : null,
+        );
+        checker.check(
+          `${label}: Task modal close control clears the dialog`,
+          modalClosed === true,
+          JSON.stringify({ modalClosed, selectedTaskId }),
+        );
+        const focusReturned = await waitForCondition(
           page,
-          "[data-tasks-detail-pane]",
-          detailSecondTarget,
+          async () =>
+            await page.evaluate((taskId: string) => {
+              const active = document.activeElement;
+              return (
+                active instanceof HTMLElement &&
+                active.matches(`button[data-task-id="${taskId}"]`)
+              );
+            }, TASKS_LAYOUT_LONG_TASK_ID),
         );
-        const detailScrolledAgain = await waitForCondition(page, async () => {
-          const current = await measureTasksLayout(page);
-          const detail = current.detailPane;
-          return detail !== null &&
-            Math.abs(detail.scrollTop - detailSecondTarget) <= 1
-            ? current
-            : null;
-        }, 2000, 40);
-        const detailAfterSecond =
-          detailScrolledAgain?.detailPane?.scrollTop ?? 0;
         checker.check(
-          `${label}: detail pane scrolls again without moving list pane`,
-          detailScrolledAgain !== null &&
-            detailSecondTarget > detailAfterFirst &&
-            detailAfterSecond > detailAfterFirst &&
-            Math.abs(
-              (detailScrolledAgain.listPane?.scrollTop ?? 0) - listAfter,
-            ) <= 1,
-          JSON.stringify({
-            detailSecondTarget,
-            detailAfterSecond,
-            listAfter,
-            listScrollAfterDetail:
-              detailScrolledAgain?.listPane?.scrollTop ?? null,
-          }),
+          `${label}: closing Task modal returns focus to originating row`,
+          selectedTaskId === TASKS_LAYOUT_LONG_TASK_ID &&
+            focusReturned === true,
+          JSON.stringify({ selectedTaskId, focusReturned }),
         );
 
-        const finalSnapshot =
-          detailScrolledAgain ?? listScrolled ?? detailScrolled ?? baseline;
+        await page
+          .locator(`button[data-task-id="${TASKS_LAYOUT_LONG_TASK_ID}"]`)
+          .first()
+          .click();
+        await waitForVisible(page, '[data-detail-modal="task"]', 5000);
+        await page.keyboard.press("Escape");
+        const modalEscaped = await waitForCondition(page, async () =>
+          (await page.locator('[data-detail-modal="task"]').count()) === 0
+            ? true
+            : null,
+        );
+        const focusReturnedOnEscape = await waitForCondition(
+          page,
+          async () =>
+            await page.evaluate((taskId: string) => {
+              const active = document.activeElement;
+              return (
+                active instanceof HTMLElement &&
+                active.matches(`button[data-task-id="${taskId}"]`)
+              );
+            }, TASKS_LAYOUT_LONG_TASK_ID),
+        );
         checker.check(
-          `${label}: stage and panes keep geometry across scrolling`,
-          tasksPaneGeometryStable(baseline, finalSnapshot),
-          JSON.stringify({
-            before: {
-              stage: baseline.stage,
-              list: baseline.listPane?.rect ?? null,
-              detail: baseline.detailPane?.rect ?? null,
-            },
-            after: {
-              stage: finalSnapshot.stage,
-              list: finalSnapshot.listPane?.rect ?? null,
-              detail: finalSnapshot.detailPane?.rect ?? null,
-            },
-          }),
+          `${label}: Escape closes Task modal and restores row focus`,
+          modalEscaped === true && focusReturnedOnEscape === true,
+          JSON.stringify({ modalEscaped, focusReturnedOnEscape }),
         );
       },
     );
@@ -3065,7 +3270,12 @@ async function runTasksLayoutChecks(
       context,
       checker,
       label,
-      { viewport, hubTasks, hubDrones: [] },
+      {
+        viewport,
+        hubTasks,
+        hubProjects: createTasksLayoutSeedProjects(),
+        hubDrones: [],
+      },
       async ({ page }) => {
         const ready = await navigateTo(page, "tasks");
         checker.check(
@@ -3076,12 +3286,23 @@ async function runTasksLayoutChecks(
         if (!ready) {
           return;
         }
-        const hintBefore = await waitForVisible(page, "[data-task-select-hint]", 5000);
-        const detailBefore = await page.locator("[data-task-detail]").count();
+        const listVisible = await waitForVisible(
+          page,
+          "[data-tasks-list]",
+          5000,
+        );
+        const fresh = await measureTasksLayout(page);
         checker.check(
-          `${label}: fresh Tasks view has no selected task`,
-          hintBefore && detailBefore === 0,
-          JSON.stringify({ hintBefore, detailCount: detailBefore }),
+          `${label}: fresh Tasks view has a single list and no selected task modal`,
+          listVisible &&
+            fresh.list !== null &&
+            fresh.rows.length > 0 &&
+            fresh.modal === null,
+          JSON.stringify({
+            listVisible,
+            rowCount: fresh.rows.length,
+            modal: fresh.modal,
+          }),
         );
 
         const filterButton = page
@@ -3091,53 +3312,153 @@ async function runTasksLayoutChecks(
         const emptyReady = await waitForCondition(page, async () => {
           const geometry = await readTasksEmptyGeometry(page);
           return geometry.emptyVisible &&
-            geometry.hintVisible &&
-            geometry.empty !== null &&
-            geometry.hint !== null
+            geometry.emptyKind === "filter" &&
+            geometry.empty !== null
             ? geometry
             : null;
         }, 5000, 50);
         const geometry =
           emptyReady ?? (await readTasksEmptyGeometry(page));
+        const filterSnapshot = await measureTasksLayout(page);
         checker.check(
-          `${label}: Closed filter shows empty list copy and no-selection hint`,
+          `${label}: Closed filter shows empty list copy with no list or modal`,
           geometry.emptyVisible &&
-            geometry.hintVisible &&
+            geometry.emptyKind === "filter" &&
             geometry.empty !== null &&
-            geometry.hint !== null &&
-            !geometry.detailExists,
-          JSON.stringify(geometry),
+            !geometry.listExists &&
+            !geometry.modalExists &&
+            filterSnapshot.modal === null,
+          JSON.stringify({ geometry, modal: filterSnapshot.modal }),
         );
         checker.check(
-          `${label}: empty-filter copy sits inside list pane`,
+          `${label}: empty-filter copy sits inside Tasks stage`,
           geometry.empty !== null &&
-            geometry.listPaneClient !== null &&
-            tasksRectInside(geometry.empty, geometry.listPaneClient),
+            geometry.stage !== null &&
+            tasksRectInside(geometry.empty, geometry.stage),
           JSON.stringify({
             empty: geometry.empty,
-            listPane: geometry.listPane,
-            listPaneClient: geometry.listPaneClient,
+            stage: geometry.stage,
           }),
         );
         checker.check(
-          `${label}: no-selection hint sits inside detail pane`,
-          geometry.hint !== null &&
-            geometry.detailPaneClient !== null &&
-            tasksRectInside(geometry.hint, geometry.detailPaneClient),
+          `${label}: empty-filter state has no page overflow`,
+          filterSnapshot.documentOverflow.scrollWidth <=
+            filterSnapshot.viewport.width + 1 &&
+            filterSnapshot.bodyOverflow.scrollWidth <=
+              filterSnapshot.viewport.width + 1 &&
+            filterSnapshot.documentOverflow.scrollHeight <=
+              filterSnapshot.viewport.height + 1 &&
+            filterSnapshot.bodyOverflow.scrollHeight <=
+              filterSnapshot.viewport.height + 1,
           JSON.stringify({
-            hint: geometry.hint,
-            detailPane: geometry.detailPane,
-            detailPaneClient: geometry.detailPaneClient,
+            viewport: filterSnapshot.viewport,
+            documentOverflow: filterSnapshot.documentOverflow,
+            bodyOverflow: filterSnapshot.bodyOverflow,
+          }),
+        );
+
+        const narrow = viewport.width <= NARROW_DRAWER_MAX_WIDTH;
+        const projectFocus = page.locator("[data-project-focus]").first();
+        if (narrow) {
+          await closeNarrowSheetIfOpen(page);
+          await waitForCondition(page, async () =>
+            await page.evaluate(() => {
+              const app = document.querySelector(".app");
+              const header = document.querySelector("header.shell-header");
+              return (
+                app?.getAttribute("data-content-rail") === "closed" &&
+                header !== null &&
+                header.closest("[inert]") === null
+              );
+            }),
+          );
+        }
+        await projectFocus.selectOption(TASKS_LAYOUT_EMPTY_PROJECT_ID);
+        if (narrow) {
+          await page.locator("[data-content-toggle]").first().click();
+          await waitForCondition(page, async () =>
+            await page.evaluate(() => {
+              const app = document.querySelector(".app");
+              const sheet = document.querySelector(".shell-content-sheet");
+              const rail = document.querySelector("#shell-content-rail");
+              if (
+                app?.getAttribute("data-content-rail") !== "open" ||
+                !(sheet instanceof HTMLElement) ||
+                !(rail instanceof HTMLElement)
+              ) {
+                return false;
+              }
+              const style = window.getComputedStyle(sheet);
+              const railStyle = window.getComputedStyle(rail);
+              let translateX = 0;
+              if (railStyle.transform !== "none") {
+                const match = railStyle.transform.match(
+                  /^matrix(3d)?\((.+)\)$/,
+                );
+                const parts =
+                  match?.[2].split(",").map((part) => Number(part)) ?? [];
+                translateX = match?.[1] === "3d" ? parts[12] : parts[4];
+              }
+              return (
+                style.visibility !== "hidden" &&
+                Number(style.opacity) > 0 &&
+                rail.getAttribute("role") === "dialog" &&
+                railStyle.visibility !== "hidden" &&
+                Number.isFinite(translateX) &&
+                Math.abs(translateX) <= 1
+              );
+            }),
+          );
+          await page.waitForTimeout(30);
+        }
+        const scopeReady = await waitForCondition(page, async () => {
+          const geometry = await readTasksEmptyGeometry(page);
+          return geometry.emptyVisible &&
+            geometry.emptyKind === "scope" &&
+            geometry.empty !== null
+            ? geometry
+            : null;
+        }, 5000, 50);
+        const scopeGeometry =
+          scopeReady ?? (await readTasksEmptyGeometry(page));
+        const scopeSnapshot = await measureTasksLayout(page);
+        checker.check(
+          `${label}: empty project scope shows scope empty copy with no list or modal`,
+          scopeGeometry.emptyVisible &&
+            scopeGeometry.emptyKind === "scope" &&
+            scopeGeometry.empty !== null &&
+            !scopeGeometry.listExists &&
+            !scopeGeometry.modalExists &&
+            scopeSnapshot.modal === null,
+          JSON.stringify({
+            geometry: scopeGeometry,
+            modal: scopeSnapshot.modal,
           }),
         );
         checker.check(
-          `${label}: empty-filter copy and no-selection hint do not overlap`,
-          geometry.empty !== null &&
-            geometry.hint !== null &&
-            !tasksRectsIntersect(geometry.empty, geometry.hint),
+          `${label}: empty-scope copy sits inside Tasks stage`,
+          scopeGeometry.empty !== null &&
+            scopeGeometry.stage !== null &&
+            tasksRectInside(scopeGeometry.empty, scopeGeometry.stage),
           JSON.stringify({
-            empty: geometry.empty,
-            hint: geometry.hint,
+            empty: scopeGeometry.empty,
+            stage: scopeGeometry.stage,
+          }),
+        );
+        checker.check(
+          `${label}: empty-scope state has no page overflow`,
+          scopeSnapshot.documentOverflow.scrollWidth <=
+            scopeSnapshot.viewport.width + 1 &&
+            scopeSnapshot.bodyOverflow.scrollWidth <=
+              scopeSnapshot.viewport.width + 1 &&
+            scopeSnapshot.documentOverflow.scrollHeight <=
+              scopeSnapshot.viewport.height + 1 &&
+            scopeSnapshot.bodyOverflow.scrollHeight <=
+              scopeSnapshot.viewport.height + 1,
+          JSON.stringify({
+            viewport: scopeSnapshot.viewport,
+            documentOverflow: scopeSnapshot.documentOverflow,
+            bodyOverflow: scopeSnapshot.bodyOverflow,
           }),
         );
       },

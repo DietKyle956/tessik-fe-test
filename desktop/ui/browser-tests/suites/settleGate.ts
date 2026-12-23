@@ -15,6 +15,7 @@ const WAIT_TIMEOUT_MS = 5000;
 
 const EXPLANATION_ID = "task-settle-gate-reasons";
 const EXPLANATION_HEADING = "Settle is unavailable until these are resolved:";
+const TASK_MODAL = '[data-detail-modal="task"]';
 const BLOCKER_REASON = "Waiting on CORE-7 Ship verification gates";
 const HOLD_REASON = "On hold";
 const ACTIVE_DRONE_REASON = "A Drone is active.";
@@ -164,13 +165,65 @@ async function waitForDetailTitle(
   title: string,
 ): Promise<boolean> {
   const result = await waitForCondition(page, async () => {
-    const detail = page.locator("[data-task-detail]").first();
-    if ((await detail.count()) === 0 || !(await detail.isVisible())) {
-      return false;
-    }
-    return (await detail.innerText()).includes(title);
-  });
+    return await page.evaluate((expectedTitle: string) => {
+      const modal = document.querySelector('[data-detail-modal="task"]');
+      if (!(modal instanceof HTMLElement)) {
+        return false;
+      }
+      const style = window.getComputedStyle(modal);
+      const bounds = modal.getBoundingClientRect();
+      const visible =
+        style.display !== "none" &&
+        style.visibility !== "hidden" &&
+        bounds.width > 0 &&
+        bounds.height > 0;
+      if (!visible) {
+        return false;
+      }
+      if (modal.getAttribute("role") !== "dialog") {
+        return false;
+      }
+      if (modal.getAttribute("aria-modal") !== "true") {
+        return false;
+      }
+      const labelledBy = modal.getAttribute("aria-labelledby");
+      if (labelledBy === null) {
+        return false;
+      }
+      const heading = document.getElementById(labelledBy);
+      if (!(heading instanceof HTMLElement)) {
+        return false;
+      }
+      const detail = modal.querySelector("[data-task-detail]");
+      if (!(detail instanceof HTMLElement)) {
+        return false;
+      }
+      return (
+        heading.tagName === "H2" &&
+        (heading.textContent ?? "").includes(expectedTitle) &&
+        (detail.innerText ?? "").includes(expectedTitle)
+      );
+    }, title);
+  }, 8000);
   return result === true;
+}
+
+async function closeTaskModal(page: Page): Promise<boolean> {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    if ((await page.locator(TASK_MODAL).count()) === 0) {
+      return true;
+    }
+    await page.keyboard.press("Escape");
+    const closed = await waitForCondition(
+      page,
+      async () => (await page.locator(TASK_MODAL).count()) === 0,
+      1500,
+    );
+    if (closed === true) {
+      return true;
+    }
+  }
+  return (await page.locator(TASK_MODAL).count()) === 0;
 }
 
 async function selectFilterTask(
@@ -184,6 +237,7 @@ async function selectFilterTask(
   rowSelected: boolean;
   detailVisible: boolean;
 }> {
+  await closeTaskModal(page);
   await page.locator(`[data-task-filter="${filter}"]`).first().click();
   const filterPressed = await waitForFilterPressed(page, filter);
   const rowVisible = await waitForVisible(
@@ -212,7 +266,7 @@ async function settleButtonState(
   page: Page,
   selector: string,
 ): Promise<SettleButtonState> {
-  const locator = page.locator(selector).first();
+  const locator = page.locator(`${TASK_MODAL} ${selector}`).first();
   const exists = (await locator.count()) > 0;
   if (!exists) {
     return { exists, visible: false, disabled: false, describedBy: null };
@@ -333,7 +387,9 @@ async function reasonText(
   page: Page,
   kind: string,
 ): Promise<string | null> {
-  const locator = page.locator(`[data-task-settle-reason="${kind}"]`).first();
+  const locator = page
+    .locator(`${TASK_MODAL} [data-task-settle-reason="${kind}"]`)
+    .first();
   if ((await locator.count()) === 0) {
     return null;
   }
@@ -342,7 +398,7 @@ async function reasonText(
 
 async function settleReasonKinds(page: Page): Promise<string[]> {
   return await page
-    .locator("[data-task-settle-reason]")
+    .locator(`${TASK_MODAL} [data-task-settle-reason]`)
     .evaluateAll((elements) =>
       elements.map(
         (element) => element.getAttribute("data-task-settle-reason") ?? "",
@@ -408,17 +464,20 @@ async function checkIsolatedGate(
     `aria-describedby=${JSON.stringify(buttons.dropped.describedBy)}`,
   );
   checker.check(
-    `${label}: explanation element exists`,
+    `${label}: explanation element exists inside Task modal`,
     await page.evaluate(
-      (id) => document.getElementById(id) !== null,
+      (id) =>
+        document
+          .getElementById(id)
+          ?.closest('[data-detail-modal="task"]') !== null,
       EXPLANATION_ID,
     ),
   );
   checker.check(
-    `${label}: explanation visible`,
+    `${label}: explanation visible inside Task modal`,
     await waitForVisible(
       page,
-      `#${EXPLANATION_ID}[data-task-settle-explanation][data-task-settle-gate="blocked"]`,
+      `${TASK_MODAL} #${EXPLANATION_ID}[data-task-settle-explanation][data-task-settle-gate="blocked"]`,
     ),
   );
   const kinds = await waitForSettleReasonKinds(page, [expectedReasonKind]);
@@ -511,15 +570,18 @@ export const settleGateSuite: BrowserSuite = {
           `aria-describedby=${JSON.stringify(buttons.dropped.describedBy)}`,
         );
         checker.check(
-          "blocked-gate: explanation target element exists",
+          "blocked-gate: explanation target element exists inside Task modal",
           await page.evaluate(
-            (id) => document.getElementById(id) !== null,
+            (id) =>
+              document
+                .getElementById(id)
+                ?.closest('[data-detail-modal="task"]') !== null,
             EXPLANATION_ID,
           ),
         );
 
         const explanationSelector =
-          `#${EXPLANATION_ID}[data-task-settle-explanation][data-task-settle-gate="blocked"]`;
+          `${TASK_MODAL} #${EXPLANATION_ID}[data-task-settle-explanation][data-task-settle-gate="blocked"]`;
         checker.check(
           "blocked-gate: explanation visible before pointer move",
           await waitForVisible(page, explanationSelector),
@@ -647,7 +709,10 @@ export const settleGateSuite: BrowserSuite = {
         );
         checker.check(
           "ready-ungated: no settle explanation element",
-          await waitForAbsent(page, "[data-task-settle-explanation]"),
+          await waitForAbsent(
+            page,
+            `${TASK_MODAL} [data-task-settle-explanation]`,
+          ),
           "data-task-settle-explanation still present",
         );
       },
@@ -775,12 +840,21 @@ export const settleGateSuite: BrowserSuite = {
           "activeDrone",
         );
 
-        await page.locator("[data-task-cancel-drone]").first().click();
+        await page
+          .locator(`${TASK_MODAL} [data-task-cancel-drone]`)
+          .first()
+          .click();
         checker.check(
           "drone-recovery: cancel confirmation visible",
-          await waitForVisible(page, "[data-task-cancel-drone-confirm]"),
+          await waitForVisible(
+            page,
+            `${TASK_MODAL} [data-task-cancel-drone-confirm]`,
+          ),
         );
-        await page.locator("[data-task-cancel-drone-confirm]").first().click();
+        await page
+          .locator(`${TASK_MODAL} [data-task-cancel-drone-confirm]`)
+          .first()
+          .click();
 
         const readySelection = await selectFilterTask(
           page,
@@ -809,7 +883,7 @@ export const settleGateSuite: BrowserSuite = {
           page,
           async () => {
             const explanationCount = await page
-              .locator("[data-task-settle-explanation]")
+              .locator(`${TASK_MODAL} [data-task-settle-explanation]`)
               .count();
             if (explanationCount !== 0) {
               return false;
@@ -910,16 +984,20 @@ export const settleGateSuite: BrowserSuite = {
         );
         checker.check(
           "terminal-no-actions: task actions absent",
-          await waitForAbsent(page, "[data-task-actions]"),
+          await waitForAbsent(page, `${TASK_MODAL} [data-task-actions]`),
           "[data-task-actions] present",
         );
         checker.check(
           "terminal-no-actions: settle done button absent",
-          (await page.locator("[data-task-settle-done]").count()) === 0,
+          (await page
+            .locator(`${TASK_MODAL} [data-task-settle-done]`)
+            .count()) === 0,
         );
         checker.check(
           "terminal-no-actions: settle dropped button absent",
-          (await page.locator("[data-task-settle-dropped]").count()) === 0,
+          (await page
+            .locator(`${TASK_MODAL} [data-task-settle-dropped]`)
+            .count()) === 0,
         );
       },
     );

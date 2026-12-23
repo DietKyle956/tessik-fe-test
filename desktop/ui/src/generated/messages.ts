@@ -371,7 +371,6 @@ export const MESSAGE_IDS = [
   "tasks.blocked",
   "tasks.cards.empty",
   "tasks.cards.region",
-  "tasks.detail.back",
   "tasks.detail.region",
   "tasks.drones.attempt",
   "tasks.drones.empty",
@@ -418,9 +417,10 @@ export const MESSAGE_IDS = [
   "tasks.link.replaces",
   "tasks.link.unknown",
   "tasks.list.empty",
+  "tasks.list.label",
   "tasks.list.region",
-  "tasks.list.selectHint",
   "tasks.loading",
+  "tasks.modal.close",
   "tasks.overview.activeDrone",
   "tasks.overview.children",
   "tasks.overview.curvedReadOnly",
@@ -844,7 +844,6 @@ export type MessageParams = {
   "tasks.blocked": Record<never, never>;
   "tasks.cards.empty": Record<never, never>;
   "tasks.cards.region": Record<never, never>;
-  "tasks.detail.back": Record<never, never>;
   "tasks.detail.region": Record<never, never>;
   "tasks.drones.attempt": { "number": string | number };
   "tasks.drones.empty": Record<never, never>;
@@ -891,9 +890,10 @@ export type MessageParams = {
   "tasks.link.replaces": Record<never, never>;
   "tasks.link.unknown": Record<never, never>;
   "tasks.list.empty": Record<never, never>;
+  "tasks.list.label": Record<never, never>;
   "tasks.list.region": Record<never, never>;
-  "tasks.list.selectHint": Record<never, never>;
   "tasks.loading": Record<never, never>;
+  "tasks.modal.close": Record<never, never>;
   "tasks.overview.activeDrone": Record<never, never>;
   "tasks.overview.children": Record<never, never>;
   "tasks.overview.curvedReadOnly": Record<never, never>;
@@ -1317,7 +1317,6 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "tasks.blocked": "Blocked",
     "tasks.cards.empty": "No Cards for this Task.",
     "tasks.cards.region": "Task Cards",
-    "tasks.detail.back": "Back to tasks",
     "tasks.detail.region": "Task detail",
     "tasks.drones.attempt": "Attempt {number}",
     "tasks.drones.empty": "No Drone attempts yet.",
@@ -1364,9 +1363,10 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "tasks.link.replaces": "Replaces",
     "tasks.link.unknown": "Unknown Task",
     "tasks.list.empty": "No tasks match this filter.",
+    "tasks.list.label": "Tasks",
     "tasks.list.region": "Task list",
-    "tasks.list.selectHint": "Select a Task to see its details.",
     "tasks.loading": "Loading Tasks...",
+    "tasks.modal.close": "Close Task",
     "tasks.overview.activeDrone": "A Drone is active.",
     "tasks.overview.children": "Children",
     "tasks.overview.curvedReadOnly": "Curved owns the fields on this Task. They are read-only here.",

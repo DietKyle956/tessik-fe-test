@@ -1,19 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import type {
+  KeyboardEvent as ReactKeyboardEvent,
+  RefObject,
+} from "react";
 
 import { useModalFocus } from "../a11y/modalFocus";
 import type { CardSnapshot } from "../contract/generated";
-import { isEditableTarget } from "../lib/keyboard";
 import { deriveCardKind } from "../cards/cardModel";
+import CardDetailModal from "../cards/CardDetailModal";
 import type {
   ArtifactPayload,
   CardCheckStatus,
+  CardDataSource,
+  CardEffectIntent,
   CardEvidence,
   CardPicture,
 } from "../cards/cardWire";
 import { formatMessage, getMessage, type MessageId } from "../generated/messages";
 import { formatDate, formatTime } from "../lib/format";
 import { speakerLabel } from "../lib/speakership";
+import { DetailModal } from "../shell/DetailModal";
+import { RailRow } from "../shell/RailRow";
 import { reconcileTaskViewSelection } from "../shell/navigationTarget";
 import { normalizeProjectFocus, type ProjectOption } from "../shell/shellData";
 import {
@@ -143,8 +150,8 @@ export interface TaskDetailChromeProps {
   dropReason?: string;
   steerMessage?: string;
   dropConfirmOpen?: boolean;
-  onBack?: () => void;
   onTabChange?: (tab: TaskTab) => void;
+  onOpenCard?: (cardId: string, trigger: HTMLElement | null) => void;
   onSelectTask?: (taskId: string) => void;
   onTimelineRetry?: () => void;
   onToggleCardsHistory?: () => void;
@@ -168,6 +175,7 @@ export interface TasksStageProps {
   projects: readonly ProjectOption[];
   projectFocus: string | null;
   dataSource?: TaskDataSource | null;
+  cardDataSource?: CardDataSource | null;
   viewState?: TasksViewState;
   onViewStateChange?: (patch: Partial<TasksViewState>) => void;
   initialFilter?: TaskFilter;
@@ -179,6 +187,13 @@ export interface TasksStageProps {
   error?: boolean;
   onRetry?: () => void;
   onAnnounce?: (message: string) => void;
+  onCardDetail?: (card: CardSnapshot) => void;
+  onCardEffect?: (intent: CardEffectIntent) => void;
+  onInsertDraft?: (text: string) => void;
+  onOpenExternalLink?: (url: string) => void;
+  onOpenProject?: (projectId: string) => void;
+  onOpenTask?: (taskId: string) => void;
+  onOpenDrone?: (droneId: string) => void;
 }
 
 function nonEmpty(value: string | null | undefined): string | null {
@@ -850,7 +865,13 @@ function TimelinePanel({
   );
 }
 
-function TaskCardItem({ card }: { card: CardSnapshot }) {
+function TaskCardItem({
+  card,
+  onOpenCard,
+}: {
+  card: CardSnapshot;
+  onOpenCard?: (cardId: string, trigger: HTMLElement | null) => void;
+}) {
   return (
     <li
       className="tasks-card-item"
@@ -858,18 +879,25 @@ function TaskCardItem({ card }: { card: CardSnapshot }) {
       data-task-card-id={card.id}
       data-card-status={String(card.status)}
     >
-      <span
-        className="tasks-chip"
-        data-card-kind={deriveCardKind(card)}
+      <button
+        type="button"
+        className="tasks-card-button"
+        data-task-card-row={card.id}
+        onClick={(event) => onOpenCard?.(card.id, event.currentTarget)}
       >
-        {getMessage(
-          deriveCardKind(card) === "decision"
-            ? "cards.kind.decision"
-            : "cards.kind.note",
-        )}
-      </span>
-      <span className="tasks-card-title">{card.title}</span>
-      <span className="tasks-meta">{cardStatusLabel(card)}</span>
+        <span
+          className="tasks-chip"
+          data-card-kind={deriveCardKind(card)}
+        >
+          {getMessage(
+            deriveCardKind(card) === "decision"
+              ? "cards.kind.decision"
+              : "cards.kind.note",
+          )}
+        </span>
+        <span className="tasks-card-title">{card.title}</span>
+        <span className="tasks-meta">{cardStatusLabel(card)}</span>
+      </button>
     </li>
   );
 }
@@ -879,11 +907,13 @@ function CardsPanel({
   cards,
   historyOpen,
   onToggleHistory,
+  onOpenCard,
 }: {
   task: TaskRecord;
   cards: readonly CardSnapshot[];
   historyOpen: boolean;
   onToggleHistory?: () => void;
+  onOpenCard?: (cardId: string, trigger: HTMLElement | null) => void;
 }) {
   const scoped = getTaskScopedCards(task.id, cards);
   if (scoped.open.length === 0 && scoped.history.length === 0) {
@@ -910,7 +940,7 @@ function CardsPanel({
       {scoped.open.length > 0 ? (
         <ul className="tasks-cards-list" data-task-cards-open="">
           {scoped.open.map((card) => (
-            <TaskCardItem key={card.id} card={card} />
+            <TaskCardItem key={card.id} card={card} onOpenCard={onOpenCard} />
           ))}
         </ul>
       ) : null}
@@ -929,7 +959,7 @@ function CardsPanel({
         <>
           <ul className="tasks-cards-list" data-task-cards-history="">
             {scoped.history.map((card) => (
-              <TaskCardItem key={card.id} card={card} />
+              <TaskCardItem key={card.id} card={card} onOpenCard={onOpenCard} />
             ))}
           </ul>
           {scoped.history.length === 0 ? (
@@ -1452,8 +1482,8 @@ export function TaskDetailChrome({
   dropReason = "",
   steerMessage = "",
   dropConfirmOpen = false,
-  onBack,
   onTabChange,
+  onOpenCard,
   onSelectTask,
   onTimelineRetry,
   onToggleCardsHistory,
@@ -1541,19 +1571,17 @@ export function TaskDetailChrome({
       aria-label={getMessage("tasks.detail.region")}
     >
       <header className="tasks-detail-header">
-        <button
-          type="button"
-          className="tasks-button tasks-back"
-          data-task-back=""
-          onClick={() => onBack?.()}
-        >
-          {getMessage("tasks.detail.back")}
-        </button>
         <div className="tasks-detail-identity">
           <span className="tasks-key" data-task-detail-key="">
             {task.key}
           </span>
-          <h2 className="tasks-detail-title">{task.title}</h2>
+          <h2
+            id={`task-title-${task.id}`}
+            className="tasks-detail-title"
+            aria-label={task.title}
+          >
+            {task.title}
+          </h2>
           <span className="tasks-chip" data-task-detail-status={task.status}>
             {statusLabel(task.status)}
           </span>
@@ -1613,6 +1641,7 @@ export function TaskDetailChrome({
             cards={cards}
             historyOpen={cardsHistoryOpen}
             onToggleHistory={onToggleCardsHistory}
+            onOpenCard={onOpenCard}
           />
         ) : (
           <DronesPanel
@@ -1654,6 +1683,31 @@ export function TaskDetailChrome({
   );
 }
 
+export interface TaskDetailModalProps extends TaskDetailChromeProps {
+  onClose: () => void;
+  returnFocusRef?: RefObject<HTMLElement | null>;
+}
+
+export function TaskDetailModal({
+  onClose,
+  returnFocusRef,
+  ...chromeProps
+}: TaskDetailModalProps) {
+  return (
+    <DetailModal
+      open={true}
+      labelledById={`task-title-${chromeProps.task.id}`}
+      closeLabel={getMessage("tasks.modal.close")}
+      onClose={onClose}
+      returnFocusRef={returnFocusRef}
+      dataModal="task"
+      height="fill"
+    >
+      <TaskDetailChrome {...chromeProps} />
+    </DetailModal>
+  );
+}
+
 export default function TasksStage({
   tasks,
   drones,
@@ -1661,6 +1715,7 @@ export default function TasksStage({
   projects,
   projectFocus,
   dataSource = null,
+  cardDataSource = null,
   viewState,
   onViewStateChange,
   initialFilter = "ready",
@@ -1672,6 +1727,13 @@ export default function TasksStage({
   error = false,
   onRetry,
   onAnnounce,
+  onCardDetail,
+  onCardEffect,
+  onInsertDraft,
+  onOpenExternalLink,
+  onOpenProject,
+  onOpenTask,
+  onOpenDrone,
 }: TasksStageProps) {
   const focus = normalizeProjectFocus(projectFocus);
   const [localViewState, setLocalViewState] = useState<TasksViewState>(() => {
@@ -1709,6 +1771,10 @@ export default function TasksStage({
   const [dropConfirmOpen, setDropConfirmOpen] = useState(
     initialDropConfirmOpen,
   );
+  const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
+  const cardModalReturnFocusRef = useRef<HTMLElement | null>(null);
+  const taskModalReturnFocusRef = useRef<HTMLElement | null>(null);
+  const rowRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const [timelineEntries, setTimelineEntries] = useState<
     readonly TaskTimelineEntry[]
   >([]);
@@ -1779,6 +1845,14 @@ export default function TasksStage({
     [visibleTasks, selectedTaskId],
   );
 
+  const selectedCard = useMemo(
+    () =>
+      selectedCardId === null
+        ? null
+        : cards.find((card) => card.id === selectedCardId) ?? null,
+    [cards, selectedCardId],
+  );
+
   const selectedSettleGate = useMemo(
     () =>
       selectedTask === null
@@ -1789,6 +1863,7 @@ export default function TasksStage({
 
   const clearSelectionState = useCallback(() => {
     timelineRequestRef.current += 1;
+    setSelectedCardId(null);
     setActionError(null);
     setSettleSummary("");
     setDropReason("");
@@ -1858,11 +1933,16 @@ export default function TasksStage({
     ],
   );
 
+  useEffect(() => {
+    setSelectedCardId(null);
+  }, [selectedTaskId]);
+
   const handleSelectTask = useCallback(
     (taskId: string) => {
       if (!tasks.some((task) => task.id === taskId)) {
         return;
       }
+      taskModalReturnFocusRef.current = rowRefs.current.get(taskId) ?? null;
       clearSelectionState();
       applyViewPatch({ selectedTaskId: taskId, activeTab: "overview" });
     },
@@ -1876,63 +1956,26 @@ export default function TasksStage({
     [applyViewPatch],
   );
 
-  const handleBack = useCallback(() => {
-    const closedTaskId = selectedTaskId;
+  const handleCloseTask = useCallback(() => {
     clearSelectionState();
     applyViewPatch({ selectedTaskId: null, activeTab: "overview" });
-    if (closedTaskId === null || typeof document === "undefined") {
-      return;
-    }
-    const restoreFocus = () => {
-      if (!mountedRef.current) {
-        return;
-      }
-      const buttons = document.querySelectorAll<HTMLButtonElement>(
-        "button[data-task-id]",
-      );
-      for (const button of Array.from(buttons)) {
-        if (button.dataset.taskId === closedTaskId) {
-          try {
-            button.focus();
-          } catch {
-            // Focus restoration is best-effort.
-          }
-          return;
-        }
-      }
-    };
-    if (typeof requestAnimationFrame === "function") {
-      requestAnimationFrame(restoreFocus);
-    } else if (typeof setTimeout === "function") {
-      setTimeout(restoreFocus, 0);
-    } else {
-      restoreFocus();
-    }
-  }, [clearSelectionState, selectedTaskId, applyViewPatch]);
+  }, [clearSelectionState, applyViewPatch]);
 
-  useEffect(() => {
-    if (selectedTaskId === null || typeof document === "undefined") {
-      return;
-    }
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") {
-        return;
-      }
-      if (isEditableTarget(event.target)) {
-        return;
-      }
-      if (dropConfirmOpen) {
-        return;
-      }
-      event.preventDefault();
-      event.stopPropagation();
-      handleBack();
-    };
-    document.addEventListener("keydown", handleEscape);
-    return () => {
-      document.removeEventListener("keydown", handleEscape);
-    };
-  }, [selectedTaskId, dropConfirmOpen, handleBack]);
+  const handleOpenCard = useCallback(
+    (cardId: string, trigger: HTMLElement | null) => {
+      cardModalReturnFocusRef.current = trigger;
+      setSelectedCardId(cardId);
+    },
+    [],
+  );
+
+  const handleCloseCardModal = useCallback(() => {
+    setSelectedCardId(null);
+  }, []);
+
+  const handleCardActionComplete = useCallback(() => {
+    setSelectedCardId(null);
+  }, []);
 
   useEffect(() => {
     if (selectedTaskId === null || activeTab !== "timeline") {
@@ -2449,40 +2492,36 @@ export default function TasksStage({
   }
 
   return (
-    <div className="tasks-stage" data-tasks-stage="">
-      <div
-        className="tasks-filters"
-        role="group"
-        aria-label={getMessage("tasks.filter.label")}
-      >
-        {TASK_FILTERS.map((nextFilter) => (
-          <button
-            key={nextFilter}
-            type="button"
-            className={`tasks-filter${
-              filter === nextFilter ? " tasks-filter-active" : ""
-            }`}
-            data-task-filter={nextFilter}
-            aria-pressed={filter === nextFilter}
-            onClick={() => handleFilterChange(nextFilter)}
-          >
-            <span className="tasks-filter-label">
-              {getMessage(FILTER_LABEL_IDS[nextFilter])}
-            </span>
-            <span
-              className="tasks-filter-count"
-              data-task-filter-count={filterCounts[nextFilter]}
+    <>
+      <div className="tasks-stage" data-tasks-stage="">
+        <div
+          className="tasks-filters"
+          role="group"
+          aria-label={getMessage("tasks.filter.label")}
+        >
+          {TASK_FILTERS.map((nextFilter) => (
+            <button
+              key={nextFilter}
+              type="button"
+              className={`tasks-filter${
+                filter === nextFilter ? " tasks-filter-active" : ""
+              }`}
+              data-task-filter={nextFilter}
+              aria-pressed={filter === nextFilter}
+              onClick={() => handleFilterChange(nextFilter)}
             >
-              {filterCounts[nextFilter]}
-            </span>
-          </button>
-        ))}
-      </div>
-      <aside
-        className="tasks-list-pane"
-        data-tasks-list-pane=""
-        aria-label={getMessage("tasks.list.region")}
-      >
+              <span className="tasks-filter-label">
+                {getMessage(FILTER_LABEL_IDS[nextFilter])}
+              </span>
+              <span
+                className="tasks-filter-count"
+                data-task-filter-count={filterCounts[nextFilter]}
+              >
+                {filterCounts[nextFilter]}
+              </span>
+            </button>
+          ))}
+        </div>
         {scopedTasks.length === 0 ? (
           <p
             className="shell-stage-empty"
@@ -2503,105 +2542,100 @@ export default function TasksStage({
           <ul
             className="tasks-list"
             data-tasks-list=""
-            aria-label={getMessage("tasks.list.region")}
+            aria-label={getMessage("tasks.list.label")}
           >
             {visibleTasks.map((task) => {
               const selected = task.id === selectedTaskId;
-              const readiness = deriveTaskReadiness(task, tasks, drones);
               const filterState = classifyTaskFilter(task, tasks, drones);
               return (
-                <li key={task.id} className="tasks-list-item">
-                  <button
-                    type="button"
-                    className={`tasks-list-button${
-                      selected ? " tasks-list-button-selected" : ""
-                    }`}
-                    data-task-id={task.id}
-                    data-task-key={task.key}
-                    data-task-status={task.status}
-                    data-task-filter-state={filterState}
-                    data-task-selected={selected ? "" : undefined}
-                    aria-current={selected ? "true" : undefined}
-                    onClick={() => handleSelectTask(task.id)}
-                  >
-                    <span className="tasks-list-key" data-task-list-key="">
-                      {task.key}
-                    </span>
-                    <span className="tasks-list-title">{task.title}</span>
-                    <span className="tasks-list-chips">
-                      <span className="tasks-chip" data-task-status-chip="">
-                        {statusLabel(task.status)}
-                      </span>
-                      {task.status === "open" && readiness.ready ? (
-                        <span
-                          className="tasks-chip tasks-chip-ready"
-                          data-task-readiness-chip=""
-                        >
-                          {getMessage("tasks.ready")}
-                        </span>
-                      ) : task.status === "open" && readiness.blocked ? (
-                        <span
-                          className="tasks-chip tasks-chip-blocked"
-                          data-task-readiness-chip=""
-                        >
-                          {getMessage("tasks.blocked")}
-                        </span>
-                      ) : null}
-                    </span>
-                  </button>
-                </li>
+                <RailRow
+                  key={task.id}
+                  title={task.title}
+                  statusLabel={getMessage(FILTER_LABEL_IDS[filterState])}
+                  statusKind={filterState}
+                  current={selected}
+                  onSelect={() => handleSelectTask(task.id)}
+                  rowRef={(node) => {
+                    if (node === null) {
+                      rowRefs.current.delete(task.id);
+                    } else {
+                      rowRefs.current.set(task.id, node);
+                    }
+                  }}
+                  dataAttributes={{
+                    "data-task-id": task.id,
+                    "data-task-key": task.key,
+                    "data-task-status": task.status,
+                    "data-task-filter-state": filterState,
+                    "data-task-selected": selected ? "" : undefined,
+                  }}
+                />
               );
             })}
           </ul>
         )}
-      </aside>
-      <div className="tasks-detail-pane" data-tasks-detail-pane="">
-        {selectedTask === null ? (
-          <p
-            className="shell-stage-empty tasks-select-hint"
-            data-task-select-hint=""
-          >
-            {getMessage("tasks.list.selectHint")}
-          </p>
-        ) : (
-          <TaskDetailChrome
-            task={selectedTask}
-            allTasks={tasks}
-            drones={drones}
-            cards={cards}
-            projects={projects}
-            activeTab={activeTab}
-            timeline={timelineEntries}
-            timelineLoading={timelineLoading}
-            timelineError={timelineError}
-            cardsHistoryOpen={cardsHistoryOpen}
-            transcripts={transcripts}
-            artifactUrls={artifactUrls}
-            actionPending={actionPending}
-            actionError={actionError}
-            settleSummary={settleSummary}
-            dropReason={dropReason}
-            steerMessage={steerMessage}
-            dropConfirmOpen={dropConfirmOpen}
-            onBack={handleBack}
-            onTabChange={handleTabChange}
-            onSelectTask={handleSelectTask}
-            onTimelineRetry={handleTimelineRetry}
-            onToggleCardsHistory={handleToggleCardsHistory}
-            onTranscriptToggle={handleTranscriptToggle}
-            onTranscriptRetry={handleTranscriptRetry}
-            onSettleSummaryChange={setSettleSummary}
-            onDropReasonChange={setDropReason}
-            onSteerMessageChange={setSteerMessage}
-            onSettleDone={handleSettleDone}
-            onSettleDropped={handleSettleDropped}
-            onDropCancel={handleDropCancel}
-            onDropConfirm={handleDropConfirm}
-            onSteerSubmit={handleSteerSubmit}
-            onCancelDrone={handleCancelDrone}
-          />
-        )}
       </div>
-    </div>
+      {selectedTask !== null ? (
+        <TaskDetailModal
+          task={selectedTask}
+          allTasks={tasks}
+          drones={drones}
+          cards={cards}
+          projects={projects}
+          activeTab={activeTab}
+          timeline={timelineEntries}
+          timelineLoading={timelineLoading}
+          timelineError={timelineError}
+          cardsHistoryOpen={cardsHistoryOpen}
+          transcripts={transcripts}
+          artifactUrls={artifactUrls}
+          actionPending={actionPending}
+          actionError={actionError}
+          settleSummary={settleSummary}
+          dropReason={dropReason}
+          steerMessage={steerMessage}
+          dropConfirmOpen={dropConfirmOpen}
+          onClose={handleCloseTask}
+          returnFocusRef={taskModalReturnFocusRef}
+          onTabChange={handleTabChange}
+          onOpenCard={handleOpenCard}
+          onSelectTask={handleSelectTask}
+          onTimelineRetry={handleTimelineRetry}
+          onToggleCardsHistory={handleToggleCardsHistory}
+          onTranscriptToggle={handleTranscriptToggle}
+          onTranscriptRetry={handleTranscriptRetry}
+          onSettleSummaryChange={setSettleSummary}
+          onDropReasonChange={setDropReason}
+          onSteerMessageChange={setSteerMessage}
+          onSettleDone={handleSettleDone}
+          onSettleDropped={handleSettleDropped}
+          onDropCancel={handleDropCancel}
+          onDropConfirm={handleDropConfirm}
+          onSteerSubmit={handleSteerSubmit}
+          onCancelDrone={handleCancelDrone}
+        />
+      ) : null}
+      {selectedTask !== null && selectedCard !== null ? (
+        <CardDetailModal
+          card={selectedCard}
+          historyMode={String(selectedCard.status) !== "open"}
+          projects={projects}
+          tasks={tasks}
+          drones={drones}
+          dataSource={cardDataSource}
+          onClose={handleCloseCardModal}
+          returnFocusRef={cardModalReturnFocusRef}
+          onCardDetail={onCardDetail}
+          onCardEffect={onCardEffect}
+          onInsertDraft={onInsertDraft}
+          onAnnounce={onAnnounce}
+          onOpenExternalLink={onOpenExternalLink}
+          onOpenProject={onOpenProject}
+          onOpenTask={onOpenTask}
+          onOpenDrone={onOpenDrone}
+          onActionComplete={handleCardActionComplete}
+        />
+      ) : null}
+    </>
   );
 }

@@ -1247,15 +1247,22 @@
       "area": "tasks",
       "title": "Make the Tasks rail a list and open Task detail in the shared modal",
       "user_visible_behavior": "Opening Tasks shows the existing Ready, Active, Blocked, and Closed filters and Project focus above a compact rail list of shared rows with a title and minimal status affordance (Ready, Blocked, Active, Closed). Selecting a row or pressing Enter or Space opens the shared detail modal hosting the existing Task detail (header, key, title, status, Overview/Timeline/Cards/Drones tabs, task cards list, Settle gate, and Settle, Steer, and Cancel Drone actions) with sticky actions reachable. Drop confirmation and cancel-drone confirmation nest above the Task modal; selecting a Card in the Cards tab opens the Card detail modal above the Task modal; closing clears the selection and returns focus to the task row. The inline two-pane detail, select hint, and Back control are removed while empty-filter and empty-scope messages remain in the rail.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Extract the Task detail so it renders inside the shared modal and a nested modal, with component and hook-dispatcher tests covering tabs, Settle gate and disabled explanations, Settle, Steer, and Cancel Drone actions, and selection clearing on close; retire two-pane and Back-only assertions.",
         "Update the task-detail-layout and settle-gate browser suites to open Task detail from rail rows at 1280x800 and 1600x900, asserting row title and status affordance, modal tabs and sticky actions, nested drop and cancel-drone confirmations, and focus return to the task row on close.",
         "Verify the Cards tab inside the Task modal opens the Card detail modal on top, closing only the topmost modal first, and that filters, empty-filter and empty-scope states, readiness classification, and Project-focus reconciliation still behave as before.",
         "Run ./init.sh with drift checks, strict TypeScript, Bun tests, and the built-UI browser suite passing with clean axe scans and zero console or page errors."
       ],
-      "evidence": [],
-      "notes": "Blocked by: fe-055 (Make the Cards rail a docked list with a shared Card detail modal). Source: spec/2026-12-23-docked-content-rail-and-detail-modal.md (Tasks list and modal). Reuses the shared rail row and detail modal and the Card modal from fe-055."
+      "evidence": [
+        "[2026-12-23T17:06:33Z] cd desktop/ui && bun run verify:drift: tokens/messages up to date, bridge 6222f5067de66bfbf75117968d11268efe50c261b20075cac8795fad2f654b95, contract mirror 80 files",
+        "[2026-12-23T17:06:33Z] cd desktop/ui && bun run typecheck: strict tsc exit 0",
+        "[2026-12-23T17:06:33Z] cd desktop/ui && bun test: 1457 pass / 0 fail across 69 files (364217 expect calls)",
+        "[2026-12-23T17:06:33Z] cd desktop/ui && TESSIK_BROWSER_SUITE=task-detail-layout bun run test:browser: 248/248 checks, 0 failures; axe clean on rail and Task modal at 1024x768/1280x800/1440x900/1600x900; nested drop/cancel/Card modal and focus-return checks pass",
+        "[2026-12-23T17:06:33Z] cd desktop/ui && TESSIK_BROWSER_SUITE=settle-gate bun run test:browser: 110/110 checks, 0 failures",
+        "[2026-12-23T17:06:33Z] ./init.sh: drift gates green, strict tsc exit 0, 1457 Bun tests pass / 0 fail, built-UI browser suite 3552/3552 checks across 20 suites, verify-state all checks passed"
+      ],
+      "notes": "Blocked by: fe-055 (Make the Cards rail a docked list with a shared Card detail modal). Source: spec/2026-12-23-docked-content-rail-and-detail-modal.md (Tasks list and modal). Reuses the shared rail row and detail modal and the Card modal from fe-055.\n[2026-12-23T16:44:15Z] Session 069: implement Tasks rail list and shared Task detail modal with nested Card modal.\n[2026-12-23T17:06:33Z] Session 069: implemented Tasks rail list and shared Task detail modal with reusable nested Card modal; updated all affected tests and suites."
     },
     {
       "id": "fe-058",

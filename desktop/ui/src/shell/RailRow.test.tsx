@@ -80,6 +80,44 @@ describe("RailRow", () => {
     );
   });
 
+  test("omits the type chip when typeLabel is not provided", () => {
+    const markup = renderRow({ typeLabel: undefined });
+
+    expect(markup).toContain(
+      '<span class="rail-row-title">Quartz migration</span>',
+    );
+    expect(markup).not.toContain("rail-row-type");
+    expect(markup).not.toContain(">Card<");
+    expect(markup).toContain(
+      'class="rail-row-status rail-row-status-default" data-rail-status="default">In progress</span>',
+    );
+  });
+
+  test("omits the type and status chips when both labels are absent", () => {
+    const markup = renderRow({
+      typeLabel: undefined,
+      statusLabel: undefined,
+    });
+
+    expect(markup).toContain(
+      '<span class="rail-row-title">Quartz migration</span>',
+    );
+    expect(markup).toContain('<span class="rail-row-meta"></span>');
+    expect(markup).not.toContain("rail-row-type");
+    expect(markup).not.toContain("rail-row-status");
+    expect(markup).not.toContain("data-rail-status");
+    expect(markup).not.toContain("In progress");
+  });
+
+  test("omits empty type and status labels", () => {
+    const markup = renderRow({ typeLabel: "", statusLabel: "" });
+
+    expect(markup).toContain('<span class="rail-row-meta"></span>');
+    expect(markup).not.toContain("rail-row-type");
+    expect(markup).not.toContain("rail-row-status");
+    expect(markup).not.toContain("data-rail-status");
+  });
+
   test("applies extra data attributes but core rail attributes win", () => {
     const markup = renderRow({
       current: false,

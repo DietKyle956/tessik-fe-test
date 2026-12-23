@@ -419,7 +419,25 @@ async function waitForDetailTitle(
   title: string,
 ): Promise<boolean> {
   const result = await waitForCondition(page, async () => {
-    const detail = page.locator("[data-task-detail]").first();
+    const modal = page.locator('[data-detail-modal="task"]').first();
+    if ((await modal.count()) === 0 || !(await modal.isVisible())) {
+      return false;
+    }
+    if (
+      (await modal.getAttribute("role")) !== "dialog" ||
+      (await modal.getAttribute("aria-modal")) !== "true"
+    ) {
+      return false;
+    }
+    const labelledBy = await modal.getAttribute("aria-labelledby");
+    if (labelledBy === null || labelledBy.length === 0) {
+      return false;
+    }
+    const heading = modal.locator(`h2[id="${labelledBy}"]`).first();
+    if ((await heading.count()) === 0 || !(await heading.isVisible())) {
+      return false;
+    }
+    const detail = modal.locator("[data-task-detail]").first();
     if ((await detail.count()) === 0 || !(await detail.isVisible())) {
       return false;
     }

@@ -2075,14 +2075,9 @@ body {
   max-height: 100%;
   min-height: 0;
   margin: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(200px, 1fr) minmax(0, 1fr);
-  grid-template-areas:
-    "filters"
-    "list"
-    "detail";
-  gap: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
   padding: var(--space-4);
   overflow: hidden;
   background: var(--surface-panel);
@@ -2094,83 +2089,12 @@ body {
   line-height: var(--line-height-body);
 }
 
-.tasks-list-pane,
-.tasks-detail-pane {
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.tasks-list-pane {
-  grid-area: list;
-  width: 100%;
-  min-width: 0;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  scrollbar-gutter: stable;
-  padding: 0 0 var(--space-3);
-  background: transparent;
-  border: none;
-  border-radius: 0;
-}
-
-.tasks-detail-pane {
-  grid-area: detail;
-  min-width: 0;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  scrollbar-gutter: stable;
-  padding: var(--space-3) 0 0;
-  border-top: var(--border-width) solid var(--border-subtle);
-}
-
 .tasks-filters {
-  grid-area: filters;
+  flex: 0 0 auto;
   min-width: 0;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-}
-
-@container shell-stage-body (min-width: 560px) {
-  .tasks-stage {
-    grid-template-columns: minmax(240px, 36%) minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-    grid-template-areas:
-      "filters detail"
-      "list detail";
-    padding: var(--space-3) 0;
-  }
-
-  .tasks-filters {
-    padding: 0 var(--space-2);
-  }
-
-  .tasks-list-pane {
-    padding: 0 var(--space-2);
-  }
-
-  .tasks-detail-pane {
-    padding: 0 0 0 var(--space-2);
-    border-top: none;
-    border-left: var(--border-width) solid var(--border-subtle);
-  }
-
-  .tasks-back {
-    display: none;
-  }
-
-  .tasks-actions {
-    position: sticky;
-    bottom: 0;
-    z-index: 2;
-    background: var(--surface-panel);
-    padding-bottom: var(--space-2);
-  }
 }
 
 @container shell-stage-body (max-width: 559.98px) {
@@ -2225,6 +2149,11 @@ body {
 }
 
 .tasks-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
   list-style: none;
   display: flex;
   flex-direction: column;
@@ -2233,69 +2162,12 @@ body {
   padding: 0;
 }
 
-.tasks-list-item {
-  min-width: 0;
-}
-
-.tasks-list-button {
-  width: 100%;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--space-1) var(--space-2);
-  min-height: var(--space-8);
-  padding: var(--space-2);
-  background: transparent;
-  color: var(--text-secondary);
-  border: var(--border-width) solid var(--border-strong);
-  border-radius: var(--radius-control);
-  font-family: var(--font-family-sans);
-  font-size: var(--font-size-body);
-  line-height: var(--line-height-body);
-  text-align: left;
-  cursor: pointer;
-  transition:
-    background var(--motion-duration-fast) var(--motion-easing),
-    border-color var(--motion-duration-fast) var(--motion-easing),
-    color var(--motion-duration-fast) var(--motion-easing);
-}
-
-.tasks-list-button:hover {
-  background: var(--surface-elevated);
-  color: var(--text-primary);
-}
-
-.tasks-list-button[aria-current="true"] {
-  background: var(--surface-elevated);
-  color: var(--text-primary);
-  border-color: var(--border-strong);
-}
-
-.tasks-list-key,
 .tasks-key {
   color: var(--text-muted);
   font-family: var(--font-family-mono);
   font-size: var(--font-size-metadata);
   line-height: var(--line-height-metadata);
   overflow-wrap: anywhere;
-}
-
-.tasks-list-button:hover .tasks-list-key,
-.tasks-list-button[aria-current="true"] .tasks-list-key {
-  color: var(--text-secondary);
-}
-
-.tasks-list-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tasks-list-chips {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
 }
 
 .tasks-chip {
@@ -2330,6 +2202,20 @@ body {
   background: transparent;
   border: none;
   border-radius: 0;
+}
+
+.detail-modal-body > .tasks-detail {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.tasks-detail-header,
+.tasks-tabs,
+.tasks-actions {
+  flex: none;
 }
 
 .tasks-detail-header {
@@ -2409,7 +2295,10 @@ body {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .tasks-overview,
@@ -2606,6 +2495,8 @@ body {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  max-height: 45%;
+  overflow-y: auto;
   padding-top: var(--space-3);
   border-top: var(--border-width) solid var(--border-subtle);
 }
@@ -2673,7 +2564,7 @@ body {
 .tasks-dialog-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 120;
+  z-index: 140;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2774,10 +2665,39 @@ body {
 }
 
 .tasks-card-item {
-  flex-direction: row;
+  padding: 0;
+  overflow: hidden;
+}
+
+.tasks-card-button {
+  width: 100%;
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+  padding: var(--space-3);
+  background: transparent;
+  color: inherit;
+  border: none;
+  border-radius: var(--radius-control);
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--motion-duration-fast) var(--motion-easing),
+    color var(--motion-duration-fast) var(--motion-easing);
+}
+
+.tasks-card-button:hover {
+  background: var(--surface-canvas);
+  color: var(--text-primary);
+}
+
+.tasks-card-button:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: var(--focus-ring-offset);
 }
 
 .tasks-card-title {
@@ -2910,20 +2830,12 @@ body {
   gap: var(--space-2);
 }
 
-.tasks-list-pane > .shell-stage-empty {
+.tasks-stage > .shell-stage-empty {
   margin: 0;
-  text-align: left;
-}
-
-.tasks-select-hint {
-  max-width: none;
-  margin: 0;
-  padding: var(--space-4);
   text-align: left;
 }
 
 .tasks-filter:focus-visible,
-.tasks-list-button:focus-visible,
 .tasks-tab:focus-visible,
 .tasks-button:focus-visible,
 .tasks-link-button:focus-visible,

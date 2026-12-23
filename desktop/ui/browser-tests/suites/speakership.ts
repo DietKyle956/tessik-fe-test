@@ -323,13 +323,45 @@ async function waitForDetailTitle(
   title: string,
 ): Promise<boolean> {
   const result = await waitForCondition(page, async () => {
-    const detail = page.locator("[data-task-detail]").first();
+    const modal = page.locator('[data-detail-modal="task"]').first();
+    if ((await modal.count()) === 0 || !(await modal.isVisible())) {
+      return false;
+    }
+    if (
+      (await modal.getAttribute("role")) !== "dialog" ||
+      (await modal.getAttribute("aria-modal")) !== "true"
+    ) {
+      return false;
+    }
+    const labelledBy = await modal.getAttribute("aria-labelledby");
+    if (labelledBy === null || labelledBy.length === 0) {
+      return false;
+    }
+    const detail = modal.locator("[data-task-detail]").first();
     if ((await detail.count()) === 0 || !(await detail.isVisible())) {
       return false;
     }
     return (await detail.innerText()).includes(title);
   });
   return result === true;
+}
+
+async function closeTaskModal(page: Page): Promise<boolean> {
+  const modal = page.locator('[data-detail-modal="task"]').first();
+  if ((await modal.count()) === 0) {
+    return true;
+  }
+  const closeButton = modal.locator("[data-detail-modal-close]").first();
+  if ((await closeButton.count()) === 0 || !(await closeButton.isVisible())) {
+    return false;
+  }
+  await closeButton.click();
+  const closed = await waitForCondition(
+    page,
+    async () =>
+      (await page.locator('[data-detail-modal="task"]').count()) === 0,
+  );
+  return closed === true;
 }
 
 async function waitForTaskTabSelected(
@@ -905,6 +937,15 @@ async function runSpeakershipChecks(
   }
 
   // 4. Open Conversation and verify speaker label parity with the transcript.
+  const taskModalClosed = await closeTaskModal(page);
+  checker.check(
+    "speakership: task modal closes before opening Conversation",
+    taskModalClosed,
+    "task modal did not close before background navigation",
+  );
+  if (!taskModalClosed) {
+    return;
+  }
   const conversationButton = page
     .locator("button[data-open-conversation]")
     .first();

@@ -236,6 +236,28 @@ async function waitForNotificationCount(
   return latest;
 }
 
+async function waitForRequest(
+  handle: AppPageHandle,
+  pathFragment: string,
+  timeoutMs: number = NOTIFICATION_TIMEOUT_MS,
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const requests = await handle.getRequests();
+    if (
+      requests.some(
+        (request) =>
+          request.path.includes(pathFragment) ||
+          request.url.includes(pathFragment),
+      )
+    ) {
+      return true;
+    }
+    await sleep(POLL_INTERVAL_MS);
+  }
+  return false;
+}
+
 function isToleratedSandboxError(message: string): boolean {
   return (
     message.includes("SecurityError") &&
@@ -386,6 +408,15 @@ export const notificationSuite: BrowserSuite = {
       await handle.setWindowFocused(true);
       await handle.pushEvent(
         cardCreatedEvent(15, FOCUSED_DECISION, "2026-12-16T16:51:04.000Z"),
+      );
+      const focusedDetailFetched = await waitForRequest(
+        handle,
+        `/api/cards/${FOCUSED_DECISION.id}`,
+      );
+      checker.check(
+        "focused decision card_created fetches detail before focus check",
+        focusedDetailFetched,
+        `no request to /api/cards/${FOCUSED_DECISION.id}`,
       );
       await sleep(SETTLE_MS);
       const whileFocused = await handle.getNotifications();

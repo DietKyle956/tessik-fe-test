@@ -1100,6 +1100,14 @@ export default function App({
               dispatchShell({ type: "patchTasksView", patch })
             }
             onAnnounce={announce}
+            cardDataSource={cardDataSource}
+            onCardDetail={(card) => store.getState().applyCardDetail(card)}
+            onCardEffect={handleCardEffect}
+            onOpenExternalLink={handleOpenExternalLink}
+            onInsertDraft={handleInsertDraft}
+            onOpenProject={handleOpenProject}
+            onOpenTask={handleOpenTask}
+            onOpenDrone={handleOpenDrone}
           />
         }
         conversationContent={

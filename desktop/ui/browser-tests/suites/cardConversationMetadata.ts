@@ -17,6 +17,9 @@ const HOVER_SETTLE_MS = 250;
 const EXPECTED_BORDER_COLOR = "rgb(122, 120, 115)";
 const HOVER_VIEWPORT = { width: 1440, height: 900 };
 const CARD_MODAL_SELECTOR = '[data-detail-modal="card"]';
+const TASK_MODAL_SELECTOR = '[data-detail-modal="task"]';
+const CARDS_DESTINATION_SELECTOR =
+  'button[data-shell-destination="cards"]';
 
 function cardRowSelector(cardId: string): string {
   return `button[data-card-row][data-card-id="${cardId}"][data-card-kind]`;
@@ -133,7 +136,11 @@ async function waitForDetailTitle(
   title: string,
 ): Promise<boolean> {
   const result = await waitForCondition(page, async () => {
-    const detail = page.locator("[data-task-detail]").first();
+    const modal = page.locator(TASK_MODAL_SELECTOR).first();
+    if ((await modal.count()) === 0 || !(await modal.isVisible())) {
+      return false;
+    }
+    const detail = modal.locator("[data-task-detail]").first();
     if ((await detail.count()) === 0 || !(await detail.isVisible())) {
       return false;
     }
@@ -216,6 +223,40 @@ async function closeCardModal(page: Page): Promise<boolean> {
     await close.click();
   }
   return await waitForCardModalClosed(page);
+}
+
+async function closeTaskModalForRail(page: Page): Promise<boolean> {
+  if (await isVisible(page, TASK_MODAL_SELECTOR)) {
+    const close = page
+      .locator(`${TASK_MODAL_SELECTOR} [data-detail-modal-close]`)
+      .first();
+    if ((await close.count()) === 0 || !(await close.isVisible())) {
+      return false;
+    }
+    await close.click();
+  }
+  const result = await waitForCondition(page, async () => {
+    if (await isVisible(page, TASK_MODAL_SELECTOR)) {
+      return false;
+    }
+    return await page.evaluate((selector: string) => {
+      const destination = document.querySelector(selector);
+      if (!(destination instanceof HTMLElement)) {
+        return false;
+      }
+      const rail = document.querySelector(".shell-content-rail");
+      if (!(rail instanceof HTMLElement)) {
+        return false;
+      }
+      const destinationInert =
+        destination.hasAttribute("inert") ||
+        destination.closest("[inert]") !== null;
+      const railInert =
+        rail.hasAttribute("inert") || rail.closest("[inert]") !== null;
+      return !destinationInert && !railInert;
+    }, CARDS_DESTINATION_SELECTOR);
+  });
+  return result === true;
 }
 
 async function readElementStyle(
@@ -611,11 +652,12 @@ export const cardConversationMetadataSuite: BrowserSuite = {
           await waitForDetailTitle(page, SEED_TEXT.taskBuildTitle),
           `expected task detail title ${SEED_TEXT.taskBuildTitle}`,
         );
+        checker.check(
+          "card-conversation-metadata: task modal closes before returning to Cards",
+          await closeTaskModalForRail(page),
+        );
 
-        await page
-          .locator('button[data-shell-destination="cards"]')
-          .first()
-          .click();
+        await page.locator(CARDS_DESTINATION_SELECTOR).first().click();
         checker.check(
           "card-conversation-metadata: rail returns to Cards after task chip",
           await waitForShellView(page, "cards"),
@@ -675,11 +717,12 @@ export const cardConversationMetadataSuite: BrowserSuite = {
           await waitForDetailTitle(page, SEED_TEXT.taskBlockedTitle),
           `expected task detail title ${SEED_TEXT.taskBlockedTitle}`,
         );
+        checker.check(
+          "card-conversation-metadata: drone task modal closes before returning to Cards",
+          await closeTaskModalForRail(page),
+        );
 
-        await page
-          .locator('button[data-shell-destination="cards"]')
-          .first()
-          .click();
+        await page.locator(CARDS_DESTINATION_SELECTOR).first().click();
         checker.check(
           "card-conversation-metadata: rail returns to Cards after drone chip",
           await waitForShellView(page, "cards"),

@@ -659,6 +659,29 @@ async function waitForCardTitle(
   return result === true;
 }
 
+async function closeTaskModal(page: Page): Promise<boolean> {
+  const modal = page.locator('[data-detail-modal="task"]').first();
+  if ((await modal.count()) === 0 || !(await modal.isVisible())) {
+    return false;
+  }
+  const close = modal.locator("[data-detail-modal-close]").first();
+  if ((await close.count()) === 0 || !(await close.isVisible())) {
+    return false;
+  }
+  await close.click();
+  const result = await waitForCondition(page, async () => {
+    const stillOpen = page.locator('[data-detail-modal="task"]').first();
+    if ((await stillOpen.count()) > 0 && (await stillOpen.isVisible())) {
+      return false;
+    }
+    const inertCount = await page.evaluate(
+      () => document.querySelectorAll("[inert]").length,
+    );
+    return inertCount === 0;
+  });
+  return result === true;
+}
+
 async function closeCardModal(page: Page): Promise<boolean> {
   const modal = page.locator('[data-detail-modal="card"]').first();
   if ((await modal.count()) === 0 || !(await modal.isVisible())) {
@@ -979,12 +1002,20 @@ export const activityAffordanceSuite: BrowserSuite = {
         );
 
         checker.check(
+          "activity: task modal closes before resetting project focus",
+          await closeTaskModal(page),
+        );
+        checker.check(
           "activity: project focus resets to All Projects",
           await selectProjectFocus(page, ""),
         );
         checker.check(
           "activity: rail returns to Activity after task activation",
           await openActivity(page),
+        );
+        checker.check(
+          "activity: task modal stays closed after returning to Activity",
+          (await page.locator('[data-detail-modal="task"]').count()) === 0,
         );
 
         // Keyboard activation opens the target Card.

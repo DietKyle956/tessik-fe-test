@@ -58,6 +58,8 @@ const STAGE_LOADING_SELECTORS: Record<ViewName, readonly string[]> = {
 const CARD_MODAL_SELECTOR = '[data-detail-modal="card"]';
 const CARD_CLOSE_SELECTOR = "[data-detail-modal-close]";
 const CARD_WITHDRAW_CONFIRM_SELECTOR = "[data-withdraw-confirm-dialog]";
+const TASK_MODAL_SELECTOR = '[data-detail-modal="task"]';
+const TASK_CLOSE_SELECTOR = `${TASK_MODAL_SELECTOR} [data-detail-modal-close]`;
 
 const CONVERSATION_TIMESTAMP_FIXTURE = {
   citizenMessageId: "0190d8f0-0000-7000-8000-000000000502",
@@ -115,6 +117,22 @@ interface CardModalSnapshot {
   headerInert: boolean;
   modalInert: boolean;
   footerInModalFooter: boolean;
+}
+
+interface TaskModalSnapshot {
+  role: string | null;
+  ariaModal: string | null;
+  labelledBy: string | null;
+  labelText: string;
+  titleText: string;
+  taskKey: string | null;
+  closePresent: boolean;
+  closeText: string;
+  currentRowId: string | null;
+  detailPresent: boolean;
+  focusInside: boolean;
+  headerInert: boolean;
+  modalInert: boolean;
 }
 
 interface Requirement {
@@ -308,6 +326,117 @@ async function ensureCardModalClosed(page: Page): Promise<boolean> {
     }
   }
   return await waitForDetached(page, CARD_MODAL_SELECTOR, 3000);
+}
+
+async function readTaskModalSnapshot(
+  page: Page,
+): Promise<TaskModalSnapshot | null> {
+  return await page.evaluate(() => {
+    const modal = document.querySelector('[data-detail-modal="task"]');
+    if (!(modal instanceof HTMLElement)) {
+      return null;
+    }
+    const title = modal.querySelector("h2");
+    const close = modal.querySelector("[data-detail-modal-close]");
+    const labelledBy = modal.getAttribute("aria-labelledby");
+    const label =
+      labelledBy === null ? null : document.getElementById(labelledBy);
+    const active = document.activeElement;
+    const currentRow = document.querySelector(
+      'button[data-task-id][aria-current="true"]',
+    );
+    const header = document.querySelector("header.shell-header");
+    const isInert = (element: Element | null): boolean =>
+      element !== null &&
+      (element.hasAttribute("inert") || element.closest("[inert]") !== null);
+    return {
+      role: modal.getAttribute("role"),
+      ariaModal: modal.getAttribute("aria-modal"),
+      labelledBy,
+      labelText:
+        label instanceof HTMLElement ? (label.textContent ?? "").trim() : "",
+      titleText:
+        title instanceof HTMLElement ? (title.textContent ?? "").trim() : "",
+      taskKey:
+        modal.querySelector("[data-task-detail-key]")?.textContent?.trim() ??
+        null,
+      closePresent: close instanceof HTMLElement,
+      closeText:
+        close instanceof HTMLElement ? (close.textContent ?? "").trim() : "",
+      currentRowId:
+        currentRow instanceof HTMLElement
+          ? currentRow.getAttribute("data-task-id")
+          : null,
+      detailPresent: modal.querySelector("[data-task-detail]") !== null,
+      focusInside: active !== null && modal.contains(active),
+      headerInert: isInert(header),
+      modalInert: isInert(modal),
+    };
+  });
+}
+
+async function waitForTaskModalSnapshot(
+  page: Page,
+  expected: { taskId?: string; title?: string } = {},
+  timeoutMs = 5000,
+): Promise<TaskModalSnapshot | null> {
+  return await waitForCondition(page, async () => {
+    const snapshot = await readTaskModalSnapshot(page);
+    if (snapshot === null) {
+      return null;
+    }
+    if (
+      expected.taskId !== undefined &&
+      snapshot.currentRowId !== expected.taskId
+    ) {
+      return null;
+    }
+    if (
+      expected.taskId !== undefined &&
+      snapshot.labelText.length === 0
+    ) {
+      return null;
+    }
+    if (expected.title !== undefined && snapshot.titleText !== expected.title) {
+      return null;
+    }
+    if (
+      !snapshot.focusInside ||
+      snapshot.modalInert ||
+      !snapshot.detailPresent
+    ) {
+      return null;
+    }
+    return snapshot;
+  }, timeoutMs);
+}
+
+async function closeTaskModalWithButton(
+  page: Page,
+  timeoutMs = 3000,
+): Promise<boolean> {
+  const close = page.locator(TASK_CLOSE_SELECTOR).first();
+  if ((await close.count()) === 0) {
+    return false;
+  }
+  await close.click({ timeout: 2000 }).catch(() => undefined);
+  return await waitForDetached(page, TASK_MODAL_SELECTOR, timeoutMs);
+}
+
+async function ensureTaskModalClosed(page: Page): Promise<boolean> {
+  if ((await page.locator(TASK_MODAL_SELECTOR).count()) > 0) {
+    const close = page.locator(TASK_CLOSE_SELECTOR).first();
+    let closed = false;
+    if ((await close.count()) > 0) {
+      await close.click({ timeout: 2000 }).catch(() => undefined);
+      closed = await waitForDetached(page, TASK_MODAL_SELECTOR, 2500);
+    }
+    if (!closed) {
+      await page.keyboard.press("Escape").catch(() => undefined);
+      closed = await waitForDetached(page, TASK_MODAL_SELECTOR, 2500);
+    }
+  }
+  return await waitForDetached(page, TASK_MODAL_SELECTOR, 3000);
 }
 
 async function waitForStageReady(
@@ -886,6 +1015,56 @@ async function runAxeChecks(
       );
       if (axeReady) {
         await runAxeScan(context, page, checker, "Tasks");
+      }
+      const taskRow = page.locator("button[data-task-id]:visible").first();
+      if ((await taskRow.count()) === 0) {
+        checker.fail(
+          "axe setup: Task modal opens from rail row",
+          "no visible button[data-task-id] control",
+        );
+      } else {
+        const taskId = await taskRow.getAttribute("data-task-id");
+        const taskTitle = (
+          await taskRow
+            .locator(".rail-row-title")
+            .first()
+            .innerText()
+            .catch(() => "")
+        ).trim();
+        await taskRow.click();
+        const taskModal = await waitForTaskModalSnapshot(
+          page,
+          { taskId: taskId ?? undefined, title: taskTitle },
+          5000,
+        );
+        checker.check(
+          "axe setup: Task modal opens from rail row with dialog semantics",
+          taskModal !== null &&
+            taskModal.role === "dialog" &&
+            taskModal.ariaModal === "true" &&
+            taskModal.labelledBy !== null &&
+            taskModal.labelText === taskTitle &&
+            taskModal.titleText === taskTitle &&
+            taskModal.closePresent &&
+            taskModal.closeText === "Close Task" &&
+            taskModal.currentRowId === taskId &&
+            taskModal.focusInside &&
+            taskModal.headerInert &&
+            !taskModal.modalInert &&
+            taskModal.detailPresent,
+          JSON.stringify({ taskModal, taskId, taskTitle }),
+        );
+        if (axeReady && taskModal !== null) {
+          await runAxeScan(context, page, checker, "Tasks modal");
+        }
+        if (taskModal !== null) {
+          const closed = await closeTaskModalWithButton(page);
+          checker.check(
+            "axe setup: Task modal closes before continuing scans",
+            closed,
+          );
+        }
+        await ensureTaskModalClosed(page);
       }
     }
 

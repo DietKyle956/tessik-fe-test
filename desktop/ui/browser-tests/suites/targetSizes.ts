@@ -854,12 +854,8 @@ function viewPreferred(
           selector: "[data-task-filter]",
         },
         {
-          label: "Tasks tab",
-          selector: "[data-task-tab]",
-        },
-        {
-          label: "Tasks action button",
-          selector: "[data-task-detail] .tasks-button",
+          label: "Tasks rail row",
+          selector: "[data-tasks-list] button[data-rail-row]",
         },
       );
       break;
@@ -887,6 +883,23 @@ function viewPreferred(
     }
   }
   return groups;
+}
+
+function taskModalPreferred(): PreferredQuery[] {
+  return [
+    {
+      label: "Tasks modal close button",
+      selector: '[data-detail-modal="task"] [data-detail-modal-close]',
+    },
+    {
+      label: "Tasks modal tab",
+      selector: '[data-detail-modal="task"] [data-task-tab]',
+    },
+    {
+      label: "Tasks modal action button",
+      selector: '[data-detail-modal="task"] [data-task-detail] .tasks-button',
+    },
+  ];
 }
 
 function sheetIconQueries(mode: SizeMode): IconQuery[] {
@@ -962,16 +975,65 @@ async function selectSeededTask(page: Page): Promise<boolean> {
     await fallback.click();
   }
   const detailReady = await waitForCondition(page, async () => {
-    if (!(await isVisible(page, "[data-task-detail]"))) {
+    const modal = '[data-detail-modal="task"]';
+    if (!(await isVisible(page, modal))) {
       return false;
     }
-    return (await page.locator("[data-task-tab]").count()) > 0;
+    if (!(await isVisible(page, `${modal} [data-task-detail]`))) {
+      return false;
+    }
+    return (await page.locator(`${modal} [data-task-tab]`).count()) > 0;
   }, 8000);
   if (detailReady !== true) {
     return false;
   }
   await page.waitForTimeout(60);
   return true;
+}
+
+async function waitForTaskModalClosed(page: Page): Promise<boolean> {
+  const closed = await waitForNoSelector(
+    page,
+    '[data-detail-modal="task"]',
+    WAIT_TIMEOUT_MS,
+  );
+  if (!closed) {
+    return false;
+  }
+  const restored = await waitForCondition(page, async () => {
+    return await page.evaluate(() => {
+      const sheetOpen =
+        document.querySelector(".app")?.getAttribute("data-content-rail") ===
+        "open";
+      if (sheetOpen) {
+        return true;
+      }
+      const rail = document.querySelector("nav.shell-rail");
+      const stage = document.querySelector(".shell-stage");
+      return (
+        rail !== null &&
+        rail.closest("[inert]") === null &&
+        stage !== null &&
+        stage.closest("[inert]") === null
+      );
+    });
+  });
+  return restored === true;
+}
+
+async function closeTaskModal(page: Page): Promise<boolean> {
+  if (!(await isVisible(page, '[data-detail-modal="task"]'))) {
+    return await waitForTaskModalClosed(page);
+  }
+  const closeButton = page
+    .locator('[data-detail-modal="task"] [data-detail-modal-close]')
+    .first();
+  if ((await closeButton.count()) > 0 && (await closeButton.isVisible())) {
+    await closeButton.click();
+  } else {
+    await page.keyboard.press("Escape");
+  }
+  return await waitForTaskModalClosed(page);
 }
 
 async function openSettingsSection(
@@ -1283,6 +1345,23 @@ async function runTasksSurface(
 ): Promise<void> {
   const selected = await selectSeededTask(page);
   checker.check(`${label}: seeded Task selected`, selected);
+  if (selected) {
+    const modalMeasure = await measureSurface(page, {
+      preferred: taskModalPreferred(),
+      icons: [],
+    });
+    checkSurface(checker, `${label} task-modal`, modalMeasure);
+  }
+  if (
+    selected ||
+    (await isVisible(page, '[data-detail-modal="task"]'))
+  ) {
+    const modalClosed = await closeTaskModal(page);
+    checker.check(`${label}: Task modal closes after measurement`, modalClosed);
+    if (!modalClosed) {
+      return;
+    }
+  }
   const preferred = [
     ...shellPreferred(view, mode),
     ...viewPreferred(view, mode, null),
@@ -1576,7 +1655,17 @@ async function runTasksActivation(
   const selected = await waitForCondition(page, async () => {
     return await page.evaluate(
       ({ taskId, title }: { taskId: string; title: string }) => {
-        const detail = document.querySelector("[data-task-detail]");
+        const modal = document.querySelector('[data-detail-modal="task"]');
+        if (modal === null) {
+          return false;
+        }
+        if (
+          modal.getAttribute("role") !== "dialog" ||
+          modal.getAttribute("aria-modal") !== "true"
+        ) {
+          return false;
+        }
+        const detail = modal.querySelector("[data-task-detail]");
         const row = document.querySelector(
           `button[data-task-id="${taskId}"]`,
         );
@@ -1590,8 +1679,13 @@ async function runTasksActivation(
     );
   });
   checker.check(
-    `${label}: keyboard Enter on Task row selects detail`,
+    `${label}: keyboard Enter on Task row opens Task modal with detail`,
     selected === true,
+  );
+  const modalClosed = await closeTaskModal(page);
+  checker.check(
+    `${label}: Task modal closes after keyboard activation`,
+    modalClosed,
   );
 }
 
@@ -1671,16 +1765,25 @@ async function runActivityActivation(
   await page.keyboard.press("Enter");
   const keyboardNavigated = await waitForCondition(page, async () => {
     return await page.evaluate(() => {
+      const modal = document.querySelector('[data-detail-modal="task"]');
       return (
         document.querySelector('[data-shell-view="tasks"]') !== null &&
-        document.querySelector("[data-task-detail]") !== null
+        modal !== null &&
+        modal.querySelector("[data-task-detail]") !== null
       );
     });
   });
   checker.check(
-    `${label}: Activity row keyboard Enter navigates to Tasks`,
+    `${label}: Activity row keyboard Enter navigates to Tasks and opens Task modal`,
     keyboardNavigated === true,
   );
+  if (keyboardNavigated === true) {
+    const modalClosed = await closeTaskModal(page);
+    checker.check(
+      `${label}: Task modal closes after Activity navigation`,
+      modalClosed,
+    );
+  }
 }
 
 async function runSettingsActivation(

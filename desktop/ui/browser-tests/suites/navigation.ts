@@ -13,8 +13,6 @@ import type {
 const POLL_INTERVAL_MS = 40;
 const WAIT_TIMEOUT_MS = 5000;
 
-const SELECT_HINT_TEXT = "Select a Task to see its details.";
-
 const DRONE_CARD_ID = "0190d8f0-0000-7000-8000-000000000501";
 const DRONE_CARD_REVISION_ID = "0190d8f0-0000-7000-8000-000000000502";
 const DRONE_CARD_TITLE = "Drone decision card";
@@ -321,7 +319,21 @@ async function waitForDetailTitle(
   title: string,
 ): Promise<boolean> {
   const result = await waitForCondition(page, async () => {
-    const detail = page.locator("[data-task-detail]").first();
+    const modal = page.locator('[data-detail-modal="task"]').first();
+    if ((await modal.count()) === 0 || !(await modal.isVisible())) {
+      return false;
+    }
+    if (
+      (await modal.getAttribute("role")) !== "dialog" ||
+      (await modal.getAttribute("aria-modal")) !== "true"
+    ) {
+      return false;
+    }
+    const labelledBy = await modal.getAttribute("aria-labelledby");
+    if (labelledBy === null || labelledBy.length === 0) {
+      return false;
+    }
+    const detail = modal.locator("[data-task-detail]").first();
     if ((await detail.count()) === 0 || !(await detail.isVisible())) {
       return false;
     }
@@ -331,22 +343,22 @@ async function waitForDetailTitle(
 }
 
 async function hasHiddenDetail(page: Page): Promise<boolean> {
-  return await page.evaluate(() => {
-    const details = Array.from(
-      document.querySelectorAll<HTMLElement>("[data-task-detail]"),
-    );
-    return details.some((detail) => {
-      const style = window.getComputedStyle(detail);
-      const rect = detail.getBoundingClientRect();
-      return (
-        detail.hidden ||
-        style.display === "none" ||
-        style.visibility === "hidden" ||
-        rect.width === 0 ||
-        rect.height === 0
-      );
-    });
-  });
+  return await page.evaluate(
+    () => document.querySelector('[data-detail-modal="task"]') === null,
+  );
+}
+
+async function closeTaskModal(page: Page): Promise<boolean> {
+  const modal = page.locator('[data-detail-modal="task"]').first();
+  if ((await modal.count()) === 0) {
+    return true;
+  }
+  const closeButton = modal.locator("[data-detail-modal-close]").first();
+  if ((await closeButton.count()) === 0 || !(await closeButton.isVisible())) {
+    return false;
+  }
+  await closeButton.click();
+  return await waitForAbsent(page, '[data-detail-modal="task"]');
 }
 
 async function cardModalMatches(
@@ -696,10 +708,13 @@ export const navigationSuite: BrowserSuite = {
         );
         checker.check(
           "conflict-resolution: task detail visible",
-          await isVisible(page, "[data-task-detail]"),
+          await isVisible(
+            page,
+            '[data-detail-modal="task"] [data-task-detail]',
+          ),
         );
         checker.check(
-          "conflict-resolution: no hidden task detail",
+          "conflict-resolution: task modal remains open",
           !(await hasHiddenDetail(page)),
         );
       },
@@ -763,22 +778,26 @@ export const navigationSuite: BrowserSuite = {
           "filter-hiding: timeline tab active",
           timelineActive === true,
         );
+        checker.check(
+          "filter-hiding: task modal closes before filter change",
+          await closeTaskModal(page),
+        );
+        checker.check(
+          "filter-hiding: closing task modal clears selection",
+          (await page
+            .locator(
+              `button[data-task-id="${SEED_IDS.taskBuild}"][data-task-selected]`,
+            )
+            .count()) === 0,
+        );
         await page.locator('[data-task-filter="active"]').first().click();
         checker.check(
           "filter-hiding: hiding filter removes task detail",
           await waitForAbsent(page, "[data-task-detail]"),
         );
         checker.check(
-          "filter-hiding: select hint visible",
-          await waitForVisible(page, "[data-task-select-hint]"),
-        );
-        const hintText = (
-          await page.locator("[data-task-select-hint]").first().innerText()
-        ).trim();
-        checker.check(
-          "filter-hiding: select hint shows hint text",
-          hintText.includes(SELECT_HINT_TEXT),
-          `text=${JSON.stringify(hintText)}`,
+          "filter-hiding: task modal stays closed after filter change",
+          await waitForAbsent(page, '[data-detail-modal="task"]'),
         );
         checker.check(
           "filter-hiding: selected row absent",
@@ -793,8 +812,8 @@ export const navigationSuite: BrowserSuite = {
           await waitForVisible(page, '[data-tasks-list-empty="filter"]'),
         );
         checker.check(
-          "filter-hiding: no hidden task detail",
-          !(await hasHiddenDetail(page)),
+          "filter-hiding: task modal absent after filter change",
+          await hasHiddenDetail(page),
         );
         await page.locator('[data-task-filter="ready"]').first().click();
         const rowVisible = await waitForVisible(
@@ -814,8 +833,8 @@ export const navigationSuite: BrowserSuite = {
             .count()) === 0,
         );
         checker.check(
-          "filter-hiding: select hint still visible",
-          await isVisible(page, "[data-task-select-hint]"),
+          "filter-hiding: task modal remains closed after return",
+          await hasHiddenDetail(page),
         );
         await page
           .locator(`button[data-task-id="${SEED_IDS.taskBuild}"]`)
@@ -897,6 +916,10 @@ export const navigationSuite: BrowserSuite = {
           await waitForDetailTitle(page, SEED_TEXT.taskBuildTitle),
         );
         checker.check(
+          "focus-change: task modal closes before focus change",
+          await closeTaskModal(page),
+        );
+        checker.check(
           "focus-change: header focus changed to HARBOR",
           await selectProjectFocus(page, SEED_IDS.projectHarbor),
         );
@@ -905,16 +928,8 @@ export const navigationSuite: BrowserSuite = {
           await waitForAbsent(page, "[data-task-detail]"),
         );
         checker.check(
-          "focus-change: select hint visible",
-          await waitForVisible(page, "[data-task-select-hint]"),
-        );
-        const focusHintText = (
-          await page.locator("[data-task-select-hint]").first().innerText()
-        ).trim();
-        checker.check(
-          "focus-change: select hint shows hint text",
-          focusHintText.includes(SELECT_HINT_TEXT),
-          `text=${JSON.stringify(focusHintText)}`,
+          "focus-change: task modal remains closed after focus change",
+          await waitForAbsent(page, '[data-detail-modal="task"]'),
         );
         const buildRows = await page
           .locator(`button[data-task-id="${SEED_IDS.taskBuild}"]`)
@@ -925,8 +940,8 @@ export const navigationSuite: BrowserSuite = {
           `count=${buildRows}`,
         );
         checker.check(
-          "focus-change: no hidden task detail",
-          !(await hasHiddenDetail(page)),
+          "focus-change: task modal absent after focus change",
+          await hasHiddenDetail(page),
         );
       },
     );
@@ -1157,6 +1172,10 @@ export const navigationSuite: BrowserSuite = {
         checker.check(
           "activity-targets: taskBlocked detail visible",
           await waitForDetailTitle(page, SEED_TEXT.taskBlockedTitle),
+        );
+        checker.check(
+          "activity-targets: task modal closes before focus change",
+          await closeTaskModal(page),
         );
         checker.check(
           "activity-targets: focus reset to All Projects",
@@ -1651,6 +1670,22 @@ export const navigationSuite: BrowserSuite = {
           "tasks-view-state: timeline tab active",
           await waitForTaskTabSelected(page, "timeline"),
         );
+        checker.check(
+          "tasks-view-state: task modal closes before destination switch",
+          await closeTaskModal(page),
+        );
+        checker.check(
+          "tasks-view-state: closing task modal clears selection",
+          (await page
+            .locator(
+              `button[data-task-id="${SEED_IDS.taskBlocked}"][data-task-selected]`,
+            )
+            .count()) === 0,
+        );
+        checker.check(
+          "tasks-view-state: closing task modal resets timeline tab",
+          await waitForAbsent(page, '[data-task-tab="timeline"]'),
+        );
 
         await page
           .locator('button[data-shell-destination="cards"]')
@@ -1673,16 +1708,28 @@ export const navigationSuite: BrowserSuite = {
           await waitForFilterPressed(page, "blocked"),
         );
         checker.check(
-          "tasks-view-state: taskBlocked selection restored",
-          await waitForRowSelected(page, SEED_IDS.taskBlocked),
+          "tasks-view-state: task modal stays closed after destination round trip",
+          await waitForAbsent(page, '[data-detail-modal="task"]'),
         );
         checker.check(
-          "tasks-view-state: taskBlocked detail restored",
+          "tasks-view-state: no stale task selection after destination round trip",
+          (await page
+            .locator(
+              `button[data-task-id="${SEED_IDS.taskBlocked}"][data-task-selected]`,
+            )
+            .count()) === 0,
+        );
+        await page
+          .locator(`button[data-task-id="${SEED_IDS.taskBlocked}"]`)
+          .first()
+          .click();
+        checker.check(
+          "tasks-view-state: taskBlocked modal opens after return",
           await waitForDetailTitle(page, SEED_TEXT.taskBlockedTitle),
         );
         checker.check(
-          "tasks-view-state: timeline tab restored",
-          await waitForTaskTabSelected(page, "timeline"),
+          "tasks-view-state: task modal closes before focus change",
+          await closeTaskModal(page),
         );
 
         checker.check(
@@ -1694,8 +1741,8 @@ export const navigationSuite: BrowserSuite = {
           await waitForAbsent(page, "[data-task-detail]"),
         );
         checker.check(
-          "tasks-view-state: select hint visible after focus change",
-          await waitForVisible(page, "[data-task-select-hint]"),
+          "tasks-view-state: task modal remains closed after focus change",
+          await waitForAbsent(page, '[data-detail-modal="task"]'),
         );
         checker.check(
           "tasks-view-state: blocked filter preserved after reconciliation",
@@ -1710,8 +1757,8 @@ export const navigationSuite: BrowserSuite = {
             .count()) === 0,
         );
         checker.check(
-          "tasks-view-state: no hidden task detail after reconciliation",
-          !(await hasHiddenDetail(page)),
+          "tasks-view-state: task modal absent after reconciliation",
+          await hasHiddenDetail(page),
         );
       },
     );
