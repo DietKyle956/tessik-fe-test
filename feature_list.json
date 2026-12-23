@@ -1224,15 +1224,22 @@
       "area": "cards",
       "title": "Keep Cards history, Find filtering, and bracket stepping working in rail list mode",
       "user_visible_behavior": "In the Cards rail, Show History switches the list between open and answered or withdrawn Cards, with history rows showing their answered or withdrawn status affordance instead of an unread marker. Find filters the rail to Cards matching the existing Card find scope (title, metadata, body, Evidence, Checks, Replies), with match count and step controls reflecting matching rows, and closing Find restores the full list and returns focus to the Find trigger. Bracket keys select the previous or next Card and open or update the Card modal; in-card highlight traversal and pager-specific Find stepping are retired.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Add unit and component tests for rail-level Card filtering, match count and step state over matching rows, history mode rows using answered/withdrawn affordances, and bracket-key selection opening or updating the Card modal while preserving the current row marker.",
         "Update the card-find-scope and expanded-card-decision browser suites to cover Show History, filtered rail rows, count and step controls, closing Find restoring the list and Find trigger focus, and history rows without unread markers.",
         "Verify bracket keys step the selected Card in open and history lists and open or update the Card modal, with focus and Escape behavior unchanged and the pager Find controls gone.",
         "Run ./init.sh with drift checks, strict TypeScript, Bun tests, and the built-UI browser suite passing with clean axe scans and zero console or page errors."
       ],
-      "evidence": [],
-      "notes": "Blocked by: fe-055 (Make the Cards rail a docked list with a shared Card detail modal). Source: spec/2026-12-23-docked-content-rail-and-detail-modal.md (Cards list and controls)."
+      "evidence": [
+        "[2026-12-23T16:33:07Z] [2026-12-23T16:33:07Z] cd desktop/ui && bun run verify:drift: tokens/messages up to date, bridge hash 6222f5067de66bfbf75117968d11268efe50c261b20075cac8795fad2f654b95, contract mirror 80 files",
+        "[2026-12-23T16:33:07Z] [2026-12-23T16:33:07Z] cd desktop/ui && bun run typecheck: strict tsc exit 0",
+        "[2026-12-23T16:33:07Z] [2026-12-23T16:33:07Z] cd desktop/ui && bun test: 1450 pass / 0 fail across 69 files (364072 expect calls)",
+        "[2026-12-23T16:33:07Z] [2026-12-23T16:33:07Z] cd desktop/ui && TESSIK_BROWSER_SUITE=card-find-scope bun run test:browser: 144/144 checks, 0 failures",
+        "[2026-12-23T16:33:07Z] [2026-12-23T16:33:07Z] cd desktop/ui && TESSIK_BROWSER_SUITE=expanded-card-decision bun run test:browser: 214/214 checks, 0 failures; axe clean",
+        "[2026-12-23T16:33:07Z] [2026-12-23T16:33:07Z] ./init.sh: drift gates green, strict tsc exit 0, 1450 Bun tests pass / 0 fail, built-UI browser suite 3358/3358 checks across 20 suites, verify-state all checks passed"
+      ],
+      "notes": "Blocked by: fe-055 (Make the Cards rail a docked list with a shared Card detail modal). Source: spec/2026-12-23-docked-content-rail-and-detail-modal.md (Cards list and controls).\n[2026-12-23T16:23:38Z] Session 068: verify and complete Cards rail history, Find filtering, and bracket stepping in list mode.\n[2026-12-23T16:33:07Z] Session 068: verified and completed Cards rail history, Find filtering, and bracket stepping in list mode; removed dead pager Find reset helper and added unit/component/browser coverage."
     },
     {
       "id": "fe-057",

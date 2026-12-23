@@ -20,6 +20,156 @@ const DECISION_TITLE = SEED_TEXT.cardDecisionTitle;
 const CARD_ROWS = [DECISION_ID, NOTE_ID] as const;
 const CARD_MODAL = '[data-detail-modal="card"]';
 
+const OPEN_DECISION_ID = "0190d8f0-0000-7000-8000-000000000701";
+const OPEN_NOTE_ID = "0190d8f0-0000-7000-8000-000000000711";
+const HISTORY_ANSWERED_ID = "0190d8f0-0000-7000-8000-000000000721";
+const HISTORY_WITHDRAWN_ID = "0190d8f0-0000-7000-8000-000000000731";
+const OPEN_ROWS = [OPEN_DECISION_ID, OPEN_NOTE_ID] as const;
+const HISTORY_ROWS = [HISTORY_ANSWERED_ID, HISTORY_WITHDRAWN_ID] as const;
+const SCOPE_CARD_SHA256 =
+  "7f83b1657ff1fc53b92dc18148a1d65dfc2d4b1fa3d677284addd200126d9069";
+
+type ScopeCardStatus = "open" | "answered" | "withdrawn";
+
+interface ScopeCardSeed {
+  id: string;
+  revisionId: string;
+  messageId: string;
+  title: string;
+  status: ScopeCardStatus;
+  author: "host" | "mind";
+  actions: readonly Record<string, unknown>[];
+  body: string;
+  messageBody: string;
+  createdAt: string;
+  closedAt?: string;
+}
+
+function makeScopeCard(seed: ScopeCardSeed) {
+  const closed = seed.closedAt ?? null;
+  const actions = seed.actions.map((action) => ({ ...action }));
+  const snapshot = {
+    actions,
+    answeredAt: seed.status === "answered" ? closed : null,
+    author: seed.author,
+    createdAt: seed.createdAt,
+    currentRevisionId: seed.revisionId,
+    droneId: null,
+    id: seed.id,
+    projectId: SEED_IDS.projectCore,
+    readAt: null,
+    sessionId: null,
+    status: seed.status,
+    taskId: SEED_IDS.taskBuild,
+    title: seed.title,
+    updatedAt: closed ?? seed.createdAt,
+    withdrawnAt: seed.status === "withdrawn" ? closed : null,
+  };
+  const detail = {
+    ...snapshot,
+    actions: seed.actions.map((action) => ({ ...action })),
+    evidence: null,
+  };
+  const revision = {
+    body: seed.body,
+    cardId: seed.id,
+    createdAt: seed.createdAt,
+    revisionId: seed.revisionId,
+    revisionNumber: 1,
+    sha256: SCOPE_CARD_SHA256,
+  };
+  const message = {
+    id: seed.messageId,
+    cardId: seed.id,
+    author: seed.author,
+    body: seed.messageBody,
+    createdAt: seed.createdAt,
+  };
+  return {
+    snapshot,
+    detail,
+    revision,
+    message,
+    revisionKey: `${seed.id}:${seed.revisionId}`,
+  };
+}
+
+const HISTORY_SCOPE_CARD_FIXTURES = [
+  makeScopeCard({
+    id: OPEN_DECISION_ID,
+    revisionId: "0190d8f0-0000-7000-8000-000000000702",
+    messageId: "0190d8f0-0000-7000-8000-000000000703",
+    title: "Open decision card",
+    status: "open",
+    author: "host",
+    actions: [{ default: true, id: "action_wait", label: "Keep waiting" }],
+    body: "<p>Open decision body about when ready.</p>",
+    messageBody: "Recorded reply for the open decision fixture.",
+    createdAt: "2026-12-16T17:00:00.000Z",
+  }),
+  makeScopeCard({
+    id: OPEN_NOTE_ID,
+    revisionId: "0190d8f0-0000-7000-8000-000000000712",
+    messageId: "0190d8f0-0000-7000-8000-000000000713",
+    title: "Open note card",
+    status: "open",
+    author: "mind",
+    actions: [],
+    body: "<p>Open note body.</p>",
+    messageBody: "Recorded reply for the open note fixture.",
+    createdAt: "2026-12-16T17:01:00.000Z",
+  }),
+  makeScopeCard({
+    id: HISTORY_ANSWERED_ID,
+    revisionId: "0190d8f0-0000-7000-8000-000000000722",
+    messageId: "0190d8f0-0000-7000-8000-000000000723",
+    title: "History newest card",
+    status: "answered",
+    author: "host",
+    actions: [],
+    body: "<p>Newest body mentions cobalt archives.</p>",
+    messageBody: "Recorded reply for the answered fixture.",
+    createdAt: "2026-12-16T17:02:00.000Z",
+    closedAt: "2026-12-16T17:10:00.000Z",
+  }),
+  makeScopeCard({
+    id: HISTORY_WITHDRAWN_ID,
+    revisionId: "0190d8f0-0000-7000-8000-000000000732",
+    messageId: "0190d8f0-0000-7000-8000-000000000733",
+    title: "History older card",
+    status: "withdrawn",
+    author: "mind",
+    actions: [],
+    body: "<p>Older body mentions amber archives.</p>",
+    messageBody: "Recorded reply for the withdrawn fixture.",
+    createdAt: "2026-12-16T17:03:00.000Z",
+    closedAt: "2026-12-16T17:05:00.000Z",
+  }),
+];
+
+const HISTORY_SCOPE_SEED: AppPageOptions = {
+  viewport: VIEWPORT,
+  hubCards: HISTORY_SCOPE_CARD_FIXTURES.map((fixture) => fixture.snapshot),
+  cardDetails: Object.fromEntries(
+    HISTORY_SCOPE_CARD_FIXTURES.map((fixture) => [
+      fixture.snapshot.id,
+      fixture.detail,
+    ]),
+  ),
+  cardRevisions: Object.fromEntries(
+    HISTORY_SCOPE_CARD_FIXTURES.map((fixture) => [
+      fixture.revisionKey,
+      fixture.revision,
+    ]),
+  ),
+  cardMessages: Object.fromEntries(
+    HISTORY_SCOPE_CARD_FIXTURES.map((fixture) => [
+      fixture.snapshot.id,
+      [fixture.message],
+    ]),
+  ),
+};
+
 interface RowSnapshot {
   id: string;
 }
@@ -30,6 +180,13 @@ interface CurrentMarkSnapshot {
   isRow: boolean;
   inList: boolean;
   visible: boolean;
+}
+
+interface RowAffordanceSnapshot {
+  statusKind: string | null;
+  statusLabel: string;
+  unreadAttr: string | null;
+  unreadDot: boolean;
 }
 
 interface StageFindChromeSnapshot {
@@ -79,6 +236,19 @@ async function waitForVisible(
   const result = await waitForCondition(
     page,
     async () => await isVisible(page, selector),
+    timeoutMs,
+  );
+  return result === true;
+}
+
+async function waitForAbsent(
+  page: Page,
+  selector: string,
+  timeoutMs = WAIT_TIMEOUT_MS,
+): Promise<boolean> {
+  const result = await waitForCondition(
+    page,
+    async () => (await page.locator(selector).count()) === 0,
     timeoutMs,
   );
   return result === true;
@@ -249,13 +419,134 @@ async function checkCurrentMark(
   );
 }
 
-async function resetFindQuery(page: Page): Promise<void> {
+async function readRowAffordance(
+  page: Page,
+  cardId: string,
+): Promise<RowAffordanceSnapshot | null> {
+  return await page.evaluate((id) => {
+    const row = document.querySelector<HTMLElement>(
+      `button[data-card-row][data-card-id="${id}"]`,
+    );
+    if (row === null) {
+      return null;
+    }
+    const status = row.querySelector<HTMLElement>(
+      ".rail-row-status[data-rail-status]",
+    );
+    return {
+      statusKind: status?.getAttribute("data-rail-status") ?? null,
+      statusLabel: status?.textContent?.trim() ?? "",
+      unreadAttr: row.getAttribute("data-rail-unread"),
+      unreadDot: row.querySelector(".rail-row-unread-dot") !== null,
+    };
+  }, cardId);
+}
+
+function describeRowAffordance(
+  snapshot: RowAffordanceSnapshot | null,
+): string {
+  if (snapshot === null) {
+    return "row=missing";
+  }
+  return [
+    `statusKind=${JSON.stringify(snapshot.statusKind)}`,
+    `statusLabel=${JSON.stringify(snapshot.statusLabel)}`,
+    `unreadAttr=${JSON.stringify(snapshot.unreadAttr)}`,
+    `unreadDot=${snapshot.unreadDot}`,
+  ].join(" ");
+}
+
+async function checkHistoryRowAffordance(
+  checker: Checker,
+  page: Page,
+  label: string,
+  cardId: string,
+  expectedKind: "answered" | "withdrawn",
+  expectedLabel: "Answered" | "Withdrawn",
+): Promise<void> {
+  const settled = await waitForCondition(page, async () => {
+    const snapshot = await readRowAffordance(page, cardId);
+    if (
+      snapshot === null ||
+      snapshot.statusKind !== expectedKind ||
+      snapshot.statusLabel !== expectedLabel
+    ) {
+      return false;
+    }
+    return snapshot;
+  });
+  const actual = await readRowAffordance(page, cardId);
+  checker.check(
+    `${label}: shows ${expectedKind}/${expectedLabel} status`,
+    settled !== null &&
+      actual !== null &&
+      actual.statusKind === expectedKind &&
+      actual.statusLabel === expectedLabel,
+    describeRowAffordance(actual),
+  );
+  checker.check(
+    `${label}: has no unread marker`,
+    actual !== null &&
+      (actual.unreadAttr === null || actual.unreadAttr === "false") &&
+      !actual.unreadDot &&
+      actual.statusKind !== "unread",
+    describeRowAffordance(actual),
+  );
+}
+
+async function readHistoryTogglePressed(page: Page): Promise<string | null> {
+  const toggle = page.locator("[data-history-toggle]").first();
+  if ((await toggle.count()) === 0) {
+    return null;
+  }
+  return await toggle.getAttribute("aria-pressed");
+}
+
+async function checkHistoryTogglePressed(
+  checker: Checker,
+  page: Page,
+  label: string,
+  expected: boolean,
+): Promise<void> {
+  const expectedText = expected ? "true" : "false";
+  const settled = await waitForCondition(page, async () =>
+    (await readHistoryTogglePressed(page)) === expectedText,
+  );
+  const actual = await readHistoryTogglePressed(page);
+  checker.check(
+    `${label}: history toggle aria-pressed is ${expectedText}`,
+    settled === true && actual === expectedText,
+    `aria-pressed=${JSON.stringify(actual)}`,
+  );
+}
+
+async function checkNoPagerControls(
+  checker: Checker,
+  page: Page,
+  label: string,
+): Promise<void> {
+  const count = await page
+    .locator(
+      "[data-card-pager], [data-pager-prev], [data-pager-next], [data-pager-position]",
+    )
+    .count();
+  checker.check(
+    `${label}: no pager controls`,
+    count === 0,
+    `pagerControls=${count}`,
+  );
+}
+
+async function resetFindQuery(
+  page: Page,
+  expectedRows: readonly string[] = CARD_ROWS,
+): Promise<void> {
   await fillFind(page, "");
   await waitForCondition(page, async () => {
     if ((await readFindCount(page)) !== "0 of 0") {
       return false;
     }
-    if (!(await rowsMatch(page, CARD_ROWS))) {
+    if (!(await rowsMatch(page, expectedRows))) {
       return false;
     }
     return (await page.locator("[data-find-current]").count()) === 0;
@@ -268,8 +559,9 @@ async function checkFilterQuery(
   label: string,
   query: string,
   expectedIds: readonly string[],
+  baseRows: readonly string[] = CARD_ROWS,
 ): Promise<void> {
-  await resetFindQuery(page);
+  await resetFindQuery(page, baseRows);
   await fillFind(page, query);
   const count =
     expectedIds.length === 0 ? "No matches" : `1 of ${expectedIds.length}`;
@@ -374,7 +666,7 @@ async function readStageFindChrome(
       marks: stage.querySelectorAll("[data-cards-list] mark, .card-find-match")
         .length,
       pagers: stage.querySelectorAll(
-        "[data-card-pager], [data-pager-prev], [data-pager-next]",
+        "[data-card-pager], [data-pager-prev], [data-pager-next], [data-pager-position]",
       ).length,
     };
   });
@@ -727,6 +1019,276 @@ export const cardFindScopeSuite: BrowserSuite = {
         await checkFocus(checker, page, "escape", "[data-card-find-open]");
         checker.check(
           "escape: no card modal opened by Escape",
+          (await page.locator(CARD_MODAL).count()) === 0,
+          `modalCount=${await page.locator(CARD_MODAL).count()}`,
+        );
+      },
+    );
+
+    await withApp(
+      context,
+      checker,
+      "history",
+      HISTORY_SCOPE_SEED,
+      async ({ page }) => {
+        const openDecisionRow = `button[data-card-row][data-card-id="${OPEN_DECISION_ID}"]`;
+        const openNoteRow = `button[data-card-row][data-card-id="${OPEN_NOTE_ID}"]`;
+        const answeredRow = `button[data-card-row][data-card-id="${HISTORY_ANSWERED_ID}"]`;
+        const withdrawnRow = `button[data-card-row][data-card-id="${HISTORY_WITHDRAWN_ID}"]`;
+
+        checker.check(
+          "history: app opens on Cards",
+          await waitForShellView(page, "cards"),
+        );
+        checker.check(
+          "history: seeded open rows render in order",
+          await waitForRows(page, OPEN_ROWS),
+        );
+        checker.check(
+          "history: history toggle visible",
+          await waitForVisible(page, "[data-history-toggle]"),
+        );
+        await checkHistoryTogglePressed(
+          checker,
+          page,
+          "history initial",
+          false,
+        );
+        checker.check(
+          "history: history rows hidden initially",
+          (await page.locator(`${answeredRow}, ${withdrawnRow}`).count()) === 0,
+          `historyRows=${await page.locator(`${answeredRow}, ${withdrawnRow}`).count()}`,
+        );
+
+        await page.locator("[data-history-toggle]").first().click();
+        await checkRows(checker, page, "history on", HISTORY_ROWS);
+        await checkHistoryTogglePressed(checker, page, "history on", true);
+        const openRowsHidden = await waitForAbsent(
+          page,
+          `${openDecisionRow}, ${openNoteRow}`,
+        );
+        const openRowsRemaining = await page
+          .locator(`${openDecisionRow}, ${openNoteRow}`)
+          .count();
+        checker.check(
+          "history on: open rows disappear",
+          openRowsHidden && openRowsRemaining === 0,
+          `openRows=${openRowsRemaining}`,
+        );
+
+        await checkHistoryRowAffordance(
+          checker,
+          page,
+          "history answered row",
+          HISTORY_ANSWERED_ID,
+          "answered",
+          "Answered",
+        );
+        await checkHistoryRowAffordance(
+          checker,
+          page,
+          "history withdrawn row",
+          HISTORY_WITHDRAWN_ID,
+          "withdrawn",
+          "Withdrawn",
+        );
+
+        await page.locator("[data-card-find-open]").first().click();
+        checker.check(
+          "history find: find bar opens",
+          await waitForVisible(page, "[data-card-find]"),
+        );
+        checker.check(
+          "history find: find input opens",
+          await waitForVisible(page, "[data-card-find-input]"),
+        );
+        await checkFindCount(checker, page, "history find initial", "0 of 0");
+        await checkRows(checker, page, "history find initial", HISTORY_ROWS);
+        await checkCurrentMark(checker, page, "history find initial", null);
+        checker.check(
+          "history find: prev and next disabled",
+          await waitForPrevNextDisabled(page),
+        );
+
+        await checkFilterQuery(
+          checker,
+          page,
+          "history title newest",
+          "newest",
+          [HISTORY_ANSWERED_ID],
+          HISTORY_ROWS,
+        );
+        await checkFilterQuery(
+          checker,
+          page,
+          "history body amber",
+          "amber",
+          [HISTORY_WITHDRAWN_ID],
+          HISTORY_ROWS,
+        );
+        const uniqueStepEnabled = await waitForCondition(page, async () => {
+          const prev = page.locator("[data-find-prev]").first();
+          const next = page.locator("[data-find-next]").first();
+          if ((await prev.count()) === 0 || (await next.count()) === 0) {
+            return false;
+          }
+          return (await prev.isEnabled()) && (await next.isEnabled());
+        });
+        checker.check(
+          "history unique match: prev and next enabled",
+          uniqueStepEnabled === true,
+        );
+        await page.locator("[data-find-next]").first().click();
+        await checkFindCount(
+          checker,
+          page,
+          "history unique match next",
+          "1 of 1",
+        );
+        await checkCurrentMark(
+          checker,
+          page,
+          "history unique match next",
+          HISTORY_WITHDRAWN_ID,
+        );
+        await page.locator("[data-find-prev]").first().click();
+        await checkFindCount(
+          checker,
+          page,
+          "history unique match prev",
+          "1 of 1",
+        );
+        await checkCurrentMark(
+          checker,
+          page,
+          "history unique match prev",
+          HISTORY_WITHDRAWN_ID,
+        );
+
+        await resetFindQuery(page, HISTORY_ROWS);
+        await fillFind(page, "History");
+        await checkFindCount(checker, page, "history shared", "1 of 2");
+        await checkRows(checker, page, "history shared", HISTORY_ROWS);
+        await checkCurrentMark(
+          checker,
+          page,
+          "history shared",
+          HISTORY_ANSWERED_ID,
+        );
+        const historyStageChrome = await readStageFindChrome(page);
+        checker.check(
+          "history find: no in-card find marks or pager controls in rail",
+          historyStageChrome !== null &&
+            historyStageChrome.marks === 0 &&
+            historyStageChrome.pagers === 0,
+          `marks=${historyStageChrome?.marks} pagers=${historyStageChrome?.pagers}`,
+        );
+        await checkNoPagerControls(checker, page, "history find");
+
+        await page.locator("[data-find-next]").first().click();
+        await checkFindCount(checker, page, "history next 2", "2 of 2");
+        await checkCurrentMark(
+          checker,
+          page,
+          "history next 2",
+          HISTORY_WITHDRAWN_ID,
+        );
+
+        await page.locator("[data-find-next]").first().click();
+        await checkFindCount(checker, page, "history wraps forward", "1 of 2");
+        await checkCurrentMark(
+          checker,
+          page,
+          "history wraps forward",
+          HISTORY_ANSWERED_ID,
+        );
+
+        await page.locator("[data-find-prev]").first().click();
+        await checkFindCount(checker, page, "history wraps backward", "2 of 2");
+        await checkCurrentMark(
+          checker,
+          page,
+          "history wraps backward",
+          HISTORY_WITHDRAWN_ID,
+        );
+
+        await page.locator("[data-find-prev]").first().click();
+        await checkFindCount(checker, page, "history prev 1", "1 of 2");
+        await checkCurrentMark(
+          checker,
+          page,
+          "history prev 1",
+          HISTORY_ANSWERED_ID,
+        );
+
+        await fillFind(page, "amber");
+        await checkFindCount(checker, page, "history before close", "1 of 1");
+        await checkRows(checker, page, "history before close", [
+          HISTORY_WITHDRAWN_ID,
+        ]);
+        await checkCurrentMark(
+          checker,
+          page,
+          "history before close",
+          HISTORY_WITHDRAWN_ID,
+        );
+        await page.locator("[data-find-close]").first().click();
+        checker.check(
+          "history close: find bar disappears",
+          await waitForFindClosed(page),
+        );
+        await checkRows(checker, page, "history close", HISTORY_ROWS);
+        await checkCurrentMark(checker, page, "history close", null);
+        await checkFocus(checker, page, "history close", "[data-card-find-open]");
+
+        await page.locator("[data-card-find-open]").first().click();
+        checker.check(
+          "history escape: find bar reopens",
+          await waitForVisible(page, "[data-card-find]"),
+        );
+        await resetFindQuery(page, HISTORY_ROWS);
+        await fillFind(page, "newest");
+        await checkFindCount(checker, page, "history escape", "1 of 1");
+        await checkRows(checker, page, "history escape", [
+          HISTORY_ANSWERED_ID,
+        ]);
+        await checkCurrentMark(
+          checker,
+          page,
+          "history escape",
+          HISTORY_ANSWERED_ID,
+        );
+        await page.keyboard.press("Escape");
+        checker.check(
+          "history escape: Escape closes find bar",
+          await waitForFindClosed(page),
+        );
+        await checkRows(checker, page, "history escape", HISTORY_ROWS);
+        await checkCurrentMark(checker, page, "history escape", null);
+        await checkFocus(
+          checker,
+          page,
+          "history escape",
+          "[data-card-find-open]",
+        );
+
+        await page.locator("[data-history-toggle]").first().click();
+        await checkHistoryTogglePressed(checker, page, "history off", false);
+        await checkRows(checker, page, "history off", OPEN_ROWS);
+        const historyRowsHidden = await waitForAbsent(
+          page,
+          `${answeredRow}, ${withdrawnRow}`,
+        );
+        const historyRowsRemaining = await page
+          .locator(`${answeredRow}, ${withdrawnRow}`)
+          .count();
+        checker.check(
+          "history off: history rows disappear",
+          historyRowsHidden && historyRowsRemaining === 0,
+          `historyRows=${historyRowsRemaining}`,
+        );
+        checker.check(
+          "history off: no card modal open",
           (await page.locator(CARD_MODAL).count()) === 0,
           `modalCount=${await page.locator(CARD_MODAL).count()}`,
         );

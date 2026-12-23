@@ -18,8 +18,8 @@ import {
 import { formatReplyTimestamp } from "../lib/format";
 import CardsStage, {
   CardHostChrome,
+  cardsBracketKeySelection,
   cardsCloseSelectionPatch,
-  cardsFindIndexResetPatch,
   cardsFindQueryPatch,
   cardsFindStepIndex,
   cardsHistoryTogglePatch,
@@ -462,6 +462,21 @@ describe("CardsStage controlled view state", () => {
     }),
   ];
 
+  const historyCards: readonly CardSnapshot[] = [
+    makeCard({
+      id: "hist-1",
+      title: "Closed card",
+      status: CardStatus.Answered,
+      answeredAt: "2026-12-16T12:00:00.000Z",
+    }),
+    makeCard({
+      id: "hist-2",
+      title: "Withdrawn card",
+      status: CardStatus.Withdrawn,
+      withdrawnAt: "2026-12-16T13:00:00.000Z",
+    }),
+  ];
+
   test("renders the controlled open selection without initialCardId", () => {
     const html = renderToStaticMarkup(
       <CardsStage
@@ -598,6 +613,91 @@ describe("CardsStage controlled view state", () => {
     );
   });
 
+  test("renders the selected open rail row as current with the detail modal open", () => {
+    const html = renderToStaticMarkup(
+      <CardsStage
+        cards={cards}
+        projects={PROJECTS}
+        isMac={false}
+        viewState={{
+          historyMode: false,
+          openSelectedId: "open-2",
+          historySelectedId: null,
+          findOpen: false,
+          findQuery: "",
+          findIndex: 0,
+        }}
+      />,
+    );
+
+    expect(html).toMatch(
+      /<button(?=[^>]*data-card-id="open-2")(?=[^>]*aria-current="true")[^>]*>/,
+    );
+    expect(html).toContain('data-detail-modal="card"');
+    expect(html).toContain('aria-labelledby="card-title-open-2"');
+    expect(html).toContain(
+      '<h2 id="card-title-open-2" class="card-title" data-card-title="">Second open</h2>',
+    );
+  });
+
+  test("renders the selected history rail row and modal without unread markers", () => {
+    const html = renderToStaticMarkup(
+      <CardsStage
+        cards={historyCards}
+        projects={PROJECTS}
+        isMac={false}
+        viewState={{
+          historyMode: true,
+          openSelectedId: null,
+          historySelectedId: "hist-1",
+          findOpen: false,
+          findQuery: "",
+          findIndex: 0,
+        }}
+      />,
+    );
+
+    expect(html).toMatch(
+      /<button(?=[^>]*data-card-id="hist-1")(?=[^>]*aria-current="true")(?=[^>]*data-card-history="true")[^>]*>/,
+    );
+    expect(html).toContain('data-detail-modal="card"');
+    expect(html).toContain('aria-labelledby="card-title-hist-1"');
+    expect(html).toContain(getMessage("cards.status.answered"));
+    expect(html).toContain('data-rail-status="answered"');
+    expect(html).toContain(getMessage("cards.status.withdrawn"));
+    expect(html).toContain('data-rail-status="withdrawn"');
+    expect(html).not.toContain("data-rail-unread");
+    expect(html).not.toContain('data-rail-status="unread"');
+  });
+
+  test("filters history rows with controlled find query and clamped index", () => {
+    const html = renderToStaticMarkup(
+      <CardsStage
+        cards={historyCards}
+        projects={PROJECTS}
+        isMac={false}
+        viewState={{
+          historyMode: true,
+          openSelectedId: null,
+          historySelectedId: null,
+          findOpen: true,
+          findQuery: "Closed",
+          findIndex: 5,
+        }}
+      />,
+    );
+
+    expect(html).toMatch(
+      /<button(?=[^>]*data-card-id="hist-1")(?=[^>]*data-find-current="")[^>]*>/,
+    );
+    expect(html).not.toMatch(
+      /<button(?=[^>]*data-card-id="hist-2")[^>]*>/,
+    );
+    expect(html).toContain(
+      formatMessage("cards.find.count", { current: 1, total: 1 }),
+    );
+  });
+
   test("filters rail rows by metadata and reports no matches", () => {
     const metaCards: readonly CardSnapshot[] = [
       makeCard({
@@ -719,39 +819,29 @@ describe("CardsStage controlled view state", () => {
     expect(cardsFindStepIndex(1, 0, 1)).toBe(0);
   });
 
-  test("preserves find index on mount and initial revision load", () => {
-    expect(
-      cardsFindIndexResetPatch({
-        previousActiveId: "open-1",
-        activeId: "open-1",
-        previousRevisionId: null,
-        revisionId: "rev-1",
-      }),
-    ).toBeNull();
-    expect(
-      cardsFindIndexResetPatch({
-        previousActiveId: "open-1",
-        activeId: "open-1",
-        previousRevisionId: "rev-1",
-        revisionId: "rev-1",
-      }),
-    ).toBeNull();
-    expect(
-      cardsFindIndexResetPatch({
-        previousActiveId: "open-1",
-        activeId: "open-1",
-        previousRevisionId: "rev-1",
-        revisionId: "rev-2",
-      }),
-    ).toEqual({ findIndex: 0 });
-    expect(
-      cardsFindIndexResetPatch({
-        previousActiveId: "open-1",
-        activeId: "open-2",
-        previousRevisionId: "rev-1",
-        revisionId: "rev-1",
-      }),
-    ).toEqual({ findIndex: 0 });
+  test("resolves bracket key selection for open-like and history-like lists", () => {
+    const openIds = ["open-1", "open-2", "open-3"];
+    expect(cardsBracketKeySelection(openIds, null, 1)).toBe("open-1");
+    expect(cardsBracketKeySelection(openIds, null, -1)).toBe("open-3");
+    expect(cardsBracketKeySelection(openIds, "open-1", 1)).toBe("open-2");
+    expect(cardsBracketKeySelection(openIds, "open-2", -1)).toBe("open-1");
+    expect(cardsBracketKeySelection(openIds, "open-3", 1)).toBeNull();
+    expect(cardsBracketKeySelection(openIds, "open-1", -1)).toBeNull();
+
+    const historyIds = ["hist-1", "hist-2"];
+    expect(cardsBracketKeySelection(historyIds, null, 1)).toBe("hist-1");
+    expect(cardsBracketKeySelection(historyIds, null, -1)).toBe("hist-2");
+    expect(cardsBracketKeySelection(historyIds, "hist-1", 1)).toBe("hist-2");
+    expect(cardsBracketKeySelection(historyIds, "hist-2", -1)).toBe("hist-1");
+    expect(cardsBracketKeySelection(historyIds, "hist-2", 1)).toBeNull();
+    expect(cardsBracketKeySelection(historyIds, "hist-1", -1)).toBeNull();
+
+    expect(cardsBracketKeySelection([], null, 1)).toBeNull();
+    expect(cardsBracketKeySelection([], "open-1", -1)).toBeNull();
+    expect(cardsBracketKeySelection(["only"], null, 1)).toBe("only");
+    expect(cardsBracketKeySelection(["only"], null, -1)).toBe("only");
+    expect(cardsBracketKeySelection(["only"], "only", 1)).toBeNull();
+    expect(cardsBracketKeySelection(["only"], "only", -1)).toBeNull();
   });
 
   test("reconciles conflicting invalid selection with neighbor preservation", () => {

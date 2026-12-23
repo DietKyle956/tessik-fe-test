@@ -248,6 +248,10 @@ const NOTE_READ_CARD_ID = "0190d8f0-0000-7000-8000-000000000931";
 const NOTE_READ_REVISION_ID = "0190d8f0-0000-7000-8000-000000000932";
 const ERROR_CARD_ID = "0190d8f0-0000-7000-8000-000000000941";
 const ERROR_CARD_REVISION_ID = "0190d8f0-0000-7000-8000-000000000942";
+const HISTORY_ANSWERED_CARD_ID = "0190d8f0-0000-7000-8000-000000000961";
+const HISTORY_ANSWERED_REVISION_ID = "0190d8f0-0000-7000-8000-000000000962";
+const HISTORY_WITHDRAWN_CARD_ID = "0190d8f0-0000-7000-8000-000000000971";
+const HISTORY_WITHDRAWN_REVISION_ID = "0190d8f0-0000-7000-8000-000000000972";
 
 const LONG_CARD_TITLE =
   "Could not reach DeepSeek while the pending turn waits for a provider response and the host needs a decision before it can retry or keep waiting";
@@ -256,6 +260,8 @@ const DECISION_READ_TITLE = "Retry the provider turn";
 const NOTE_UNREAD_TITLE = "Plan ready for review";
 const NOTE_READ_TITLE = "Review notes filed";
 const ERROR_CARD_TITLE = "Quartz detail unavailable";
+const HISTORY_ANSWERED_TITLE = "Retry the staging deploy";
+const HISTORY_WITHDRAWN_TITLE = "Abandon the old migration";
 
 const LONG_CARD_CREATED_AT = "2026-12-16T17:30:00.000Z";
 const STALE_EVENT_CREATED_AT = "2026-12-16T17:31:00.000Z";
@@ -400,6 +406,42 @@ const ERROR_CARD_SNAPSHOT = {
   withdrawnAt: null,
 };
 
+const HISTORY_ANSWERED_SNAPSHOT = {
+  actions: [],
+  answeredAt: "2026-12-16T18:00:00.000Z",
+  author: "host",
+  createdAt: "2026-12-16T17:50:00.000Z",
+  currentRevisionId: HISTORY_ANSWERED_REVISION_ID,
+  droneId: null,
+  id: HISTORY_ANSWERED_CARD_ID,
+  projectId: SEED_IDS.projectCore,
+  readAt: "2026-12-16T18:00:00.000Z",
+  sessionId: null,
+  status: "answered",
+  taskId: SEED_IDS.taskBuild,
+  title: HISTORY_ANSWERED_TITLE,
+  updatedAt: "2026-12-16T18:00:00.000Z",
+  withdrawnAt: null,
+};
+
+const HISTORY_WITHDRAWN_SNAPSHOT = {
+  actions: [],
+  answeredAt: null,
+  author: "mind",
+  createdAt: "2026-12-16T18:10:00.000Z",
+  currentRevisionId: HISTORY_WITHDRAWN_REVISION_ID,
+  droneId: null,
+  id: HISTORY_WITHDRAWN_CARD_ID,
+  projectId: SEED_IDS.projectCore,
+  readAt: "2026-12-16T18:30:00.000Z",
+  sessionId: null,
+  status: "withdrawn",
+  taskId: SEED_IDS.taskBuild,
+  title: HISTORY_WITHDRAWN_TITLE,
+  updatedAt: "2026-12-16T18:30:00.000Z",
+  withdrawnAt: "2026-12-16T18:30:00.000Z",
+};
+
 const LONG_CARD_EVIDENCE = {
   whatChanged: "Retried the turn and captured provider health output.",
   verified: "The provider health check returned an error.",
@@ -473,6 +515,20 @@ const NOTE_READ_REVISION = buildRevision(
   "2026-12-16T17:20:00.000Z",
 );
 
+const HISTORY_ANSWERED_REVISION = buildRevision(
+  HISTORY_ANSWERED_CARD_ID,
+  HISTORY_ANSWERED_REVISION_ID,
+  "<p>The staging deploy was retried and answered.</p>",
+  "2026-12-16T17:50:00.000Z",
+);
+
+const HISTORY_WITHDRAWN_REVISION = buildRevision(
+  HISTORY_WITHDRAWN_CARD_ID,
+  HISTORY_WITHDRAWN_REVISION_ID,
+  "<p>The old migration card was withdrawn.</p>",
+  "2026-12-16T18:10:00.000Z",
+);
+
 const LONG_CARD_MESSAGE = {
   id: LONG_REPLY_ID,
   cardId: LONG_CARD_ID,
@@ -484,6 +540,7 @@ const LONG_CARD_MESSAGE = {
 function buildSeedOptions(
   viewport: ViewportSize,
   includeErrorCard = false,
+  includeHistoryCards = false,
 ): AppPageOptions {
   const cards: unknown[] = [
     DECISION_READ_SNAPSHOT,
@@ -523,6 +580,25 @@ function buildSeedOptions(
   if (includeErrorCard) {
     cards.push(ERROR_CARD_SNAPSHOT);
     cardMessages[ERROR_CARD_ID] = [];
+  }
+  if (includeHistoryCards) {
+    cards.push(HISTORY_ANSWERED_SNAPSHOT, HISTORY_WITHDRAWN_SNAPSHOT);
+    cardDetails[HISTORY_ANSWERED_CARD_ID] = {
+      ...HISTORY_ANSWERED_SNAPSHOT,
+      evidence: null,
+    };
+    cardDetails[HISTORY_WITHDRAWN_CARD_ID] = {
+      ...HISTORY_WITHDRAWN_SNAPSHOT,
+      evidence: null,
+    };
+    cardRevisions[
+      `${HISTORY_ANSWERED_CARD_ID}:${HISTORY_ANSWERED_REVISION_ID}`
+    ] = HISTORY_ANSWERED_REVISION;
+    cardRevisions[
+      `${HISTORY_WITHDRAWN_CARD_ID}:${HISTORY_WITHDRAWN_REVISION_ID}`
+    ] = HISTORY_WITHDRAWN_REVISION;
+    cardMessages[HISTORY_ANSWERED_CARD_ID] = [];
+    cardMessages[HISTORY_WITHDRAWN_CARD_ID] = [];
   }
   return {
     viewport: { width: viewport.width, height: viewport.height },
@@ -932,6 +1008,7 @@ async function waitForCardModalReady(
   page: Page,
   cardId: string,
   title?: string,
+  requireFooter = true,
 ): Promise<CardModalSnapshot | null> {
   return await waitForCondition(page, async () => {
     const snapshot = await readCardModal(page);
@@ -944,8 +1021,8 @@ async function waitForCardModalReady(
       !snapshot.labelledByTitle ||
       !snapshot.hostFound ||
       snapshot.hostId !== cardId ||
-      !snapshot.footerFound ||
-      !snapshot.footerVisible ||
+      (requireFooter &&
+        (!snapshot.footerFound || !snapshot.footerVisible)) ||
       !snapshot.focusInside
     ) {
       return null;
@@ -3856,6 +3933,361 @@ async function runBracketChecks(
   );
 }
 
+async function runHistoryChecks(
+  context: BrowserSuiteContext,
+  checker: Checker,
+): Promise<void> {
+  const label = "expanded-card-decision history";
+  const openIds = [
+    DECISION_READ_CARD_ID,
+    LONG_CARD_ID,
+    NOTE_UNREAD_CARD_ID,
+    NOTE_READ_CARD_ID,
+  ] as const;
+  const historyOrder = [
+    HISTORY_WITHDRAWN_CARD_ID,
+    HISTORY_ANSWERED_CARD_ID,
+  ] as const;
+  await withApp(
+    context,
+    checker,
+    label,
+    buildSeedOptions(STANDARD_VIEWPORT, false, true),
+    async ({ page }) => {
+      if (
+        !checker.check(
+          `${label}: Seed opens with the four seeded open Cards only`,
+          await waitForRailReady(page, openIds),
+        )
+      ) {
+        return;
+      }
+
+      const toggle = page.locator("[data-history-toggle]").first();
+      const toggleBefore = await waitForCondition(page, async () => {
+        const pressed = await toggle.getAttribute("aria-pressed");
+        const text = (await toggle.innerText()).trim();
+        return pressed === "false" && text === getMessage("cards.history.show")
+          ? { pressed, text }
+          : null;
+      });
+      checker.check(
+        `${label}: Show History toggle starts unpressed with catalog label`,
+        toggleBefore !== null,
+        JSON.stringify(toggleBefore),
+      );
+
+      await toggle.click();
+      const historyReady = await waitForRailReady(page, historyOrder);
+      checker.check(
+        `${label}: Show History swaps the rail to the history rows`,
+        historyReady,
+      );
+      if (!historyReady) {
+        return;
+      }
+
+      const toggleAfter = await waitForCondition(page, async () => {
+        const pressed = await toggle.getAttribute("aria-pressed");
+        const text = (await toggle.innerText()).trim();
+        return pressed === "true" && text === getMessage("cards.history.hide")
+          ? { pressed, text }
+          : null;
+      });
+      checker.check(
+        `${label}: history toggle is pressed with the Hide History label`,
+        toggleAfter !== null,
+        JSON.stringify(toggleAfter),
+      );
+
+      const historyRows = await readRailRows(page);
+      const withdrawnRow = historyRows.find(
+        (row) => row.id === HISTORY_WITHDRAWN_CARD_ID,
+      );
+      const answeredRow = historyRows.find(
+        (row) => row.id === HISTORY_ANSWERED_CARD_ID,
+      );
+      checker.check(
+        `${label}: history rows render most recently closed first`,
+        historyRows.length === 2 &&
+          historyRows[0]?.id === HISTORY_WITHDRAWN_CARD_ID &&
+          historyRows[1]?.id === HISTORY_ANSWERED_CARD_ID &&
+          historyRows[0]?.title === HISTORY_WITHDRAWN_TITLE &&
+          historyRows[1]?.title === HISTORY_ANSWERED_TITLE,
+        JSON.stringify(
+          historyRows.map((row) => ({ id: row.id, title: row.title })),
+        ),
+      );
+      checker.check(
+        `${label}: history rows show Answered/Withdrawn labels without unread markers`,
+        withdrawnRow !== undefined &&
+          answeredRow !== undefined &&
+          withdrawnRow.statusKind === "withdrawn" &&
+          withdrawnRow.statusLabel ===
+            getMessage("cards.status.withdrawn") &&
+          answeredRow.statusKind === "answered" &&
+          answeredRow.statusLabel === getMessage("cards.status.answered") &&
+          historyRows.every(
+            (row) =>
+              !row.unread && !row.unreadDot && row.statusKind !== "unread",
+          ),
+        JSON.stringify(
+          historyRows.map((row) => ({
+            id: row.id,
+            statusKind: row.statusKind,
+            statusLabel: row.statusLabel,
+            unread: row.unread,
+            unreadDot: row.unreadDot,
+          })),
+        ),
+      );
+
+      const historyDom = await page.evaluate((openCardIds: string[]) => {
+        const rows = Array.from(
+          document.querySelectorAll<HTMLButtonElement>(
+            "button[data-card-row][data-card-id]",
+          ),
+        );
+        return {
+          rowCount: rows.length,
+          historyMarked: rows.filter(
+            (row) => row.getAttribute("data-card-history") === "true",
+          ).length,
+          unreadAttrCount: rows.filter(
+            (row) =>
+              row.hasAttribute("data-rail-unread") ||
+              row.getAttribute("data-rail-unread") === "true",
+          ).length,
+          unreadDotCount: document.querySelectorAll(".rail-row-unread-dot")
+            .length,
+          unreadStatusCount: document.querySelectorAll(
+            '[data-rail-status="unread"]',
+          ).length,
+          openRowsVisible: rows.filter((row) =>
+            openCardIds.includes(row.getAttribute("data-card-id") ?? ""),
+          ).length,
+        };
+      }, [...openIds]);
+      checker.check(
+        `${label}: history mode hides open rows and renders no unread markers`,
+        historyDom.rowCount === 2 &&
+          historyDom.historyMarked === 2 &&
+          historyDom.unreadAttrCount === 0 &&
+          historyDom.unreadDotCount === 0 &&
+          historyDom.unreadStatusCount === 0 &&
+          historyDom.openRowsVisible === 0,
+        JSON.stringify(historyDom),
+      );
+
+      await page.keyboard.press("]");
+      const openedFirst = await waitForCardModalReady(
+        page,
+        HISTORY_WITHDRAWN_CARD_ID,
+        HISTORY_WITHDRAWN_TITLE,
+        false,
+      );
+      const firstRowCurrent = await waitForRowCurrent(
+        page,
+        HISTORY_WITHDRAWN_CARD_ID,
+        true,
+      );
+      const firstModalDom = await page.evaluate(() => {
+        const host = document.querySelector(
+          '[data-detail-modal="card"] .card-host[data-card-id]',
+        );
+        return {
+          hostId: host?.getAttribute("data-card-id") ?? null,
+          history: host?.getAttribute("data-card-history") ?? null,
+          pagerCount: document.querySelectorAll("[data-card-pager]").length,
+        };
+      });
+      checker.check(
+        `${label}: "]" opens the first history Card modal and marks its row current`,
+        openedFirst !== null &&
+          openedFirst.hostId === HISTORY_WITHDRAWN_CARD_ID &&
+          openedFirst.titleText === HISTORY_WITHDRAWN_TITLE &&
+          openedFirst.footerFound === false &&
+          firstRowCurrent &&
+          firstModalDom.hostId === HISTORY_WITHDRAWN_CARD_ID &&
+          firstModalDom.history === "true" &&
+          firstModalDom.pagerCount === 0,
+        JSON.stringify({ openedFirst, firstModalDom, firstRowCurrent }),
+      );
+      if (openedFirst === null) {
+        return;
+      }
+
+      await page.keyboard.press("]");
+      const steppedNext = await waitForCardModalReady(
+        page,
+        HISTORY_ANSWERED_CARD_ID,
+        HISTORY_ANSWERED_TITLE,
+        false,
+      );
+      const nextRowCurrent = await waitForRowCurrent(
+        page,
+        HISTORY_ANSWERED_CARD_ID,
+        true,
+      );
+      const previousRowCleared = await waitForRowCurrent(
+        page,
+        HISTORY_WITHDRAWN_CARD_ID,
+        false,
+      );
+      checker.check(
+        `${label}: "]" steps to the next history Card modal, not an open Card`,
+        steppedNext !== null &&
+          steppedNext.hostId === HISTORY_ANSWERED_CARD_ID &&
+          steppedNext.titleText === HISTORY_ANSWERED_TITLE &&
+          nextRowCurrent &&
+          previousRowCleared,
+        JSON.stringify({ steppedNext, nextRowCurrent, previousRowCleared }),
+      );
+
+      await page.keyboard.press("[");
+      const steppedPrevious = await waitForCardModalReady(
+        page,
+        HISTORY_WITHDRAWN_CARD_ID,
+        HISTORY_WITHDRAWN_TITLE,
+        false,
+      );
+      const previousRowCurrent = await waitForRowCurrent(
+        page,
+        HISTORY_WITHDRAWN_CARD_ID,
+        true,
+      );
+      const nextRowCleared = await waitForRowCurrent(
+        page,
+        HISTORY_ANSWERED_CARD_ID,
+        false,
+      );
+      checker.check(
+        `${label}: "[" steps back to the previous history Card modal`,
+        steppedPrevious !== null &&
+          steppedPrevious.hostId === HISTORY_WITHDRAWN_CARD_ID &&
+          previousRowCurrent &&
+          nextRowCleared,
+        JSON.stringify({
+          steppedPrevious,
+          previousRowCurrent,
+          nextRowCleared,
+        }),
+      );
+
+      await page.keyboard.press("Escape");
+      const closed = await waitForCardModalClosed(page);
+      const focused = closed
+        ? await waitForRowFocused(page, HISTORY_WITHDRAWN_CARD_ID)
+        : false;
+      const currentCleared = closed
+        ? await waitForRowCurrent(page, HISTORY_WITHDRAWN_CARD_ID, false)
+        : false;
+      checker.check(
+        `${label}: Escape closes the history modal and returns focus to the current history row`,
+        closed && focused && currentCleared,
+      );
+      if (!closed) {
+        return;
+      }
+
+      await page.locator(CARD_FIND_OPEN_SELECTOR).first().click();
+      const inputVisible = await waitForCondition(page, async () =>
+        await page.locator(CARD_FIND_INPUT_SELECTOR).first().isVisible(),
+      );
+      checker.check(
+        `${label}: Find opens while history mode is active`,
+        inputVisible === true,
+      );
+      const input = page.locator(CARD_FIND_INPUT_SELECTOR).first();
+      await input.fill("staging");
+      const oneOfOne = formatMessage("cards.find.count", {
+        current: 1,
+        total: 1,
+      });
+      const filtered = await waitForCondition(page, async () => {
+        const countText = await page
+          .locator("[data-find-count]")
+          .first()
+          .innerText()
+          .then((text) => text.trim())
+          .catch(() => "");
+        if (countText !== oneOfOne) {
+          return null;
+        }
+        const rows = await readRailRows(page);
+        if (rows.length !== 1 || rows[0]?.id !== HISTORY_ANSWERED_CARD_ID) {
+          return null;
+        }
+        const markShape = await page.evaluate(() => {
+          const marks = Array.from(
+            document.querySelectorAll("[data-find-current]"),
+          );
+          const mark = marks[0];
+          return {
+            markCount: marks.length,
+            markId: mark?.getAttribute("data-card-id") ?? null,
+            markIsRow:
+              mark instanceof HTMLElement &&
+              mark.matches("button[data-card-row]"),
+            pagerCount: document.querySelectorAll("[data-card-pager]").length,
+            inCardMarks: document.querySelectorAll(
+              '[data-card-body] [data-find-current], [data-card-body] .card-find-match, [data-card-body] [data-find-mark], .card-find-match',
+            ).length,
+          };
+        });
+        if (
+          markShape.markCount !== 1 ||
+          markShape.markId !== HISTORY_ANSWERED_CARD_ID ||
+          !markShape.markIsRow ||
+          markShape.pagerCount !== 0 ||
+          markShape.inCardMarks !== 0
+        ) {
+          return null;
+        }
+        return { countText, rowIds: rows.map((row) => row.id), markShape };
+      });
+      checker.check(
+        `${label}: history-mode Find filters to the matching history row and marks it current`,
+        filtered !== null,
+        JSON.stringify(filtered),
+      );
+
+      await page.locator(CARD_FIND_CLOSE_SELECTOR).first().click();
+      const closedFind = await waitForCondition(page, async () => {
+        if ((await page.locator("[data-card-find]").count()) !== 0) {
+          return null;
+        }
+        const pressed = await page
+          .locator("[data-history-toggle]")
+          .first()
+          .getAttribute("aria-pressed");
+        if (pressed !== "true") {
+          return null;
+        }
+        const rows = await readRailRows(page);
+        if (
+          rows.length !== 2 ||
+          rows[0]?.id !== HISTORY_WITHDRAWN_CARD_ID ||
+          rows[1]?.id !== HISTORY_ANSWERED_CARD_ID
+        ) {
+          return null;
+        }
+        const marks = await page.locator("[data-find-current]").count();
+        if (marks !== 0) {
+          return null;
+        }
+        return (await isFocusMatching(page, CARD_FIND_OPEN_SELECTOR))
+          ? true
+          : null;
+      });
+      checker.check(
+        `${label}: closing history-mode Find restores the full history list and returns focus to trigger`,
+        closedFind === true,
+      );
+    },
+  );
+}
+
 export const expandedCardDecisionSuite: BrowserSuite = {
   name: "expanded-card-decision",
   async run(context: BrowserSuiteContext): Promise<SuiteReport> {
@@ -3872,6 +4304,7 @@ export const expandedCardDecisionSuite: BrowserSuite = {
     await runArtifactViewerChecks(context, checker);
     await runFindChecks(context, checker);
     await runBracketChecks(context, checker);
+    await runHistoryChecks(context, checker);
 
     return checker.report;
   },

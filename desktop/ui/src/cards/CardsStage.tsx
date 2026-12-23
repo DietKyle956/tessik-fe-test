@@ -209,23 +209,24 @@ export function cardsFindStepIndex(
   return (clamped + direction + total) % total;
 }
 
-export function cardsFindIndexResetPatch(input: {
-  previousActiveId: string | null;
-  activeId: string | null;
-  previousRevisionId: string | null;
-  revisionId: string | null;
-}): Partial<CardsViewState> | null {
-  if (input.activeId !== input.previousActiveId) {
-    return { findIndex: 0 };
+export function cardsBracketKeySelection(
+  queueIds: readonly string[],
+  selectedId: string | null,
+  direction: -1 | 1,
+): string | null {
+  if (queueIds.length === 0) {
+    return null;
   }
-  if (
-    input.previousRevisionId !== null &&
-    input.revisionId !== null &&
-    input.previousRevisionId !== input.revisionId
-  ) {
-    return { findIndex: 0 };
+  if (selectedId === null) {
+    return direction === 1
+      ? (queueIds[0] ?? null)
+      : (queueIds[queueIds.length - 1] ?? null);
   }
-  return null;
+  const nextId = stepCardSelection(queueIds, selectedId, direction);
+  if (nextId === null || nextId === selectedId) {
+    return null;
+  }
+  return nextId;
 }
 
 export function reconcileCardsViewSelectionPatch(
@@ -2177,20 +2178,13 @@ export default function CardsStage({
       if (key !== "[" && key !== "]") {
         return;
       }
-      if (queueIds.length === 0) {
-        return;
-      }
       const direction = key === "[" ? -1 : 1;
-      let nextId: string | null;
-      if (selectedCard === null) {
-        nextId =
-          direction === 1
-            ? (queueIds[0] ?? null)
-            : (queueIds[queueIds.length - 1] ?? null);
-      } else {
-        nextId = stepCardSelection(queueIds, selectedCard.id, direction);
-      }
-      if (nextId === null || nextId === selectedCard?.id) {
+      const nextId = cardsBracketKeySelection(
+        queueIds,
+        selectedCard?.id ?? null,
+        direction,
+      );
+      if (nextId === null) {
         return;
       }
       event.preventDefault();
