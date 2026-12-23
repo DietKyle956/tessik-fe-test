@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 
 import { useModalFocus } from "../a11y/modalFocus";
@@ -33,6 +34,8 @@ import {
 } from "../generated/messages";
 import { formatReplyTimestamp } from "../lib/format";
 import { isEditableTarget } from "../lib/keyboard";
+import { DetailModal } from "../shell/DetailModal";
+import { RailRow } from "../shell/RailRow";
 import {
   normalizeProjectFocus,
   type ProjectOption,
@@ -49,10 +52,7 @@ import {
   cardKindLabel,
   cardStatusLabel,
   deriveCardMetaLabels,
-  matchesForField,
   sortCardMessages,
-  taskHumanLabel,
-  type CardFindMatch,
 } from "./cardFind";
 import { buildCardFrameSurface } from "./cardFrameSurface";
 import {
@@ -106,20 +106,6 @@ export interface CardsStageProps {
   onOpenDrone?: (droneId: string) => void;
 }
 
-export interface CardPagerState {
-  current: number;
-  total: number;
-  canPrev: boolean;
-  canNext: boolean;
-}
-
-export interface CardFindState {
-  open: boolean;
-  query: string;
-  matches?: readonly CardFindMatch[];
-  currentIndex: number;
-}
-
 export interface CardArtifactViewerState {
   artifactId: string;
   contentType: string | null;
@@ -137,15 +123,11 @@ export interface CardHostChromeProps {
   projects?: readonly ProjectOption[];
   tasks?: readonly TaskRecord[];
   drones?: readonly DroneRecord[];
-  globalCue?: string | null;
   kind?: CardKind;
   historyMode?: boolean;
-  pager?: Partial<CardPagerState>;
   revisionId?: string;
-  find?: CardFindState;
   artifactUrls?: Readonly<Record<string, string>>;
   artifactViewer?: CardArtifactViewerState | null;
-  expanded?: boolean;
   loading?: boolean;
   detailError?: boolean;
   actionPending?: boolean;
@@ -166,20 +148,12 @@ export interface CardHostChromeProps {
   onFrameResize?: (info: BridgeHostResizeInfo) => void;
   onFrameReady?: () => void;
   onBridgeHandle?: (handle: CardBodyFrameHandle | null) => void;
-  onPrev?: () => void;
-  onNext?: () => void;
-  onToggleHistory?: () => void;
+  onClose: () => void;
+  returnFocusRef?: RefObject<HTMLElement | null>;
   onAction?: (actionId: string) => void;
   onWithdraw?: () => void;
   onReplyDraftChange?: (value: string) => void;
   onReplySubmit?: () => void;
-  onFindOpen?: () => void;
-  onFindChange?: (value: string) => void;
-  onFindPrev?: () => void;
-  onFindNext?: () => void;
-  onFindClose?: () => void;
-  onExpand?: () => void;
-  onCollapse?: () => void;
   onArtifactOpen?: (artifactId: string) => void;
   onArtifactClose?: () => void;
   onOpenExternalLink?: (url: string) => void;
@@ -196,20 +170,6 @@ export function resolveActionRevisionId(
   return revision?.revisionId ?? card.currentRevisionId;
 }
 
-const DEFAULT_PAGER: CardPagerState = {
-  current: 1,
-  total: 1,
-  canPrev: false,
-  canNext: false,
-};
-
-const DEFAULT_FIND: CardFindState = {
-  open: false,
-  query: "",
-  matches: [],
-  currentIndex: 0,
-};
-
 export function cardsHistoryTogglePatch(
   view: Pick<CardsViewState, "historyMode">,
 ): Partial<CardsViewState> {
@@ -218,11 +178,19 @@ export function cardsHistoryTogglePatch(
 
 export function cardsSelectionPatch(
   historyMode: boolean,
-  nextId: string,
+  nextId: string | null,
 ): Partial<CardsViewState> {
   return historyMode
     ? { historySelectedId: nextId }
     : { openSelectedId: nextId };
+}
+
+export function cardsCloseSelectionPatch(
+  historyMode: boolean,
+): Partial<CardsViewState> {
+  return historyMode
+    ? { historySelectedId: null }
+    : { openSelectedId: null };
 }
 
 export function cardsFindQueryPatch(value: string): Partial<CardsViewState> {
@@ -279,8 +247,21 @@ export function reconcileCardsViewSelectionPatch(
     : { historySelectedId: reconciled };
 }
 
+interface CardFindData {
+  revisionId: string;
+  body: string;
+  evidence: CardEvidence | null;
+  messages: readonly CardMessage[];
+}
+
 const EMPTY_FRAME_DRAFT: Record<string, string> = {};
 const EMPTY_CARD_ACTIONS: CardSnapshot["actions"] = [];
+const EMPTY_CARD_FIND_DATA: CardFindData = {
+  revisionId: "",
+  body: "",
+  evidence: null,
+  messages: [],
+};
 const frameTextEncoder = new TextEncoder();
 
 function answersFromRecord(
@@ -429,7 +410,6 @@ interface CardDisclosureProps {
   name: CardDisclosureName;
   defaultOpen: boolean;
   summary: string;
-  revealKey?: number | null;
   children: ReactNode;
 }
 
@@ -437,34 +417,9 @@ function CardDisclosure({
   name,
   defaultOpen,
   summary,
-  revealKey = null,
   children,
 }: CardDisclosureProps) {
   const [open, setOpen] = useState(defaultOpen);
-  const detailsRef = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    if (revealKey === null || revealKey === undefined) {
-      return;
-    }
-    setOpen(true);
-    const reveal = () => {
-      const target = detailsRef.current?.querySelector<HTMLElement>(
-        "[data-find-current]",
-      );
-      if (target && typeof target.scrollIntoView === "function") {
-        target.scrollIntoView({ block: "nearest" });
-      }
-    };
-    if (
-      typeof window !== "undefined" &&
-      typeof window.requestAnimationFrame === "function"
-    ) {
-      const frame = window.requestAnimationFrame(reveal);
-      return () => window.cancelAnimationFrame(frame);
-    }
-    const timeout = setTimeout(reveal, 0);
-    return () => clearTimeout(timeout);
-  }, [revealKey]);
   const dataAttribute =
     name === "links"
       ? { "data-card-links": "" }
@@ -475,7 +430,6 @@ function CardDisclosure({
           : { "data-card-replies": "" };
   return (
     <details
-      ref={detailsRef}
       className={`card-section card-disclosure card-${name}`}
       data-card-disclosure={name}
       {...dataAttribute}
@@ -501,15 +455,11 @@ export function CardHostChrome({
   projects = [],
   tasks = [],
   drones = [],
-  globalCue = null,
   kind,
   historyMode = false,
-  pager,
   revisionId,
-  find = DEFAULT_FIND,
   artifactUrls = {},
   artifactViewer = null,
-  expanded = false,
   loading = false,
   detailError = false,
   actionPending = false,
@@ -530,20 +480,12 @@ export function CardHostChrome({
   onFrameResize,
   onFrameReady,
   onBridgeHandle,
-  onPrev,
-  onNext,
-  onToggleHistory,
+  onClose,
+  returnFocusRef,
   onAction,
   onWithdraw,
   onReplyDraftChange,
   onReplySubmit,
-  onFindOpen,
-  onFindChange,
-  onFindPrev,
-  onFindNext,
-  onFindClose,
-  onExpand,
-  onCollapse,
   onArtifactOpen,
   onArtifactClose,
   onOpenExternalLink,
@@ -553,79 +495,18 @@ export function CardHostChrome({
   onOpenDrone,
 }: CardHostChromeProps) {
   const resolvedKind = kind ?? deriveCardKind(card);
-  const pagerState: CardPagerState = { ...DEFAULT_PAGER, ...(pager ?? {}) };
   const resolvedRevisionId =
     revisionId ?? resolveActionRevisionId(card, revision);
-  const findState = find ?? DEFAULT_FIND;
   const bodyText = revision?.body ?? "";
-  const findMatches = findState.matches ?? [];
-  const safeFindIndex =
-    findMatches.length === 0
-      ? -1
-      : Math.max(
-          0,
-          Math.min(findState.currentIndex, findMatches.length - 1),
-        );
-  const currentMatch =
-    safeFindIndex >= 0 ? (findMatches[safeFindIndex] ?? null) : null;
-  const findCountText =
-    findMatches.length === 0
-      ? findState.query.trim().length === 0
-        ? formatMessage("cards.find.count", { current: 0, total: 0 })
-        : getMessage("cards.find.none")
-      : formatMessage("cards.find.count", {
-          current: safeFindIndex + 1,
-          total: findMatches.length,
-        });
-  const findInputRef = useRef<HTMLInputElement>(null);
-  const findTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const articleRef = useRef<HTMLElement | null>(null);
-  const expandedPanelRef = useRef<HTMLDivElement | null>(null);
+  const titleId = `card-title-${card.id}`;
   const artifactViewerRef = useRef<HTMLDivElement | null>(null);
   const withdrawConfirmRef = useRef<HTMLDivElement | null>(null);
   const withdrawTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [withdrawConfirmOpen, setWithdrawConfirmOpen] = useState(false);
 
-  useEffect(() => {
-    if (findState.open) {
-      findInputRef.current?.focus();
-    }
-  }, [findState.open]);
-
-  useEffect(() => {
-    if (!findState.open || currentMatch === null) {
-      return;
-    }
-    const target = articleRef.current?.querySelector<HTMLElement>(
-      "[data-find-current]",
-    );
-    if (target && typeof target.scrollIntoView === "function") {
-      target.scrollIntoView({ block: "nearest" });
-    }
-  }, [findState.open, safeFindIndex, findMatches, currentMatch]);
-
-  const scheduleFindTriggerFocus = useCallback(() => {
-    if (typeof document === "undefined") {
-      return;
-    }
-    const focusTrigger = () => {
-      const trigger = findTriggerRef.current;
-      if (trigger !== null && trigger.isConnected) {
-        trigger.focus();
-      }
-    };
-    if (
-      typeof window !== "undefined" &&
-      typeof window.requestAnimationFrame === "function"
-    ) {
-      window.requestAnimationFrame(focusTrigger);
-    } else {
-      setTimeout(focusTrigger, 0);
-    }
-  }, []);
-
-  useModalFocus(expandedPanelRef, expanded);
-  useModalFocus(artifactViewerRef, artifactViewer !== null);
+  useModalFocus(artifactViewerRef, artifactViewer !== null, {
+    onEscape: () => onArtifactClose?.(),
+  });
   useModalFocus(withdrawConfirmRef, withdrawConfirmOpen, {
     onEscape: () => {
       if (!actionPending) {
@@ -638,11 +519,6 @@ export function CardHostChrome({
   useEffect(() => {
     setWithdrawConfirmOpen(false);
   }, [card.id]);
-
-  const handleFindClose = () => {
-    onFindClose?.();
-    scheduleFindTriggerFocus();
-  };
 
   const handleWithdrawConfirm = () => {
     onWithdraw?.();
@@ -665,36 +541,6 @@ export function CardHostChrome({
   const links = externalLinks ?? extractSafeLinks(revision?.body ?? "");
   const sortedMessages = sortCardMessages(messages);
   const canSubmitReply = replyDraft.trim().length > 0 && !replySubmitting;
-
-  const renderFindText = (fieldKey: string, text: string): ReactNode => {
-    const fieldMatches = matchesForField(findMatches, fieldKey);
-    if (fieldMatches.length === 0) {
-      return text;
-    }
-    const nodes: ReactNode[] = [];
-    let cursor = 0;
-    for (const match of fieldMatches) {
-      if (match.start > cursor) {
-        nodes.push(text.slice(cursor, match.start));
-      }
-      nodes.push(
-        <mark
-          key={`${fieldKey}-${match.index}`}
-          className="card-find-match"
-          data-find-region={match.region}
-          data-find-match-index={match.index}
-          data-find-current={match.index === safeFindIndex ? "" : undefined}
-        >
-          {text.slice(match.start, match.end)}
-        </mark>,
-      );
-      cursor = match.end;
-    }
-    if (cursor < text.length) {
-      nodes.push(text.slice(cursor));
-    }
-    return nodes;
-  };
   const evidenceRows: readonly {
     key: string;
     labelId: MessageId;
@@ -787,134 +633,28 @@ export function CardHostChrome({
 
   return (
     <>
-      <div className="cards-stage" data-cards-stage="">
-        <div className="cards-stage-toolbar">
-          <button
-            type="button"
-            className="cards-history-toggle"
-            data-history-toggle=""
-            aria-pressed={historyMode}
-            onClick={onToggleHistory}
-          >
-            {historyMode
-              ? getMessage("cards.history.hide")
-              : getMessage("cards.history.show")}
-          </button>
-          <div
-            className="cards-pager"
-            data-card-pager=""
-            role="group"
-            aria-label={getMessage("cards.pager.label")}
-          >
-            <button
-              type="button"
-              className="cards-pager-button"
-              data-pager-prev=""
-              aria-label={getMessage("cards.pager.previous")}
-              disabled={!pagerState.canPrev}
-              onClick={onPrev}
-            >
-              {"\u2039"}
-            </button>
-            <span className="cards-pager-position" data-pager-position="">
-              {formatMessage("cards.pager.position", {
-                current: pagerState.current,
-                total: pagerState.total,
-              })}
-            </span>
-            <button
-              type="button"
-              className="cards-pager-button"
-              data-pager-next=""
-              aria-label={getMessage("cards.pager.next")}
-              disabled={!pagerState.canNext}
-              onClick={onNext}
-            >
-              {"\u203a"}
-            </button>
-          </div>
-          <button
-            ref={findTriggerRef}
-            type="button"
-            className="card-secondary-button"
-            data-card-find-open=""
-            aria-pressed={findState.open}
-            onClick={onFindOpen}
-          >
-            {getMessage("cards.find.open")}
-          </button>
-        </div>
-
-        {globalCue !== null ? (
-          <p className="cards-global-cue" data-cards-global-cue="">
-            {globalCue}
-          </p>
-        ) : null}
-
-        {findState.open ? (
-          <div
-            className="cards-find"
-            data-card-find=""
-            role="search"
-            aria-label={getMessage("cards.find.label")}
-          >
-            <input
-              ref={findInputRef}
-              className="cards-find-input"
-              data-card-find-input=""
-              type="text"
-              value={findState.query}
-              aria-label={getMessage("cards.find.label")}
-              placeholder={getMessage("cards.find.placeholder")}
-              onChange={(event) => onFindChange?.(event.currentTarget.value)}
-            />
-            <span
-              className="cards-find-count"
-              data-find-count=""
-              role="status"
-              aria-live="polite"
-            >
-              {findCountText}
-            </span>
-            <button
-              type="button"
-              className="cards-find-button"
-              data-find-prev=""
-              aria-label={getMessage("cards.find.previous")}
-              disabled={findMatches.length === 0}
-              onClick={onFindPrev}
-            >
-              {"\u2039"}
-            </button>
-            <button
-              type="button"
-              className="cards-find-button"
-              data-find-next=""
-              aria-label={getMessage("cards.find.next")}
-              disabled={findMatches.length === 0}
-              onClick={onFindNext}
-            >
-              {"\u203a"}
-            </button>
-            <button
-              type="button"
-              className="cards-find-button"
-              data-find-close=""
-              aria-label={getMessage("cards.find.close")}
-              onClick={handleFindClose}
-            >
-              {"\u00d7"}
-            </button>
-          </div>
-        ) : null}
-
+      <DetailModal
+        open={true}
+        labelledById={titleId}
+        closeLabel={getMessage("cards.modal.close")}
+        onClose={onClose}
+        returnFocusRef={returnFocusRef}
+        dataModal="card"
+        height="fill"
+        footer={
+          isOpenCard ? (
+            <footer className="card-footer" data-card-footer="">
+              {decisionFooter}
+            </footer>
+          ) : undefined
+        }
+      >
         <article
-          ref={articleRef}
-          className="card-host"
+          className="card-host card-modal-host"
           data-card-id={card.id}
           data-card-history={historyMode ? "true" : undefined}
           data-rendered-revision={resolvedRevisionId}
-          aria-label={getMessage("cards.region.label")}
+          aria-label={card.title}
         >
           <header className="card-header">
             <div className="card-chips">
@@ -923,21 +663,21 @@ export function CardHostChrome({
                 data-card-kind={resolvedKind}
                 data-card-chip=""
               >
-                {renderFindText("meta:kind", metaLabels.kind)}
+                {metaLabels.kind}
               </span>
               <span
                 className="card-chip card-chip-status"
                 data-card-status={String(card.status)}
               >
-                {renderFindText("meta:status", metaLabels.status)}
+                {metaLabels.status}
               </span>
             </div>
-            <h2 className="card-title" data-card-title="">
-              {renderFindText("title", card.title)}
+            <h2 id={titleId} className="card-title" data-card-title="">
+              {card.title}
             </h2>
             <div className="card-meta">
               <span className="card-meta-item card-author" data-card-author="">
-                {renderFindText("meta:author", metaLabels.author)}
+                {metaLabels.author}
               </span>
               {projectId !== null && metaLabels.project !== null ? (
                 <button
@@ -947,7 +687,7 @@ export function CardHostChrome({
                   data-scope-project={projectId}
                   onClick={() => onOpenProject?.(projectId)}
                 >
-                  {renderFindText("meta:project", metaLabels.project)}
+                  {metaLabels.project}
                 </button>
               ) : null}
               {taskId !== null && metaLabels.task !== null ? (
@@ -957,7 +697,7 @@ export function CardHostChrome({
                   data-scope-task={taskId}
                   onClick={() => onOpenTask?.(taskId)}
                 >
-                  {renderFindText("meta:task", metaLabels.task)}
+                  {metaLabels.task}
                 </button>
               ) : null}
               {droneId !== null && metaLabels.drone !== null ? (
@@ -967,7 +707,7 @@ export function CardHostChrome({
                   data-scope-drone={droneId}
                   onClick={() => onOpenDrone?.(droneId)}
                 >
-                  {renderFindText("meta:drone", metaLabels.drone)}
+                  {metaLabels.drone}
                 </button>
               ) : null}
               {sessionId !== null && metaLabels.conversation !== null ? (
@@ -975,10 +715,7 @@ export function CardHostChrome({
                   className="card-meta-item card-scope-metadata"
                   data-scope-conversation=""
                 >
-                  {renderFindText(
-                    "meta:conversation",
-                    metaLabels.conversation,
-                  )}
+                  {metaLabels.conversation}
                 </span>
               ) : null}
             </div>
@@ -1029,16 +766,6 @@ export function CardHostChrome({
                     })}
                   </span>
                 ) : null}
-                <button
-                  type="button"
-                  className="card-secondary-button"
-                  data-card-expand=""
-                  aria-expanded={expanded}
-                  disabled={revision === null}
-                  onClick={onExpand}
-                >
-                  {getMessage("cards.action.expand")}
-                </button>
               </div>
             </div>
             {revision !== null ? (
@@ -1048,11 +775,11 @@ export function CardHostChrome({
                   revisionId={resolvedRevisionId}
                   body={bodyText}
                   title={getMessage("cards.body.frameTitle")}
-                  surface="inline"
+                  surface="cover"
                   declaredSurface={declaredSurface}
                   answers={answers}
                   draft={draft}
-                  findQuery={findState.open ? findState.query : null}
+                  expandState={frameExpandState ?? "expanded"}
                   readBodyText={readBodyText}
                   onFrameReady={onFrameReady}
                   onFrameResize={onFrameResize}
@@ -1102,9 +829,6 @@ export function CardHostChrome({
               name="evidence"
               defaultOpen={true}
               summary={getMessage("cards.evidence.heading")}
-              revealKey={
-                currentMatch?.region === "evidence" ? currentMatch.index : null
-              }
             >
               <dl className="card-evidence-rows">
                 {evidenceRows.map((row) => (
@@ -1114,14 +838,9 @@ export function CardHostChrome({
                     data-evidence-row={row.key}
                   >
                     <dt className="card-evidence-label">
-                      {renderFindText(
-                        `evidence:${row.key}:label`,
-                        getMessage(row.labelId),
-                      )}
+                      {getMessage(row.labelId)}
                     </dt>
-                    <dd className="card-evidence-value">
-                      {renderFindText(`evidence:${row.key}:value`, row.text)}
-                    </dd>
+                    <dd className="card-evidence-value">{row.text}</dd>
                   </div>
                 ))}
               </dl>
@@ -1154,9 +873,6 @@ export function CardHostChrome({
               summary={formatMessage("cards.checks.summary", {
                 count: evidence.checks.length,
               })}
-              revealKey={
-                currentMatch?.region === "checks" ? currentMatch.index : null
-              }
             >
               {evidence.checks.length === 0 ? (
                 <p className="card-checks-empty">
@@ -1173,25 +889,17 @@ export function CardHostChrome({
                         data-check-row=""
                         data-check-status={check.status}
                       >
-                        <span className="card-check-name">
-                          {renderFindText(`checks:${index}:name`, check.name)}
-                        </span>
+                        <span className="card-check-name">{check.name}</span>
                         <span
                           className={`card-check-status card-check-status-${check.status}`}
                           data-check-status-label=""
                         >
-                          {renderFindText(
-                            `checks:${index}:status`,
-                            cardCheckStatusLabel(check.status),
-                          )}
+                          {cardCheckStatusLabel(check.status)}
                         </span>
                         {check.summary !== undefined &&
                         check.summary.length > 0 ? (
                           <span className="card-check-summary">
-                            {renderFindText(
-                              `checks:${index}:summary`,
-                              check.summary,
-                            )}
+                            {check.summary}
                           </span>
                         ) : null}
                         {logArtifactId !== null ? (
@@ -1227,9 +935,6 @@ export function CardHostChrome({
                   })
                 : getMessage("cards.replies.summaryEmpty")
             }
-            revealKey={
-              currentMatch?.region === "replies" ? currentMatch.index : null
-            }
           >
             {sortedMessages.length === 0 ? (
               <p className="card-replies-empty">
@@ -1237,7 +942,7 @@ export function CardHostChrome({
               </p>
             ) : (
               <ul className="card-replies-list" data-reply-list="">
-                {sortedMessages.map((message, index) => {
+                {sortedMessages.map((message) => {
                   const formattedTimestamp = formatReplyTimestamp(
                     message.createdAt,
                   );
@@ -1249,10 +954,7 @@ export function CardHostChrome({
                     >
                       <div className="card-reply-meta">
                         <span className="card-reply-author">
-                          {renderFindText(
-                            `replies:${index}:author`,
-                            cardAuthorLabel(String(message.author)),
-                          )}
+                          {cardAuthorLabel(String(message.author))}
                         </span>
                         {formattedTimestamp !== null ? (
                           <time
@@ -1263,9 +965,7 @@ export function CardHostChrome({
                           </time>
                         ) : null}
                       </div>
-                      <p className="card-reply-body">
-                        {renderFindText(`replies:${index}:body`, message.body)}
-                      </p>
+                      <p className="card-reply-body">{message.body}</p>
                     </li>
                   );
                 })}
@@ -1310,73 +1010,8 @@ export function CardHostChrome({
             </form>
           </CardDisclosure>
           </div>
-
-          {isOpenCard ? (
-            <footer className="card-footer">{decisionFooter}</footer>
-          ) : null}
         </article>
-      </div>
-
-      {expanded && revision !== null ? (
-        <div
-          className="card-overlay-backdrop"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) {
-              onCollapse?.();
-            }
-          }}
-        >
-          <div
-            ref={expandedPanelRef}
-            className="card-overlay-panel"
-            role="dialog"
-            aria-modal={true}
-            aria-label={getMessage("cards.expanded.title")}
-            data-expanded-body=""
-          >
-            <div className="card-overlay-header">
-              <h2 className="card-overlay-title">
-                {getMessage("cards.expanded.title")}
-              </h2>
-              <button
-                type="button"
-                className="card-secondary-button"
-                data-expanded-close=""
-                onClick={onCollapse}
-              >
-                {getMessage("cards.expand.close")}
-              </button>
-            </div>
-            <div className="card-expanded-body">
-              <CardBodyFrame
-                cardId={card.id}
-                revisionId={resolvedRevisionId}
-                body={revision.body}
-                title={getMessage("cards.expanded.frameTitle")}
-                surface="cover"
-                iframeTabIndex={-1}
-                declaredSurface={declaredSurface}
-                answers={answers}
-                draft={draft}
-                expandState={frameExpandState ?? "expanded"}
-                findQuery={findState.open ? findState.query : null}
-                readBodyText={readBodyText}
-                onFrameExpand={onFrameExpand}
-                onFrameReady={onFrameReady}
-                onFrameResize={onFrameResize}
-              />
-            </div>
-            {isOpenCard ? (
-              <footer
-                className="card-footer card-expanded-footer"
-                data-expanded-footer=""
-              >
-                {decisionFooter}
-              </footer>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
+      </DetailModal>
 
       {withdrawConfirmOpen ? (
         <div
@@ -1544,12 +1179,8 @@ export default function CardsStage({
 
   const [localViewState, setLocalViewState] = useState<CardsViewState>(() => ({
     historyMode: initialCardIsHistory,
-    openSelectedId: initialCardIsOpen
-      ? initialCardId
-      : (openCards[0]?.id ?? null),
-    historySelectedId: initialCardIsHistory
-      ? initialCardId
-      : (historyCards[0]?.id ?? null),
+    openSelectedId: initialCardIsOpen ? initialCardId : null,
+    historySelectedId: initialCardIsHistory ? initialCardId : null,
     findOpen: false,
     findQuery: "",
     findIndex: 0,
@@ -1648,19 +1279,17 @@ export default function CardsStage({
   const queue = historyMode ? historyCards : openCards;
   const queueIds = historyMode ? historyIds : openIds;
   const selectedId = historyMode ? historySelectedId : openSelectedId;
-  const activeCard =
-    queue.find((card) => card.id === selectedId) ?? queue[0] ?? null;
-  const activeId = activeCard?.id ?? null;
-  const activeRevisionId = activeCard?.currentRevisionId ?? null;
-  const activeIndex =
-    activeCard === null
-      ? -1
-      : queue.findIndex((card) => card.id === activeCard.id);
-  const positionCurrent = activeIndex >= 0 ? activeIndex + 1 : 0;
-  const positionTotal = queue.length;
+  const selectedCard =
+    selectedId === null
+      ? null
+      : (queue.find((card) => card.id === selectedId) ?? null);
+  const activeId = selectedCard?.id ?? null;
+  const activeRevisionId = selectedCard?.currentRevisionId ?? null;
 
-  const activeCardRef = useRef<CardSnapshot | null>(activeCard);
-  activeCardRef.current = activeCard;
+  const selectedCardRef = useRef<CardSnapshot | null>(selectedCard);
+  selectedCardRef.current = selectedCard;
+  const rowRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const modalReturnFocusRef = useRef<HTMLElement | null>(null);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -1676,7 +1305,7 @@ export default function CardsStage({
   const [revision, setRevision] = useState<CardRevision | null>(null);
   const [messages, setMessages] = useState<readonly CardMessage[]>([]);
   const renderedRevisionId =
-    activeCard === null ? "" : resolveActionRevisionId(activeCard, revision);
+    selectedCard === null ? "" : resolveActionRevisionId(selectedCard, revision);
   const renderedRevisionIdRef = useRef(renderedRevisionId);
   renderedRevisionIdRef.current = renderedRevisionId;
   const frameHandleRef = useRef<CardBodyFrameHandle | null>(null);
@@ -1769,22 +1398,22 @@ export default function CardsStage({
 
   const markReadAttemptedRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (dataSource === null || activeCard === null) {
+    if (dataSource === null || selectedCard === null) {
       return;
     }
-    if (!shouldMarkCardRead(activeCard, activeId, windowFocused)) {
+    if (!shouldMarkCardRead(selectedCard, activeId, windowFocused)) {
       return;
     }
-    const key = `${activeCard.id}:${activeCard.currentRevisionId}`;
+    const key = `${selectedCard.id}:${selectedCard.currentRevisionId}`;
     if (markReadAttemptedRef.current.has(key)) {
       return;
     }
     markReadAttemptedRef.current.add(key);
-    const command = buildMarkReadCommand(activeCard.id);
+    const command = buildMarkReadCommand(selectedCard.id);
     void dataSource
       .markCardRead(command.content.cardId)
       .catch(() => {});
-  }, [activeCard, activeId, dataSource, windowFocused]);
+  }, [selectedCard, activeId, dataSource, windowFocused]);
 
   const [actionPending, setActionPending] = useState(false);
   const actionPendingRef = useRef(false);
@@ -1794,14 +1423,6 @@ export default function CardsStage({
   const [replyDraft, setReplyDraft] = useState("");
   const [replySubmitting, setReplySubmitting] = useState(false);
   const [replyError, setReplyError] = useState<string | null>(null);
-  const findResetRef = useRef<{
-    activeId: string | null;
-    revisionId: string | null;
-  }>({
-    activeId,
-    revisionId: revision?.revisionId ?? null,
-  });
-  const [expanded, setExpanded] = useState(false);
   const replyTokenRef = useRef(0);
   const [artifactUrls, setArtifactUrls] = useState<
     Readonly<Record<string, string>>
@@ -1824,7 +1445,6 @@ export default function CardsStage({
     setReplyDraft("");
     setReplySubmitting(false);
     setReplyError(null);
-    setExpanded(false);
     frameAnswersRef.current = {};
     setFrameAnswers({});
     setFrameExpandState("expanded");
@@ -1836,66 +1456,178 @@ export default function CardsStage({
   }, [activeId, renderedRevisionId]);
 
   useEffect(() => {
-    const previous = findResetRef.current;
-    const next = {
-      activeId,
-      revisionId: revision?.revisionId ?? null,
-    };
-    findResetRef.current = next;
-    const patch = cardsFindIndexResetPatch({
-      previousActiveId: previous.activeId,
-      activeId: next.activeId,
-      previousRevisionId: previous.revisionId,
-      revisionId: next.revisionId,
-    });
-    if (patch !== null) {
-      applyViewStatePatch(patch);
-    }
-  }, [activeId, revision?.revisionId, applyViewStatePatch]);
-
-  useEffect(() => {
     return () => {
       revokeObjectUrl(viewerUrlRef.current);
       viewerUrlRef.current = null;
     };
   }, []);
 
-  const findMatches = useMemo(
-    () =>
-      activeCard === null
-        ? []
-        : buildCardFindModel({
-            card: activeCard,
-            kind: deriveCardKind(activeCard),
-            body: revision?.body ?? "",
-            evidence,
-            messages,
-            projects,
-            tasks,
-            drones,
-            query: findQuery,
-          }).matches,
-    [
-      activeCard,
-      evidence,
-      messages,
-      projects,
-      tasks,
-      drones,
-      revision?.body,
-      findQuery,
-    ],
-  );
+  const findInputRef = useRef<HTMLInputElement | null>(null);
+  const findDataRef = useRef<Record<string, CardFindData>>({});
+  const [findData, setFindData] = useState<Record<string, CardFindData>>({});
+
   useEffect(() => {
-    if (findMatches.length === 0) {
+    if (findOpen) {
+      findInputRef.current?.focus();
+    }
+  }, [findOpen]);
+
+  useEffect(() => {
+    if (!findOpen || dataSource === null) {
       return;
     }
-    if (findIndex >= 0 && findIndex < findMatches.length) {
+    const source = dataSource;
+    let cancelled = false;
+    const missing = queue.filter((card) => {
+      const cached = findDataRef.current[card.id];
+      return (
+        cached === undefined ||
+        cached.revisionId !== card.currentRevisionId
+      );
+    });
+    if (missing.length === 0) {
       return;
     }
-    const clamped = Math.min(Math.max(findIndex, 0), findMatches.length - 1);
+    for (const card of missing) {
+      void (async () => {
+        try {
+          const [detail, fetchedRevision, fetchedMessages] =
+            await Promise.all([
+              source.fetchCardDetail(card.id),
+              source.fetchCardRevision(card.id, card.currentRevisionId),
+              source.fetchCardMessages(card.id),
+            ]);
+          if (cancelled) {
+            return;
+          }
+          const nextEntry: CardFindData = {
+            revisionId: card.currentRevisionId,
+            body: fetchedRevision.body,
+            evidence: detail.evidence,
+            messages: fetchedMessages,
+          };
+          findDataRef.current = {
+            ...findDataRef.current,
+            [card.id]: nextEntry,
+          };
+          setFindData(findDataRef.current);
+        } catch {
+          // Leave missing so title and metadata matching still work.
+        }
+      })();
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [findOpen, dataSource, queue]);
+
+  const findDataForCard = useCallback(
+    (card: CardSnapshot): CardFindData => {
+      if (
+        dataSource !== null &&
+        selectedCard !== null &&
+        card.id === selectedCard.id &&
+        revision !== null &&
+        revision.cardId === selectedCard.id
+      ) {
+        return {
+          revisionId: revision.revisionId,
+          body: revision.body,
+          evidence,
+          messages,
+        };
+      }
+      if (dataSource !== null) {
+        const cached = findData[card.id];
+        if (
+          cached !== undefined &&
+          cached.revisionId === card.currentRevisionId
+        ) {
+          return cached;
+        }
+      }
+      return EMPTY_CARD_FIND_DATA;
+    },
+    [selectedCard, revision, evidence, messages, findData, dataSource],
+  );
+
+  const trimmedFindQuery = findQuery.trim();
+  const findFilterActive = findOpen && trimmedFindQuery.length > 0;
+  const visibleCards = useMemo(() => {
+    if (!findFilterActive) {
+      return queue;
+    }
+    return queue.filter((card) => {
+      const data = findDataForCard(card);
+      return (
+        buildCardFindModel({
+          card,
+          kind: deriveCardKind(card),
+          body: data.body,
+          evidence: data.evidence,
+          messages: data.messages,
+          projects,
+          tasks,
+          drones,
+          query: findQuery,
+        }).matches.length > 0
+      );
+    });
+  }, [
+    queue,
+    findFilterActive,
+    findDataForCard,
+    projects,
+    tasks,
+    drones,
+    findQuery,
+  ]);
+
+  const clampedFindIndex =
+    visibleCards.length === 0
+      ? 0
+      : Math.min(Math.max(findIndex, 0), visibleCards.length - 1);
+  const currentFindCardId =
+    findFilterActive && visibleCards.length > 0
+      ? (visibleCards[clampedFindIndex]?.id ?? null)
+      : null;
+  const findCountText =
+    trimmedFindQuery.length === 0
+      ? formatMessage("cards.find.count", { current: 0, total: 0 })
+      : visibleCards.length === 0
+        ? getMessage("cards.find.none")
+        : formatMessage("cards.find.count", {
+            current: clampedFindIndex + 1,
+            total: visibleCards.length,
+          });
+
+  useEffect(() => {
+    if (visibleCards.length === 0) {
+      if (findIndex !== 0) {
+        applyViewStatePatch({ findIndex: 0 });
+      }
+      return;
+    }
+    if (findIndex >= 0 && findIndex < visibleCards.length) {
+      return;
+    }
+    const clamped = Math.min(
+      Math.max(findIndex, 0),
+      visibleCards.length - 1,
+    );
     applyViewStatePatch({ findIndex: clamped });
-  }, [findMatches.length, findIndex, applyViewStatePatch]);
+  }, [visibleCards.length, findIndex, applyViewStatePatch]);
+
+  useEffect(() => {
+    if (!findFilterActive || currentFindCardId === null) {
+      return;
+    }
+    const row = rowRefs.current.get(currentFindCardId);
+    if (row && typeof row.scrollIntoView === "function") {
+      row.scrollIntoView({ block: "nearest" });
+    }
+  }, [findFilterActive, clampedFindIndex, currentFindCardId, visibleCards]);
+
   const externalLinks = useMemo(
     () => extractSafeLinks(revision?.body ?? ""),
     [revision?.body],
@@ -1903,16 +1635,16 @@ export default function CardsStage({
   const declaredSurface = useMemo<BridgeDeclaredSurface>(
     () =>
       buildCardFrameSurface({
-        card: activeCard ?? { actions: EMPTY_CARD_ACTIONS },
+        card: selectedCard ?? { actions: EMPTY_CARD_ACTIONS },
         body: revision?.body ?? "",
         evidence,
         allowActions:
-          activeCard !== null &&
-          String(activeCard.status) === "open" &&
+          selectedCard !== null &&
+          String(selectedCard.status) === "open" &&
           !historyMode,
         allowDraftInsertion: typeof onInsertDraft === "function",
       }),
-    [activeCard, revision?.body, evidence, historyMode, onInsertDraft],
+    [selectedCard, revision?.body, evidence, historyMode, onInsertDraft],
   );
   const handleBridgeHandle = useCallback(
     (handle: CardBodyFrameHandle | null) => {
@@ -1969,26 +1701,18 @@ export default function CardsStage({
     };
   }, [dataSource, evidence]);
 
-  const prevSelectionId =
-    activeCard === null
-      ? null
-      : stepCardSelection(queueIds, activeCard.id, -1);
-  const nextSelectionId =
-    activeCard === null
-      ? null
-      : stepCardSelection(queueIds, activeCard.id, 1);
-  const canPrev = prevSelectionId !== null && prevSelectionId !== activeCard?.id;
-  const canNext = nextSelectionId !== null && nextSelectionId !== activeCard?.id;
+  function handleSelectCard(cardId: string) {
+    modalReturnFocusRef.current = rowRefs.current.get(cardId) ?? null;
+    applyViewStatePatch(cardsSelectionPatch(historyMode, cardId));
+  }
 
-  function selectNext(direction: -1 | 1) {
-    if (activeCard === null) {
-      return;
-    }
-    const nextId = stepCardSelection(queueIds, activeCard.id, direction);
-    if (nextId === null || nextId === activeCard.id) {
-      return;
-    }
-    applyViewStatePatch(cardsSelectionPatch(historyMode, nextId));
+  function handleCloseCard() {
+    applyViewStatePatch(cardsCloseSelectionPatch(historyMode));
+  }
+
+  function handleFindClose() {
+    applyViewStatePatch({ findOpen: false });
+    restoreFindTriggerFocus();
   }
 
   function advanceOpenAfterClose(closedId: string) {
@@ -2027,11 +1751,11 @@ export default function CardsStage({
       if (effectIntent !== null) {
         onCardEffect?.(effectIntent);
       }
-      if (activeCardRef.current?.id === card.id) {
+      if (selectedCardRef.current?.id === card.id) {
         advanceOpenAfterClose(card.id);
       }
     } catch {
-      if (mountedRef.current && activeCardRef.current?.id === card.id) {
+      if (mountedRef.current && selectedCardRef.current?.id === card.id) {
         setActionError(getMessage("cards.action.error"));
       }
     }
@@ -2039,13 +1763,13 @@ export default function CardsStage({
 
   function handleAction(actionId: string) {
     if (
-      activeCard === null ||
+      selectedCard === null ||
       actionPending ||
       actionPendingRef.current
     ) {
       return;
     }
-    const card = activeCard;
+    const card = selectedCard;
     actionPendingRef.current = true;
     setActionError(null);
     setActionPending(true);
@@ -2063,7 +1787,7 @@ export default function CardsStage({
         if (!mountedRef.current) {
           return;
         }
-        const latestCard = activeCardRef.current;
+        const latestCard = selectedCardRef.current;
         if (latestCard === null || latestCard.id !== card.id) {
           return;
         }
@@ -2097,7 +1821,7 @@ export default function CardsStage({
         }
         await answerCardAndApply(latestCard, plan, dataSource);
       } finally {
-        if (mountedRef.current && activeCardRef.current?.id === card.id) {
+        if (mountedRef.current && selectedCardRef.current?.id === card.id) {
           actionPendingRef.current = false;
           setActionPending(false);
         }
@@ -2109,7 +1833,7 @@ export default function CardsStage({
     if (actionPendingRef.current) {
       return;
     }
-    const card = activeCardRef.current;
+    const card = selectedCardRef.current;
     if (
       card === null ||
       historyMode ||
@@ -2149,7 +1873,7 @@ export default function CardsStage({
       try {
         await answerCardAndApply(card, plan, source);
       } finally {
-        if (mountedRef.current && activeCardRef.current?.id === card.id) {
+        if (mountedRef.current && selectedCardRef.current?.id === card.id) {
           actionPendingRef.current = false;
           setActionPending(false);
         }
@@ -2162,7 +1886,6 @@ export default function CardsStage({
       return;
     }
     setFrameExpandState(event.state);
-    setExpanded(true);
   }
 
   function handleFrameOpener(event: BridgeHostOpenerEvent) {
@@ -2181,13 +1904,13 @@ export default function CardsStage({
 
   function handleWithdraw() {
     if (
-      activeCard === null ||
+      selectedCard === null ||
       actionPending ||
       actionPendingRef.current
     ) {
       return;
     }
-    const card = activeCard;
+    const card = selectedCard;
     const plan = planCardWithdraw({
       card,
       renderedRevisionId,
@@ -2215,15 +1938,15 @@ export default function CardsStage({
         if (!mountedRef.current) {
           return;
         }
-        if (activeCardRef.current?.id === card.id) {
+        if (selectedCardRef.current?.id === card.id) {
           advanceOpenAfterClose(card.id);
         }
       } catch {
-        if (mountedRef.current && activeCardRef.current?.id === card.id) {
+        if (mountedRef.current && selectedCardRef.current?.id === card.id) {
           setActionError(getMessage("cards.action.error"));
         }
       } finally {
-        if (mountedRef.current && activeCardRef.current?.id === card.id) {
+        if (mountedRef.current && selectedCardRef.current?.id === card.id) {
           actionPendingRef.current = false;
           setActionPending(false);
         }
@@ -2232,10 +1955,10 @@ export default function CardsStage({
   }
 
   function handleReplySubmit() {
-    if (activeCard === null || replySubmitting) {
+    if (selectedCard === null || replySubmitting) {
       return;
     }
-    const card = activeCard;
+    const card = selectedCard;
     const command = buildReplyCommand(card.id, replyDraft);
     if (command === null) {
       return;
@@ -2254,7 +1977,7 @@ export default function CardsStage({
         if (!mountedRef.current || replyTokenRef.current !== token) {
           return;
         }
-        if (activeCardRef.current?.id !== card.id) {
+        if (selectedCardRef.current?.id !== card.id) {
           return;
         }
         setReplyDraft("");
@@ -2263,7 +1986,7 @@ export default function CardsStage({
           if (!mountedRef.current || replyTokenRef.current !== token) {
             return;
           }
-          if (activeCardRef.current?.id === card.id) {
+          if (selectedCardRef.current?.id === card.id) {
             setMessages(freshMessages);
           }
         } catch {
@@ -2276,7 +1999,7 @@ export default function CardsStage({
         if (!mountedRef.current || replyTokenRef.current !== token) {
           return;
         }
-        if (activeCardRef.current?.id === card.id) {
+        if (selectedCardRef.current?.id === card.id) {
           setReplyError(getMessage("cards.replies.error"));
           setReplySubmitting(false);
         }
@@ -2394,7 +2117,7 @@ export default function CardsStage({
     applyViewStatePatch({
       findIndex: cardsFindStepIndex(
         viewStateRef.current.findIndex,
-        findMatches.length,
+        visibleCards.length,
         -1,
       ),
     });
@@ -2404,7 +2127,7 @@ export default function CardsStage({
     applyViewStatePatch({
       findIndex: cardsFindStepIndex(
         viewStateRef.current.findIndex,
-        findMatches.length,
+        visibleCards.length,
         1,
       ),
     });
@@ -2437,27 +2160,11 @@ export default function CardsStage({
         return;
       }
       if (key === "Escape") {
-        if (artifactViewer !== null) {
-          event.preventDefault();
-          event.stopPropagation();
-          artifactViewerTokenRef.current += 1;
-          revokeObjectUrl(viewerUrlRef.current);
-          viewerUrlRef.current = null;
-          setArtifactViewer(null);
-          return;
-        }
-        if (expanded) {
-          event.preventDefault();
-          event.stopPropagation();
-          setExpanded(false);
-          return;
-        }
-        if (findOpen) {
+        if (findOpen && selectedCard === null) {
           event.preventDefault();
           event.stopPropagation();
           applyViewStatePatch({ findOpen: false });
           restoreFindTriggerFocus();
-          return;
         }
         return;
       }
@@ -2470,16 +2177,25 @@ export default function CardsStage({
       if (key !== "[" && key !== "]") {
         return;
       }
-      if (activeCard === null) {
+      if (queueIds.length === 0) {
+        return;
+      }
+      const direction = key === "[" ? -1 : 1;
+      let nextId: string | null;
+      if (selectedCard === null) {
+        nextId =
+          direction === 1
+            ? (queueIds[0] ?? null)
+            : (queueIds[queueIds.length - 1] ?? null);
+      } else {
+        nextId = stepCardSelection(queueIds, selectedCard.id, direction);
+      }
+      if (nextId === null || nextId === selectedCard?.id) {
         return;
       }
       event.preventDefault();
       event.stopPropagation();
-      const direction = key === "[" ? -1 : 1;
-      const nextId = stepCardSelection(queueIds, activeCard.id, direction);
-      if (nextId === null || nextId === activeCard.id) {
-        return;
-      }
+      modalReturnFocusRef.current = rowRefs.current.get(nextId) ?? null;
       applyViewStatePatch(cardsSelectionPatch(historyMode, nextId));
     }
     document.addEventListener("keydown", handleKeyDown);
@@ -2488,10 +2204,8 @@ export default function CardsStage({
     };
   }, [
     isMac,
-    expanded,
-    artifactViewer,
     findOpen,
-    activeCard,
+    selectedCard,
     queueIds,
     historyMode,
     applyViewStatePatch,
@@ -2542,7 +2256,7 @@ export default function CardsStage({
   const globalCue =
     normalizedFocus === null ? null : getMessage("cards.globalCue");
 
-  if (activeCard === null) {
+  if (queue.length === 0) {
     const showHistoryToggle = historyMode || historyCards.length > 0;
     return (
       <div className="cards-stage" data-cards-stage="">
@@ -2576,73 +2290,194 @@ export default function CardsStage({
   }
 
   return (
-    <CardHostChrome
-      card={activeCard}
-      evidence={evidence}
-      revision={revision}
-      messages={messages}
-      projects={projects}
-      tasks={tasks}
-      drones={drones}
-      globalCue={globalCue}
-      kind={deriveCardKind(activeCard)}
-      historyMode={historyMode}
-      pager={{
-        current: positionCurrent,
-        total: positionTotal,
-        canPrev,
-        canNext,
-      }}
-      revisionId={renderedRevisionId}
-      find={{
-        open: findOpen,
-        query: findQuery,
-        matches: findMatches,
-        currentIndex: findIndex,
-      }}
-      artifactUrls={artifactUrls}
-      artifactViewer={artifactViewer}
-      expanded={expanded}
-      loading={detailLoading}
-      detailError={detailError}
-      actionPending={actionPending}
-      actionError={actionError}
-      refusalReason={refusalReason}
-      replyDraft={replyDraft}
-      replySubmitting={replySubmitting}
-      replyError={replyError}
-      externalLinks={externalLinks}
-      declaredSurface={declaredSurface}
-      answers={frameAnswers}
-      draft={EMPTY_FRAME_DRAFT}
-      frameExpandState={frameExpandState}
-      onFrameAction={handleFrameAction}
-      onFrameExpand={handleFrameExpand}
-      onFrameOpener={handleFrameOpener}
-      onBridgeHandle={handleBridgeHandle}
-      onPrev={() => selectNext(-1)}
-      onNext={() => selectNext(1)}
-      onToggleHistory={handleToggleHistory}
-      onAction={handleAction}
-      onWithdraw={handleWithdraw}
-      onReplyDraftChange={setReplyDraft}
-      onReplySubmit={handleReplySubmit}
-      onFindOpen={() => applyViewStatePatch({ findOpen: true })}
-      onFindChange={(value) =>
-        applyViewStatePatch(cardsFindQueryPatch(value))
-      }
-      onFindPrev={handleFindPrev}
-      onFindNext={handleFindNext}
-      onFindClose={() => applyViewStatePatch({ findOpen: false })}
-      onExpand={() => setExpanded(true)}
-      onCollapse={() => setExpanded(false)}
-      onArtifactOpen={openArtifact}
-      onArtifactClose={closeArtifactViewer}
-      onOpenExternalLink={onOpenExternalLink}
-      onRetry={handleRetry}
-      onOpenProject={onOpenProject}
-      onOpenTask={onOpenTask}
-      onOpenDrone={onOpenDrone}
-    />
+    <>
+      <div className="cards-stage" data-cards-stage="">
+        <div className="cards-stage-toolbar">
+          <button
+            type="button"
+            className="cards-history-toggle"
+            data-history-toggle=""
+            aria-pressed={historyMode}
+            onClick={handleToggleHistory}
+          >
+            {historyMode
+              ? getMessage("cards.history.hide")
+              : getMessage("cards.history.show")}
+          </button>
+          <button
+            type="button"
+            className="card-secondary-button"
+            data-card-find-open=""
+            aria-pressed={findOpen}
+            onClick={() => applyViewStatePatch({ findOpen: true })}
+          >
+            {getMessage("cards.find.open")}
+          </button>
+        </div>
+
+        {globalCue !== null ? (
+          <p className="cards-global-cue" data-cards-global-cue="">
+            {globalCue}
+          </p>
+        ) : null}
+
+        {findOpen ? (
+          <div
+            className="cards-find"
+            data-card-find=""
+            role="search"
+            aria-label={getMessage("cards.find.label")}
+          >
+            <input
+              ref={findInputRef}
+              className="cards-find-input"
+              data-card-find-input=""
+              type="text"
+              value={findQuery}
+              aria-label={getMessage("cards.find.label")}
+              placeholder={getMessage("cards.find.placeholder")}
+              onChange={(event) =>
+                applyViewStatePatch(
+                  cardsFindQueryPatch(event.currentTarget.value),
+                )
+              }
+            />
+            <span
+              className="cards-find-count"
+              data-find-count=""
+              role="status"
+              aria-live="polite"
+            >
+              {findCountText}
+            </span>
+            <button
+              type="button"
+              className="cards-find-button"
+              data-find-prev=""
+              aria-label={getMessage("cards.find.previous")}
+              disabled={!findFilterActive || visibleCards.length === 0}
+              onClick={handleFindPrev}
+            >
+              {"\u2039"}
+            </button>
+            <button
+              type="button"
+              className="cards-find-button"
+              data-find-next=""
+              aria-label={getMessage("cards.find.next")}
+              disabled={!findFilterActive || visibleCards.length === 0}
+              onClick={handleFindNext}
+            >
+              {"\u203a"}
+            </button>
+            <button
+              type="button"
+              className="cards-find-button"
+              data-find-close=""
+              aria-label={getMessage("cards.find.close")}
+              onClick={handleFindClose}
+            >
+              {"\u00d7"}
+            </button>
+          </div>
+        ) : null}
+
+        <ul
+          className="cards-rail-list"
+          data-cards-list=""
+          aria-label={getMessage("cards.list.label")}
+        >
+          {visibleCards.map((card) => {
+            const unread =
+              !historyMode &&
+              (card.readAt === undefined || card.readAt === null);
+            const statusLabel = historyMode
+              ? cardStatusLabel(card.status)
+              : unread
+                ? getMessage("cards.row.unread")
+                : getMessage("cards.status.open");
+            const statusKind = historyMode
+              ? String(card.status)
+              : unread
+                ? "unread"
+                : "open";
+            return (
+              <RailRow
+                key={card.id}
+                title={card.title}
+                typeLabel={cardKindLabel(deriveCardKind(card))}
+                statusLabel={statusLabel}
+                statusKind={statusKind}
+                current={selectedId === card.id}
+                unread={unread}
+                onSelect={() => handleSelectCard(card.id)}
+                rowRef={(node) => {
+                  if (node === null) {
+                    rowRefs.current.delete(card.id);
+                  } else {
+                    rowRefs.current.set(card.id, node);
+                  }
+                }}
+                dataAttributes={{
+                  "data-card-row": "",
+                  "data-card-id": card.id,
+                  "data-card-kind": deriveCardKind(card),
+                  "data-card-history": historyMode ? "true" : undefined,
+                  "data-find-current":
+                    currentFindCardId === card.id ? "" : undefined,
+                }}
+              />
+            );
+          })}
+        </ul>
+      </div>
+
+      {selectedCard !== null ? (
+        <CardHostChrome
+          card={selectedCard}
+          evidence={evidence}
+          revision={revision}
+          messages={messages}
+          projects={projects}
+          tasks={tasks}
+          drones={drones}
+          kind={deriveCardKind(selectedCard)}
+          historyMode={historyMode}
+          revisionId={renderedRevisionId}
+          artifactUrls={artifactUrls}
+          artifactViewer={artifactViewer}
+          loading={detailLoading}
+          detailError={detailError}
+          actionPending={actionPending}
+          actionError={actionError}
+          refusalReason={refusalReason}
+          replyDraft={replyDraft}
+          replySubmitting={replySubmitting}
+          replyError={replyError}
+          externalLinks={externalLinks}
+          declaredSurface={declaredSurface}
+          answers={frameAnswers}
+          draft={EMPTY_FRAME_DRAFT}
+          frameExpandState={frameExpandState}
+          onFrameAction={handleFrameAction}
+          onFrameExpand={handleFrameExpand}
+          onFrameOpener={handleFrameOpener}
+          onBridgeHandle={handleBridgeHandle}
+          onClose={handleCloseCard}
+          returnFocusRef={modalReturnFocusRef}
+          onAction={handleAction}
+          onWithdraw={handleWithdraw}
+          onReplyDraftChange={setReplyDraft}
+          onReplySubmit={handleReplySubmit}
+          onArtifactOpen={openArtifact}
+          onArtifactClose={closeArtifactViewer}
+          onOpenExternalLink={onOpenExternalLink}
+          onRetry={handleRetry}
+          onOpenProject={onOpenProject}
+          onOpenTask={onOpenTask}
+          onOpenDrone={onOpenDrone}
+        />
+      ) : null}
+    </>
   );
 }

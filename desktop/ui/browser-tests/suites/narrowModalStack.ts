@@ -36,6 +36,39 @@ interface DialogSnapshot {
   ariaModal: string | null;
 }
 
+interface CardModalSnapshot extends DialogSnapshot {
+  inert: boolean;
+  ariaLabelledby: string | null;
+  titleId: string | null;
+  titleText: string | null;
+  closeFound: boolean;
+  closeLabel: string | null;
+  hostFound: boolean;
+  hostId: string | null;
+  footerFound: boolean;
+  footerInModalFooter: boolean;
+  withdrawFound: boolean;
+  topmost: boolean;
+}
+
+interface WithdrawSnapshot extends DialogSnapshot {
+  inert: boolean;
+  ariaLabelledby: string | null;
+  topmost: boolean;
+}
+
+interface CardsListSnapshot {
+  listFound: boolean;
+  rowCount: number;
+  decisionRowFound: boolean;
+  decisionRowId: string | null;
+  decisionTitle: string | null;
+  decisionType: string | null;
+  decisionStatus: string | null;
+  inlineCardHost: boolean;
+  pagerFound: boolean;
+}
+
 interface FocusSnapshot {
   tag: string | null;
   id: string | null;
@@ -44,8 +77,11 @@ interface FocusSnapshot {
   atSheetHeading: boolean;
   atSheetClose: boolean;
   isToggle: boolean;
-  insideExpanded: boolean;
+  insideCardModal: boolean;
   insideWithdraw: boolean;
+  atCardRow: boolean;
+  cardRowId: string | null;
+  atWithdrawTrigger: boolean;
   sheetTarget: "heading" | "close" | "other" | null;
 }
 
@@ -61,8 +97,9 @@ interface NarrowModalSnapshot {
     ariaExpanded: string | null;
     inert: boolean;
   };
-  expanded: DialogSnapshot;
-  withdraw: DialogSnapshot;
+  cardModal: CardModalSnapshot;
+  withdraw: WithdrawSnapshot;
+  cardsList: CardsListSnapshot;
   focus: FocusSnapshot;
   inert: {
     header: boolean;
@@ -239,6 +276,17 @@ async function readNarrowModalSnapshot(
     const isInert = (el: Element | null): boolean =>
       el !== null &&
       (el.hasAttribute("inert") || el.closest("[inert]") !== null);
+    const isTopmostAtCenter = (el: Element | null): boolean => {
+      if (!(el instanceof HTMLElement) || !isVisible(el)) {
+        return false;
+      }
+      const bounds = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        bounds.left + bounds.width / 2,
+        bounds.top + bounds.height / 2,
+      );
+      return hit !== null && el.contains(hit);
+    };
     const describeDialog = (selector: string): DialogSnapshot => {
       const el = document.querySelector(selector);
       return {
@@ -259,8 +307,58 @@ async function readNarrowModalSnapshot(
     const heading = document.getElementById("shell-stage-heading");
     const sheetClose =
       sheet === null ? null : sheet.querySelector("[data-sheet-close]");
-    const expanded = document.querySelector("[data-expanded-body]");
-    const withdraw = document.querySelector("[data-withdraw-confirm-dialog]");
+    const withdrawEl = document.querySelector(
+      "[data-withdraw-confirm-dialog]",
+    );
+    const cardModalEl = document.querySelector('[data-detail-modal="card"]');
+    const cardTitle =
+      cardModalEl === null
+        ? null
+        : cardModalEl.querySelector("h2[data-card-title]");
+    const cardClose =
+      cardModalEl === null
+        ? null
+        : cardModalEl.querySelector("[data-detail-modal-close]");
+    const cardHost =
+      cardModalEl === null
+        ? null
+        : cardModalEl.querySelector(".card-host[data-card-id]");
+    const cardFooter =
+      cardModalEl === null
+        ? null
+        : cardModalEl.querySelector("footer.card-footer[data-card-footer]");
+    const modalFooter =
+      cardModalEl === null
+        ? null
+        : cardModalEl.querySelector("[data-detail-modal-footer]");
+    const modalWithdraw =
+      cardModalEl === null
+        ? null
+        : cardModalEl.querySelector(
+            "footer.card-footer[data-card-footer] [data-card-withdraw]",
+          );
+    const cardsList = document.querySelector("[data-cards-list]");
+    const cardRows = Array.from(
+      document.querySelectorAll(
+        "button[data-card-row][data-card-id][data-card-kind]",
+      ),
+    );
+    const decisionRow =
+      cardRows.find(
+        (row) => row.getAttribute("data-card-kind") === "decision",
+      ) ?? null;
+    const decisionTitle =
+      decisionRow === null
+        ? null
+        : decisionRow.querySelector(".rail-row-title");
+    const decisionType =
+      decisionRow === null
+        ? null
+        : decisionRow.querySelector(".rail-row-type");
+    const decisionStatus =
+      decisionRow === null
+        ? null
+        : decisionRow.querySelector(".rail-row-status");
     const active = document.activeElement;
     const activeIsBody = active === null || active === document.body;
     const sheetContainsActive =
@@ -274,6 +372,14 @@ async function readNarrowModalSnapshot(
         : sheetContainsActive
           ? "other"
           : null;
+    const insideCardModal =
+      cardModalEl !== null && active !== null && cardModalEl.contains(active);
+    const insideWithdraw =
+      withdrawEl !== null && active !== null && withdrawEl.contains(active);
+    const activeCardRow =
+      active instanceof HTMLElement
+        ? active.closest("button[data-card-row]")
+        : null;
 
     return {
       contentRailOpen: app?.getAttribute("data-content-rail") ?? null,
@@ -289,8 +395,44 @@ async function readNarrowModalSnapshot(
         ariaExpanded: toggle?.getAttribute("aria-expanded") ?? null,
         inert: isInert(toggle),
       },
-      expanded: describeDialog("[data-expanded-body]"),
-      withdraw: describeDialog("[data-withdraw-confirm-dialog]"),
+      cardModal: {
+        ...describeDialog('[data-detail-modal="card"]'),
+        inert: isInert(cardModalEl),
+        ariaLabelledby: cardModalEl?.getAttribute("aria-labelledby") ?? null,
+        titleId: cardTitle?.id || null,
+        titleText: cardTitle?.textContent?.trim() ?? null,
+        closeFound: cardClose !== null,
+        closeLabel: cardClose?.textContent?.trim() ?? null,
+        hostFound: cardHost !== null,
+        hostId: cardHost?.getAttribute("data-card-id") ?? null,
+        footerFound: cardFooter !== null,
+        footerInModalFooter:
+          modalFooter !== null &&
+          cardFooter !== null &&
+          modalFooter.contains(cardFooter),
+        withdrawFound: modalWithdraw !== null,
+        topmost: isTopmostAtCenter(cardModalEl),
+      },
+      withdraw: {
+        ...describeDialog("[data-withdraw-confirm-dialog]"),
+        inert: isInert(withdrawEl),
+        ariaLabelledby: withdrawEl?.getAttribute("aria-labelledby") ?? null,
+        topmost: isTopmostAtCenter(withdrawEl),
+      },
+      cardsList: {
+        listFound: cardsList !== null,
+        rowCount: cardRows.length,
+        decisionRowFound: decisionRow !== null,
+        decisionRowId: decisionRow?.getAttribute("data-card-id") ?? null,
+        decisionTitle: decisionTitle?.textContent?.trim() ?? null,
+        decisionType: decisionType?.textContent?.trim() ?? null,
+        decisionStatus: decisionStatus?.textContent?.trim() ?? null,
+        inlineCardHost:
+          document.querySelector(
+            "[data-cards-stage] .card-host[data-card-id]",
+          ) !== null,
+        pagerFound: document.querySelector("[data-card-pager]") !== null,
+      },
       focus: {
         tag:
           active === null
@@ -304,10 +446,13 @@ async function readNarrowModalSnapshot(
         atSheetHeading,
         atSheetClose,
         isToggle: toggle !== null && active === toggle,
-        insideExpanded:
-          expanded !== null && active !== null && expanded.contains(active),
-        insideWithdraw:
-          withdraw !== null && active !== null && withdraw.contains(active),
+        insideCardModal,
+        insideWithdraw,
+        atCardRow: activeCardRow !== null,
+        cardRowId: activeCardRow?.getAttribute("data-card-id") ?? null,
+        atWithdrawTrigger:
+          active instanceof HTMLElement &&
+          active.matches("[data-card-withdraw]"),
         sheetTarget,
       },
       inert: {
@@ -567,203 +712,292 @@ async function runNarrowModalStackChecks(
     JSON.stringify({ cardsAgainReady, ...cardsOpenSnapshot }),
   );
 
-  // Nested Expanded Card dialog Escape ownership.
-  const expandOpener = page.locator("[data-card-expand]").first();
-  const expandReady = await waitForCondition(page, async () => {
+  const cardsListSnapshot = cardsOpenSnapshot.cardsList;
+  checker.check(
+    `${label}: Cards list renders rail rows without an initial modal`,
+    cardsListSnapshot.listFound &&
+      cardsListSnapshot.rowCount > 0 &&
+      cardsListSnapshot.decisionRowFound &&
+      cardsListSnapshot.decisionRowId !== null &&
+      cardsListSnapshot.decisionTitle !== null &&
+      cardsListSnapshot.decisionTitle.length > 0 &&
+      cardsListSnapshot.decisionType !== null &&
+      cardsListSnapshot.decisionType.length > 0 &&
+      cardsListSnapshot.decisionStatus !== null &&
+      cardsListSnapshot.decisionStatus.length > 0 &&
+      !cardsOpenSnapshot.cardModal.found &&
+      !cardsListSnapshot.inlineCardHost &&
+      !cardsListSnapshot.pagerFound,
+    JSON.stringify({
+      cardsList: cardsListSnapshot,
+      cardModal: cardsOpenSnapshot.cardModal,
+    }),
+  );
+
+  const decisionRow = page
+    .locator('button[data-card-row][data-card-kind="decision"]')
+    .first();
+  const decisionRowReady = await waitForCondition(page, async () => {
     const ready = await page.evaluate(() => {
-      const button = document.querySelector("[data-card-expand]");
-      return button instanceof HTMLButtonElement && !button.disabled;
+      const row = document.querySelector(
+        'button[data-card-row][data-card-kind="decision"]',
+      );
+      if (!(row instanceof HTMLButtonElement) || row.disabled) {
+        return false;
+      }
+      const bounds = row.getBoundingClientRect();
+      return bounds.width > 0 && bounds.height > 0;
     });
     return ready ? true : null;
   }, WAIT_TIMEOUT_MS);
   checker.check(
-    `${label} expanded: Expand trigger is available in drawer`,
-    expandReady === true,
-    JSON.stringify({ expandReady }),
+    `${label} card: decision rail row is available in drawer`,
+    decisionRowReady === true,
+    JSON.stringify({ decisionRowReady }),
   );
-  if (expandReady !== true) {
+  if (decisionRowReady !== true) {
     return;
   }
-  await expandOpener.click();
-  const expandedOpen = await waitForCondition(page, async () => {
+  const decisionRowId = cardsListSnapshot.decisionRowId;
+  await decisionRow.click();
+  const cardModalOpen = await waitForCondition(page, async () => {
     const snapshot = await readNarrowModalSnapshot(page);
-    return snapshot.expanded.found &&
-      snapshot.expanded.visible &&
-      snapshot.expanded.role === "dialog" &&
-      snapshot.expanded.ariaModal === "true" &&
-      snapshot.focus.insideExpanded &&
+    return snapshot.cardModal.found &&
+      snapshot.cardModal.visible &&
+      snapshot.cardModal.role === "dialog" &&
+      snapshot.cardModal.ariaModal === "true" &&
+      snapshot.cardModal.topmost &&
+      snapshot.focus.insideCardModal &&
       snapshot.contentRailOpen === "open" &&
       snapshot.sheet.role === "dialog"
       ? snapshot
       : null;
   }, FOCUS_TIMEOUT_MS);
-  const expandedSnapshot =
-    expandedOpen ?? (await readNarrowModalSnapshot(page));
+  const cardOpenedSnapshot =
+    cardModalOpen ?? (await readNarrowModalSnapshot(page));
   checker.check(
-    `${label} expanded: nested dialog opens with dialog semantics`,
-    expandedSnapshot.expanded.found &&
-      expandedSnapshot.expanded.visible &&
-      expandedSnapshot.expanded.role === "dialog" &&
-      expandedSnapshot.expanded.ariaModal === "true",
-    JSON.stringify({ expanded: expandedSnapshot.expanded }),
+    `${label} card: rail row opens Card modal dialog with heading semantics`,
+    cardOpenedSnapshot.cardModal.found &&
+      cardOpenedSnapshot.cardModal.visible &&
+      cardOpenedSnapshot.cardModal.role === "dialog" &&
+      cardOpenedSnapshot.cardModal.ariaModal === "true" &&
+      cardOpenedSnapshot.cardModal.ariaLabelledby !== null &&
+      cardOpenedSnapshot.cardModal.ariaLabelledby ===
+        cardOpenedSnapshot.cardModal.titleId &&
+      cardOpenedSnapshot.cardModal.titleText !== null &&
+      cardOpenedSnapshot.cardModal.titleText.length > 0 &&
+      cardOpenedSnapshot.cardModal.closeFound &&
+      cardOpenedSnapshot.cardModal.closeLabel === "Close Card",
+    JSON.stringify({ cardModal: cardOpenedSnapshot.cardModal }),
   );
   checker.check(
-    `${label} expanded: focus moves inside expanded dialog`,
-    expandedSnapshot.focus.insideExpanded,
-    JSON.stringify({ focus: expandedSnapshot.focus }),
-  );
-  checker.check(
-    `${label} expanded: drawer remains open as dialog beneath expanded dialog`,
-    expandedSnapshot.contentRailOpen === "open" &&
-      expandedSnapshot.sheet.role === "dialog" &&
-      expandedSnapshot.sheet.ariaModal === "true",
+    `${label} card: modal contains complete Card host and pinned footer`,
+    cardOpenedSnapshot.cardModal.hostFound &&
+      cardOpenedSnapshot.cardModal.hostId === decisionRowId &&
+      cardOpenedSnapshot.cardModal.footerFound &&
+      cardOpenedSnapshot.cardModal.footerInModalFooter &&
+      cardOpenedSnapshot.cardModal.withdrawFound,
     JSON.stringify({
-      contentRailOpen: expandedSnapshot.contentRailOpen,
-      sheet: expandedSnapshot.sheet,
+      decisionRowId,
+      cardModal: cardOpenedSnapshot.cardModal,
     }),
   );
   checker.check(
-    `${label} expanded: header, rail, and stage remain inert`,
-    expandedSnapshot.inert.header &&
-      expandedSnapshot.inert.rail &&
-      expandedSnapshot.inert.stage,
-    JSON.stringify({ inert: expandedSnapshot.inert }),
+    `${label} card: modal stacks above the open drawer sheet`,
+    cardOpenedSnapshot.cardModal.topmost &&
+      cardOpenedSnapshot.contentRailOpen === "open" &&
+      cardOpenedSnapshot.sheet.visible &&
+      cardOpenedSnapshot.sheet.role === "dialog" &&
+      cardOpenedSnapshot.sheet.ariaModal === "true",
+    JSON.stringify({
+      cardModal: cardOpenedSnapshot.cardModal,
+      contentRailOpen: cardOpenedSnapshot.contentRailOpen,
+      sheet: cardOpenedSnapshot.sheet,
+    }),
   );
   checker.check(
-    `${label} expanded: card host behind expanded dialog is inert`,
-    expandedSnapshot.inert.cardsHost,
-    JSON.stringify({ inert: expandedSnapshot.inert }),
+    `${label} card: focus moves inside modal and background is inert`,
+    cardOpenedSnapshot.focus.insideCardModal &&
+      !cardOpenedSnapshot.focus.isBody &&
+      !cardOpenedSnapshot.cardModal.inert &&
+      cardOpenedSnapshot.inert.header &&
+      cardOpenedSnapshot.inert.rail &&
+      cardOpenedSnapshot.inert.stage &&
+      cardOpenedSnapshot.inert.cardsHost,
+    JSON.stringify({
+      focus: cardOpenedSnapshot.focus,
+      inert: cardOpenedSnapshot.inert,
+      cardModal: cardOpenedSnapshot.cardModal,
+    }),
   );
 
-  let expandedTabTrapOk = true;
-  for (let index = 0; index < 2; index += 1) {
+  let cardTabTrapOk = true;
+  for (let index = 0; index < 3; index += 1) {
     await page.keyboard.press("Tab");
     const snapshot = await readNarrowModalSnapshot(page);
-    if (!snapshot.focus.insideExpanded) {
-      expandedTabTrapOk = false;
+    if (!snapshot.focus.insideCardModal || snapshot.focus.isBody) {
+      cardTabTrapOk = false;
     }
   }
   await page.keyboard.press("Shift+Tab");
-  const shiftedSnapshot = await readNarrowModalSnapshot(page);
-  if (!shiftedSnapshot.focus.insideExpanded) {
-    expandedTabTrapOk = false;
+  const cardShiftedSnapshot = await readNarrowModalSnapshot(page);
+  if (!cardShiftedSnapshot.focus.insideCardModal) {
+    cardTabTrapOk = false;
   }
   checker.check(
-    `${label} expanded: Tab and Shift+Tab keep focus inside expanded dialog`,
-    expandedTabTrapOk,
-    JSON.stringify({ focus: shiftedSnapshot.focus }),
+    `${label} card: Tab and Shift+Tab keep focus inside Card modal`,
+    cardTabTrapOk,
+    JSON.stringify({ focus: cardShiftedSnapshot.focus }),
   );
 
   await page.keyboard.press("Escape");
-  const expandedClosed = await waitForCondition(page, async () => {
+  const cardClosed = await waitForCondition(page, async () => {
     const snapshot = await readNarrowModalSnapshot(page);
-    if (
-      snapshot.expanded.found ||
-      snapshot.contentRailOpen !== "open" ||
-      snapshot.sheet.role !== "dialog" ||
-      !snapshot.focus.insideSheet ||
-      snapshot.focus.isBody
-    ) {
-      return null;
-    }
-    const openerFocused = await isLocatorFocused(expandOpener);
-    return openerFocused ? snapshot : null;
-  }, FOCUS_TIMEOUT_MS);
-  const expandedClosedSnapshot =
-    expandedClosed ?? (await readNarrowModalSnapshot(page));
-  const expandedOpenerFocused = await isLocatorFocused(expandOpener);
-  checker.check(
-    `${label} expanded: Escape closes only expanded dialog and keeps drawer open`,
-    !expandedClosedSnapshot.expanded.found &&
-      expandedClosedSnapshot.contentRailOpen === "open" &&
-      expandedClosedSnapshot.sheet.role === "dialog" &&
-      expandedClosedSnapshot.sheet.ariaModal === "true",
-    JSON.stringify({
-      expanded: expandedClosedSnapshot.expanded,
-      contentRailOpen: expandedClosedSnapshot.contentRailOpen,
-      sheet: expandedClosedSnapshot.sheet,
-    }),
-  );
-  checker.check(
-    `${label} expanded: focus returns to Expand trigger that opened dialog`,
-    expandedOpenerFocused &&
-      expandedClosedSnapshot.focus.insideSheet &&
-      !expandedClosedSnapshot.focus.isBody,
-    JSON.stringify({
-      expandedOpenerFocused,
-      focus: expandedClosedSnapshot.focus,
-    }),
-  );
-  checker.check(
-    `${label} expanded: header, rail, and stage stay inert after nested Escape`,
-    expandedClosedSnapshot.inert.header &&
-      expandedClosedSnapshot.inert.rail &&
-      expandedClosedSnapshot.inert.stage,
-    JSON.stringify({ inert: expandedClosedSnapshot.inert }),
-  );
-  checker.check(
-    `${label} expanded: card host inert is released after nested dialog closes`,
-    !expandedClosedSnapshot.inert.cardsHost,
-    JSON.stringify({ inert: expandedClosedSnapshot.inert }),
-  );
-
-  await page.keyboard.press("Escape");
-  const drawerClosedAfterExpanded = await waitForCondition(page, async () => {
-    const snapshot = await readNarrowModalSnapshot(page);
-    return snapshot.contentRailOpen === "closed" &&
-      snapshot.sheet.role === null &&
-      snapshot.sheet.ariaModal === null &&
-      !snapshot.expanded.found &&
-      snapshot.focus.isToggle &&
-      !snapshot.inert.header &&
-      !snapshot.inert.rail &&
-      !snapshot.inert.stage &&
+    return !snapshot.cardModal.found &&
+      snapshot.contentRailOpen === "open" &&
+      snapshot.sheet.role === "dialog" &&
+      snapshot.sheet.ariaModal === "true" &&
+      snapshot.focus.atCardRow &&
+      snapshot.focus.cardRowId === decisionRowId &&
+      snapshot.focus.insideSheet &&
+      !snapshot.focus.isBody &&
       !snapshot.inert.cardsHost
       ? snapshot
       : null;
   }, FOCUS_TIMEOUT_MS);
-  const drawerClosedSnapshot =
-    drawerClosedAfterExpanded ?? (await readNarrowModalSnapshot(page));
+  const cardClosedSnapshot =
+    cardClosed ?? (await readNarrowModalSnapshot(page));
   checker.check(
-    `${label} expanded: second Escape closes drawer and restores focus to toggle`,
-    drawerClosedSnapshot.contentRailOpen === "closed" &&
-      drawerClosedSnapshot.sheet.role === null &&
-      drawerClosedSnapshot.sheet.ariaModal === null &&
-      drawerClosedSnapshot.focus.isToggle &&
-      drawerClosedSnapshot.focus.sheetTarget === null &&
-      !drawerClosedSnapshot.expanded.found,
-    JSON.stringify(drawerClosedSnapshot),
+    `${label} card: Escape closes only Card modal and returns focus to originating row`,
+    !cardClosedSnapshot.cardModal.found &&
+      cardClosedSnapshot.contentRailOpen === "open" &&
+      cardClosedSnapshot.sheet.role === "dialog" &&
+      cardClosedSnapshot.sheet.ariaModal === "true" &&
+      cardClosedSnapshot.focus.atCardRow &&
+      cardClosedSnapshot.focus.cardRowId === decisionRowId &&
+      cardClosedSnapshot.focus.insideSheet &&
+      !cardClosedSnapshot.focus.isBody,
+    JSON.stringify({
+      cardModal: cardClosedSnapshot.cardModal,
+      focus: cardClosedSnapshot.focus,
+      contentRailOpen: cardClosedSnapshot.contentRailOpen,
+      sheet: cardClosedSnapshot.sheet,
+    }),
   );
   checker.check(
-    `${label} expanded: closing drawer removes inert from workspace`,
-    !drawerClosedSnapshot.inert.header &&
-      !drawerClosedSnapshot.inert.rail &&
-      !drawerClosedSnapshot.inert.stage &&
-      !drawerClosedSnapshot.inert.cardsHost,
-    JSON.stringify({ inert: drawerClosedSnapshot.inert }),
+    `${label} card: closing Card modal releases card host inert while sheet stays open`,
+    !cardClosedSnapshot.inert.cardsHost &&
+      cardClosedSnapshot.inert.header &&
+      cardClosedSnapshot.inert.rail &&
+      cardClosedSnapshot.inert.stage,
+    JSON.stringify({ inert: cardClosedSnapshot.inert }),
   );
 
-  // Nested Withdraw confirmation dialog Escape ownership.
+  await page.keyboard.press("Escape");
+  const drawerClosedAfterCard = await waitForCondition(page, async () => {
+    const snapshot = await readNarrowModalSnapshot(page);
+    return isSheetClosedWithToggleFocus(snapshot) &&
+      !snapshot.cardModal.found &&
+      !snapshot.withdraw.found
+      ? snapshot
+      : null;
+  }, FOCUS_TIMEOUT_MS);
+  const drawerClosedAfterCardSnapshot =
+    drawerClosedAfterCard ?? (await readNarrowModalSnapshot(page));
+  checker.check(
+    `${label} card: second Escape closes drawer and restores focus to toggle`,
+    drawerClosedAfterCardSnapshot.contentRailOpen === "closed" &&
+      drawerClosedAfterCardSnapshot.sheet.role === null &&
+      drawerClosedAfterCardSnapshot.sheet.ariaModal === null &&
+      drawerClosedAfterCardSnapshot.toggle.ariaExpanded === "false" &&
+      drawerClosedAfterCardSnapshot.focus.isToggle &&
+      !drawerClosedAfterCardSnapshot.cardModal.found &&
+      !drawerClosedAfterCardSnapshot.withdraw.found,
+    JSON.stringify(drawerClosedAfterCardSnapshot),
+  );
+  checker.check(
+    `${label} card: closing drawer removes inert from workspace`,
+    !drawerClosedAfterCardSnapshot.inert.header &&
+      !drawerClosedAfterCardSnapshot.inert.rail &&
+      !drawerClosedAfterCardSnapshot.inert.stage &&
+      !drawerClosedAfterCardSnapshot.inert.cardsHost,
+    JSON.stringify({ inert: drawerClosedAfterCardSnapshot.inert }),
+  );
+
+  // Nested Withdraw confirmation dialog above the Card modal.
   await page.locator("[data-content-toggle]").first().click();
-  const withdrawDrawerOpen = await waitForCondition(page, async () => {
+  const reopenForWithdraw = await waitForCondition(page, async () => {
     const snapshot = await readNarrowModalSnapshot(page);
     return hasOpenSheetWithFocus(snapshot) ? snapshot : null;
   }, FOCUS_TIMEOUT_MS);
   checker.check(
     `${label} withdraw: toggle reopens drawer before withdraw checks`,
-    withdrawDrawerOpen !== null,
+    reopenForWithdraw !== null,
     JSON.stringify(
-      withdrawDrawerOpen ?? (await readNarrowModalSnapshot(page)),
+      reopenForWithdraw ?? (await readNarrowModalSnapshot(page)),
     ),
   );
-  if (withdrawDrawerOpen === null) {
+  if (reopenForWithdraw === null) {
+    return;
+  }
+  const rowForWithdraw = page
+    .locator('button[data-card-row][data-card-kind="decision"]')
+    .first();
+  const rowForWithdrawReady = await waitForCondition(page, async () => {
+    const ready = await page.evaluate(() => {
+      const row = document.querySelector(
+        'button[data-card-row][data-card-kind="decision"]',
+      );
+      if (!(row instanceof HTMLButtonElement) || row.disabled) {
+        return false;
+      }
+      const bounds = row.getBoundingClientRect();
+      return bounds.width > 0 && bounds.height > 0;
+    });
+    return ready ? true : null;
+  }, WAIT_TIMEOUT_MS);
+  if (rowForWithdrawReady !== true) {
+    checker.fail(
+      `${label} withdraw: decision rail row is available after drawer reopen`,
+      JSON.stringify({ rowForWithdrawReady }),
+    );
+    return;
+  }
+  await rowForWithdraw.click();
+  const cardModalForWithdraw = await waitForCondition(page, async () => {
+    const snapshot = await readNarrowModalSnapshot(page);
+    return snapshot.cardModal.found &&
+      snapshot.cardModal.visible &&
+      snapshot.cardModal.role === "dialog" &&
+      snapshot.cardModal.ariaModal === "true" &&
+      snapshot.cardModal.topmost &&
+      snapshot.focus.insideCardModal &&
+      snapshot.contentRailOpen === "open" &&
+      snapshot.sheet.role === "dialog"
+      ? snapshot
+      : null;
+  }, FOCUS_TIMEOUT_MS);
+  checker.check(
+    `${label} withdraw: Card modal reopens above drawer before withdraw confirm`,
+    cardModalForWithdraw !== null,
+    JSON.stringify(
+      cardModalForWithdraw ?? (await readNarrowModalSnapshot(page)),
+    ),
+  );
+  if (cardModalForWithdraw === null) {
     return;
   }
 
-  const withdrawOpener = page.locator("[data-card-withdraw]").first();
+  const withdrawOpener = page
+    .locator(
+      '[data-detail-modal="card"] [data-detail-modal-footer] [data-card-footer] [data-card-withdraw]',
+    )
+    .first();
   const withdrawReady = await waitForCondition(page, async () => {
     const ready = await page.evaluate(() => {
-      const button = document.querySelector("[data-card-withdraw]");
+      const button = document.querySelector(
+        '[data-detail-modal="card"] [data-detail-modal-footer] [data-card-footer] [data-card-withdraw]',
+      );
       if (!(button instanceof HTMLButtonElement) || button.disabled) {
         return false;
       }
@@ -773,7 +1007,7 @@ async function runNarrowModalStackChecks(
     return ready ? true : null;
   }, WAIT_TIMEOUT_MS);
   checker.check(
-    `${label} withdraw: Withdraw trigger is available in drawer`,
+    `${label} withdraw: Withdraw trigger is available in Card modal footer`,
     withdrawReady === true,
     JSON.stringify({ withdrawReady }),
   );
@@ -787,6 +1021,10 @@ async function runNarrowModalStackChecks(
       snapshot.withdraw.visible &&
       snapshot.withdraw.role === "dialog" &&
       snapshot.withdraw.ariaModal === "true" &&
+      snapshot.withdraw.topmost &&
+      snapshot.cardModal.found &&
+      snapshot.cardModal.visible &&
+      snapshot.cardModal.inert &&
       snapshot.focus.insideWithdraw &&
       snapshot.contentRailOpen === "open" &&
       snapshot.sheet.role === "dialog"
@@ -796,30 +1034,69 @@ async function runNarrowModalStackChecks(
   const withdrawOpenSnapshot =
     withdrawOpen ?? (await readNarrowModalSnapshot(page));
   checker.check(
-    `${label} withdraw: confirm dialog opens with dialog semantics and focus inside`,
+    `${label} withdraw: confirm dialog opens with dialog semantics above Card modal and focus inside`,
     withdrawOpenSnapshot.withdraw.found &&
       withdrawOpenSnapshot.withdraw.visible &&
       withdrawOpenSnapshot.withdraw.role === "dialog" &&
       withdrawOpenSnapshot.withdraw.ariaModal === "true" &&
-      withdrawOpenSnapshot.focus.insideWithdraw,
+      withdrawOpenSnapshot.withdraw.ariaLabelledby !== null &&
+      withdrawOpenSnapshot.focus.insideWithdraw &&
+      !withdrawOpenSnapshot.focus.isBody,
     JSON.stringify({
       withdraw: withdrawOpenSnapshot.withdraw,
       focus: withdrawOpenSnapshot.focus,
     }),
   );
   checker.check(
-    `${label} withdraw: drawer remains open and background stays inert beneath confirm dialog`,
-    withdrawOpenSnapshot.contentRailOpen === "open" &&
+    `${label} withdraw: confirm stacks above Card modal above open drawer sheet`,
+    withdrawOpenSnapshot.withdraw.topmost &&
+      withdrawOpenSnapshot.cardModal.found &&
+      withdrawOpenSnapshot.cardModal.visible &&
+      withdrawOpenSnapshot.cardModal.role === "dialog" &&
+      withdrawOpenSnapshot.cardModal.inert &&
+      withdrawOpenSnapshot.contentRailOpen === "open" &&
+      withdrawOpenSnapshot.sheet.visible &&
       withdrawOpenSnapshot.sheet.role === "dialog" &&
+      withdrawOpenSnapshot.sheet.ariaModal === "true",
+    JSON.stringify({
+      withdraw: withdrawOpenSnapshot.withdraw,
+      cardModal: withdrawOpenSnapshot.cardModal,
+      contentRailOpen: withdrawOpenSnapshot.contentRailOpen,
+      sheet: withdrawOpenSnapshot.sheet,
+    }),
+  );
+  checker.check(
+    `${label} withdraw: Card modal and workspace stay inert beneath confirm dialog`,
+    !withdrawOpenSnapshot.withdraw.inert &&
+      withdrawOpenSnapshot.cardModal.inert &&
       withdrawOpenSnapshot.inert.header &&
       withdrawOpenSnapshot.inert.rail &&
       withdrawOpenSnapshot.inert.stage &&
       withdrawOpenSnapshot.inert.cardsHost,
     JSON.stringify({
-      contentRailOpen: withdrawOpenSnapshot.contentRailOpen,
-      sheet: withdrawOpenSnapshot.sheet,
+      withdraw: withdrawOpenSnapshot.withdraw,
+      cardModal: withdrawOpenSnapshot.cardModal,
       inert: withdrawOpenSnapshot.inert,
     }),
+  );
+
+  let withdrawTabTrapOk = true;
+  for (let index = 0; index < 3; index += 1) {
+    await page.keyboard.press("Tab");
+    const snapshot = await readNarrowModalSnapshot(page);
+    if (!snapshot.focus.insideWithdraw || snapshot.focus.isBody) {
+      withdrawTabTrapOk = false;
+    }
+  }
+  await page.keyboard.press("Shift+Tab");
+  const withdrawShiftedSnapshot = await readNarrowModalSnapshot(page);
+  if (!withdrawShiftedSnapshot.focus.insideWithdraw) {
+    withdrawTabTrapOk = false;
+  }
+  checker.check(
+    `${label} withdraw: Tab and Shift+Tab keep focus inside confirm dialog`,
+    withdrawTabTrapOk,
+    JSON.stringify({ focus: withdrawShiftedSnapshot.focus }),
   );
 
   await page.keyboard.press("Escape");
@@ -827,9 +1104,11 @@ async function runNarrowModalStackChecks(
     const snapshot = await readNarrowModalSnapshot(page);
     if (
       snapshot.withdraw.found ||
+      !snapshot.cardModal.found ||
+      snapshot.cardModal.inert ||
       snapshot.contentRailOpen !== "open" ||
       snapshot.sheet.role !== "dialog" ||
-      !snapshot.focus.insideSheet ||
+      !snapshot.focus.insideCardModal ||
       snapshot.focus.isBody
     ) {
       return null;
@@ -841,21 +1120,27 @@ async function runNarrowModalStackChecks(
     withdrawClosed ?? (await readNarrowModalSnapshot(page));
   const withdrawOpenerFocused = await isLocatorFocused(withdrawOpener);
   checker.check(
-    `${label} withdraw: Escape closes confirm dialog and keeps drawer open`,
+    `${label} withdraw: Escape closes only confirm dialog and keeps Card modal and drawer open`,
     !withdrawClosedSnapshot.withdraw.found &&
+      withdrawClosedSnapshot.cardModal.found &&
+      withdrawClosedSnapshot.cardModal.visible &&
+      withdrawClosedSnapshot.cardModal.role === "dialog" &&
+      withdrawClosedSnapshot.cardModal.ariaModal === "true" &&
       withdrawClosedSnapshot.contentRailOpen === "open" &&
       withdrawClosedSnapshot.sheet.role === "dialog" &&
       withdrawClosedSnapshot.sheet.ariaModal === "true",
     JSON.stringify({
       withdraw: withdrawClosedSnapshot.withdraw,
+      cardModal: withdrawClosedSnapshot.cardModal,
       contentRailOpen: withdrawClosedSnapshot.contentRailOpen,
       sheet: withdrawClosedSnapshot.sheet,
     }),
   );
   checker.check(
-    `${label} withdraw: focus returns to Withdraw trigger that opened dialog`,
+    `${label} withdraw: focus returns to Withdraw trigger inside Card modal`,
     withdrawOpenerFocused &&
-      withdrawClosedSnapshot.focus.insideSheet &&
+      withdrawClosedSnapshot.focus.insideCardModal &&
+      withdrawClosedSnapshot.focus.atWithdrawTrigger &&
       !withdrawClosedSnapshot.focus.isBody,
     JSON.stringify({
       withdrawOpenerFocused,
@@ -863,36 +1148,83 @@ async function runNarrowModalStackChecks(
     }),
   );
   checker.check(
-    `${label} withdraw: sheet stays inert and card host inert is released after nested Escape`,
-    withdrawClosedSnapshot.inert.header &&
+    `${label} withdraw: closing confirm releases Card modal inert while card host and sheet background stay inert`,
+    !withdrawClosedSnapshot.cardModal.inert &&
+      withdrawClosedSnapshot.inert.header &&
       withdrawClosedSnapshot.inert.rail &&
       withdrawClosedSnapshot.inert.stage &&
-      !withdrawClosedSnapshot.inert.cardsHost,
-    JSON.stringify({ inert: withdrawClosedSnapshot.inert }),
+      withdrawClosedSnapshot.inert.cardsHost,
+    JSON.stringify({
+      cardModal: withdrawClosedSnapshot.cardModal,
+      inert: withdrawClosedSnapshot.inert,
+    }),
+  );
+
+  const cardCloseControl = page
+    .locator('[data-detail-modal="card"] [data-detail-modal-close]')
+    .first();
+  await cardCloseControl.click();
+  const cardClosedByControl = await waitForCondition(page, async () => {
+    const snapshot = await readNarrowModalSnapshot(page);
+    return !snapshot.cardModal.found &&
+      snapshot.contentRailOpen === "open" &&
+      snapshot.sheet.role === "dialog" &&
+      snapshot.sheet.ariaModal === "true" &&
+      snapshot.focus.atCardRow &&
+      snapshot.focus.cardRowId === decisionRowId &&
+      snapshot.focus.insideSheet &&
+      !snapshot.focus.isBody &&
+      !snapshot.inert.cardsHost
+      ? snapshot
+      : null;
+  }, FOCUS_TIMEOUT_MS);
+  const cardClosedByControlSnapshot =
+    cardClosedByControl ?? (await readNarrowModalSnapshot(page));
+  checker.check(
+    `${label} card: Close Card control closes modal and returns focus to originating row`,
+    !cardClosedByControlSnapshot.cardModal.found &&
+      cardClosedByControlSnapshot.contentRailOpen === "open" &&
+      cardClosedByControlSnapshot.sheet.role === "dialog" &&
+      cardClosedByControlSnapshot.sheet.ariaModal === "true" &&
+      cardClosedByControlSnapshot.focus.atCardRow &&
+      cardClosedByControlSnapshot.focus.cardRowId === decisionRowId &&
+      cardClosedByControlSnapshot.focus.insideSheet &&
+      !cardClosedByControlSnapshot.focus.isBody,
+    JSON.stringify({
+      cardModal: cardClosedByControlSnapshot.cardModal,
+      focus: cardClosedByControlSnapshot.focus,
+      contentRailOpen: cardClosedByControlSnapshot.contentRailOpen,
+      sheet: cardClosedByControlSnapshot.sheet,
+    }),
+  );
+  checker.check(
+    `${label} card: Close Card control releases card host inert while sheet stays open`,
+    !cardClosedByControlSnapshot.inert.cardsHost &&
+      cardClosedByControlSnapshot.inert.header &&
+      cardClosedByControlSnapshot.inert.rail &&
+      cardClosedByControlSnapshot.inert.stage,
+    JSON.stringify({ inert: cardClosedByControlSnapshot.inert }),
   );
 
   await page.keyboard.press("Escape");
   const closedAfterWithdraw = await waitForCondition(page, async () => {
     const snapshot = await readNarrowModalSnapshot(page);
-    return snapshot.contentRailOpen === "closed" &&
-      snapshot.sheet.role === null &&
-      snapshot.sheet.ariaModal === null &&
-      !snapshot.withdraw.found &&
-      snapshot.focus.isToggle &&
-      !snapshot.inert.header &&
-      !snapshot.inert.rail &&
-      !snapshot.inert.stage
+    return isSheetClosedWithToggleFocus(snapshot) &&
+      !snapshot.cardModal.found &&
+      !snapshot.withdraw.found
       ? snapshot
       : null;
   }, FOCUS_TIMEOUT_MS);
   const closedAfterWithdrawSnapshot =
     closedAfterWithdraw ?? (await readNarrowModalSnapshot(page));
   checker.check(
-    `${label} withdraw: second Escape closes drawer and restores focus to toggle`,
+    `${label} withdraw: Escape closes drawer and restores focus to toggle after modal closes`,
     closedAfterWithdrawSnapshot.contentRailOpen === "closed" &&
       closedAfterWithdrawSnapshot.sheet.role === null &&
+      closedAfterWithdrawSnapshot.sheet.ariaModal === null &&
       closedAfterWithdrawSnapshot.toggle.ariaExpanded === "false" &&
       closedAfterWithdrawSnapshot.focus.isToggle &&
+      !closedAfterWithdrawSnapshot.cardModal.found &&
       !closedAfterWithdrawSnapshot.withdraw.found,
     JSON.stringify(closedAfterWithdrawSnapshot),
   );

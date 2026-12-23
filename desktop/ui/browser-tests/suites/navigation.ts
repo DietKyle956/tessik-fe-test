@@ -349,39 +349,140 @@ async function hasHiddenDetail(page: Page): Promise<boolean> {
   });
 }
 
+async function cardModalMatches(
+  page: Page,
+  cardId: string,
+  title: string,
+): Promise<boolean> {
+  const modal = page.locator('[data-detail-modal="card"]').first();
+  if ((await modal.count()) === 0 || !(await modal.isVisible())) {
+    return false;
+  }
+  if ((await modal.getAttribute("role")) !== "dialog") {
+    return false;
+  }
+  if ((await modal.getAttribute("aria-modal")) !== "true") {
+    return false;
+  }
+  const card = modal
+    .locator(`.card-host[data-card-id="${cardId}"]`)
+    .first();
+  if ((await card.count()) === 0 || !(await card.isVisible())) {
+    return false;
+  }
+  const heading = card.locator("h2[data-card-title]").first();
+  if ((await heading.count()) === 0) {
+    return false;
+  }
+  const labelledBy = await modal.getAttribute("aria-labelledby");
+  if (labelledBy === null) {
+    return false;
+  }
+  if ((await heading.getAttribute("id")) !== labelledBy) {
+    return false;
+  }
+  return (await heading.innerText()).includes(title);
+}
+
+async function waitForCardModal(
+  page: Page,
+  cardId: string,
+  title: string,
+): Promise<boolean> {
+  const result = await waitForCondition(page, async () =>
+    await cardModalMatches(page, cardId, title),
+  );
+  return result === true;
+}
+
 async function waitForCardTitle(
   page: Page,
   cardId: string,
   title: string,
 ): Promise<boolean> {
-  const result = await waitForCondition(page, async () => {
-    const card = page.locator(`[data-card-id="${cardId}"]`).first();
-    if ((await card.count()) === 0 || !(await card.isVisible())) {
-      return false;
-    }
-    const heading = card.locator("[data-card-title]").first();
-    if ((await heading.count()) === 0) {
-      return false;
-    }
-    return (await heading.innerText()).includes(title);
-  });
-  return result === true;
+  return await waitForCardModal(page, cardId, title);
 }
 
 async function waitForActiveCard(
   page: Page,
   cardId: string,
+  title: string,
   history: boolean,
 ): Promise<boolean> {
   const result = await waitForCondition(page, async () => {
-    const card = page.locator(`[data-card-id="${cardId}"]`).first();
+    const row = page
+      .locator(`button[data-card-row][data-card-id="${cardId}"]`)
+      .first();
+    if ((await row.count()) === 0 || !(await row.isVisible())) {
+      return false;
+    }
+    if ((await row.getAttribute("aria-current")) !== "true") {
+      return false;
+    }
+    const modal = page.locator('[data-detail-modal="card"]').first();
+    if ((await modal.count()) === 0 || !(await modal.isVisible())) {
+      return false;
+    }
+    const card = modal
+      .locator(`.card-host[data-card-id="${cardId}"]`)
+      .first();
     if ((await card.count()) === 0 || !(await card.isVisible())) {
       return false;
     }
     const historyAttr = await card.getAttribute("data-card-history");
-    return history ? historyAttr === "true" : historyAttr === null;
+    if (history ? historyAttr !== "true" : historyAttr !== null) {
+      return false;
+    }
+    return await cardModalMatches(page, cardId, title);
   });
   return result === true;
+}
+
+async function waitForSelectedCardRow(
+  page: Page,
+  cardId: string,
+): Promise<boolean> {
+  const result = await waitForCondition(page, async () => {
+    const row = page
+      .locator(`button[data-card-row][data-card-id="${cardId}"]`)
+      .first();
+    if ((await row.count()) === 0 || !(await row.isVisible())) {
+      return false;
+    }
+    return (await row.getAttribute("aria-current")) === "true";
+  });
+  return result === true;
+}
+
+async function waitForFindCurrentRow(
+  page: Page,
+  cardId: string,
+): Promise<boolean> {
+  const result = await waitForCondition(page, async () => {
+    const row = page
+      .locator(`button[data-card-row][data-card-id="${cardId}"]`)
+      .first();
+    if ((await row.count()) === 0 || !(await row.isVisible())) {
+      return false;
+    }
+    if ((await row.getAttribute("data-find-current")) === null) {
+      return false;
+    }
+    return (await page.locator("[data-find-current]").count()) === 1;
+  });
+  return result === true;
+}
+
+async function openCardFromRow(
+  page: Page,
+  cardId: string,
+  title: string,
+): Promise<boolean> {
+  await page
+    .locator(`button[data-card-row][data-card-id="${cardId}"]`)
+    .first()
+    .click();
+  return await waitForCardTitle(page, cardId, title);
 }
 
 async function waitForText(
@@ -527,14 +628,28 @@ export const navigationSuite: BrowserSuite = {
           "conflict-resolution: app opens on Cards",
           await waitForShellView(page, "cards"),
         );
+        checker.check(
+          "conflict-resolution: header focus set to HARBOR",
+          await selectProjectFocus(page, SEED_IDS.projectHarbor),
+        );
+        const decisionRow = `button[data-card-row][data-card-id="${SEED_IDS.cardDecision}"]`;
+        checker.check(
+          "conflict-resolution: decision card row visible",
+          await waitForVisible(page, decisionRow),
+        );
+        await page.locator(decisionRow).first().click();
+        checker.check(
+          "conflict-resolution: decision card modal opens with title",
+          await waitForCardTitle(
+            page,
+            SEED_IDS.cardDecision,
+            SEED_TEXT.cardDecisionTitle,
+          ),
+        );
         const taskChip = `[data-scope-task="${SEED_IDS.taskBuild}"]`;
         checker.check(
           "conflict-resolution: decision card task chip visible",
           await waitForVisible(page, taskChip),
-        );
-        checker.check(
-          "conflict-resolution: header focus set to HARBOR",
-          await selectProjectFocus(page, SEED_IDS.projectHarbor),
         );
         await page.locator(taskChip).first().click();
         checker.check(
@@ -600,6 +715,14 @@ export const navigationSuite: BrowserSuite = {
         checker.check(
           "filter-hiding: app opens on Cards",
           await waitForShellView(page, "cards"),
+        );
+        checker.check(
+          "filter-hiding: decision card modal opens from row",
+          await openCardFromRow(
+            page,
+            SEED_IDS.cardDecision,
+            SEED_TEXT.cardDecisionTitle,
+          ),
         );
         const taskChip = `[data-scope-task="${SEED_IDS.taskBuild}"]`;
         checker.check(
@@ -738,6 +861,14 @@ export const navigationSuite: BrowserSuite = {
           "focus-change: app opens on Cards",
           await waitForShellView(page, "cards"),
         );
+        checker.check(
+          "focus-change: decision card modal opens from row",
+          await openCardFromRow(
+            page,
+            SEED_IDS.cardDecision,
+            SEED_TEXT.cardDecisionTitle,
+          ),
+        );
         const taskChip = `[data-scope-task="${SEED_IDS.taskBuild}"]`;
         checker.check(
           "focus-change: decision card task chip visible",
@@ -811,9 +942,17 @@ export const navigationSuite: BrowserSuite = {
           "project-chip: app opens on Cards",
           await waitForShellView(page, "cards"),
         );
+        checker.check(
+          "project-chip: decision card modal opens from row",
+          await openCardFromRow(
+            page,
+            SEED_IDS.cardDecision,
+            SEED_TEXT.cardDecisionTitle,
+          ),
+        );
         const projectChip = `[data-project-chip][data-scope-project="${SEED_IDS.projectCore}"]`;
         checker.check(
-          "project-chip: Core chip visible on default card",
+          "project-chip: Core chip visible in card modal",
           await waitForVisible(page, projectChip),
         );
         await page.locator(projectChip).first().click();
@@ -852,38 +991,41 @@ export const navigationSuite: BrowserSuite = {
           await waitForShellView(page, "cards"),
         );
         checker.check(
-          "project-chip: decision card title still renders",
-          await waitForCardTitle(
+          "project-chip: persisted selection reopens card modal",
+          await waitForActiveCard(
             page,
             SEED_IDS.cardDecision,
             SEED_TEXT.cardDecisionTitle,
+            false,
           ),
         );
-        const nextVisible = await waitForVisible(page, "[data-pager-next]");
-        const nextEnabled =
-          nextVisible &&
-          !(await page.locator("[data-pager-next]").first().isDisabled());
+        await page.locator("[data-detail-modal-close]").first().click();
         checker.check(
-          "project-chip: pager exposes second default card",
-          nextEnabled,
+          "project-chip: closing modal restores the Cards list",
+          await waitForAbsent(page, '[data-detail-modal="card"]'),
         );
-        if (nextEnabled) {
-          await page.locator("[data-pager-next]").first().click();
-          checker.check(
-            "project-chip: note card title still renders",
-            await waitForCardTitle(
-              page,
-              SEED_IDS.cardNote,
-              SEED_TEXT.cardNoteTitle,
-            ),
-          );
-        } else {
-          checker.check(
-            "project-chip: note card title still renders",
-            false,
-            "pager next was unavailable",
-          );
-        }
+        checker.check(
+          "project-chip: decision card row visible in Cards list",
+          await waitForVisible(
+            page,
+            `button[data-card-row][data-card-id="${SEED_IDS.cardDecision}"]`,
+          ),
+        );
+        checker.check(
+          "project-chip: note card row visible in Cards list",
+          await waitForVisible(
+            page,
+            `button[data-card-row][data-card-id="${SEED_IDS.cardNote}"]`,
+          ),
+        );
+        checker.check(
+          "project-chip: note card row shows its title",
+          await waitForText(
+            page,
+            `button[data-card-row][data-card-id="${SEED_IDS.cardNote}"] .rail-row-title`,
+            SEED_TEXT.cardNoteTitle,
+          ),
+        );
       },
     );
 
@@ -904,14 +1046,18 @@ export const navigationSuite: BrowserSuite = {
           "drone-chip: app opens on Cards",
           await waitForShellView(page, "cards"),
         );
-        const droneChip = `[data-scope-drone="${SEED_IDS.droneRunning}"]`;
-        checker.check(
-          "drone-chip: drone chip visible",
-          await waitForVisible(page, droneChip),
-        );
         checker.check(
           "drone-chip: header focus set to CORE",
           await selectProjectFocus(page, SEED_IDS.projectCore),
+        );
+        checker.check(
+          "drone-chip: drone decision modal opens from row",
+          await openCardFromRow(page, DRONE_CARD_ID, DRONE_CARD_TITLE),
+        );
+        const droneChip = `[data-scope-drone="${SEED_IDS.droneRunning}"]`;
+        checker.check(
+          "drone-chip: drone chip visible in card modal",
+          await waitForVisible(page, droneChip),
         );
         await page.locator(droneChip).first().click();
         checker.check(
@@ -1035,12 +1181,16 @@ export const navigationSuite: BrowserSuite = {
           await waitForShellView(page, "cards"),
         );
         checker.check(
-          "activity-targets: decision card renders with title",
+          "activity-targets: decision card modal opens with title",
           await waitForCardTitle(
             page,
             SEED_IDS.cardDecision,
             SEED_TEXT.cardDecisionTitle,
           ),
+        );
+        checker.check(
+          "activity-targets: decision card row is current",
+          await waitForSelectedCardRow(page, SEED_IDS.cardDecision),
         );
       },
     );
@@ -1052,71 +1202,264 @@ export const navigationSuite: BrowserSuite = {
       "cards-view-state",
       VIEW_STATE_CARD_SEED,
       async ({ page }) => {
+        const openDecisionId = "0190d8f0-0000-7000-8000-000000000601";
+        const openNoteId = "0190d8f0-0000-7000-8000-000000000611";
+        const historyNewestId = "0190d8f0-0000-7000-8000-000000000621";
+        const historyOlderId = "0190d8f0-0000-7000-8000-000000000631";
+        const openDecisionRow = `button[data-card-row][data-card-id="${openDecisionId}"]`;
+        const openNoteRow = `button[data-card-row][data-card-id="${openNoteId}"]`;
+        const historyNewestRow = `button[data-card-row][data-card-id="${historyNewestId}"]`;
+        const historyOlderRow = `button[data-card-row][data-card-id="${historyOlderId}"]`;
+
         checker.check(
           "cards-view-state: app opens on Cards",
           await waitForShellView(page, "cards"),
         );
         checker.check(
-          "cards-view-state: default open decision card visible",
-          await waitForActiveCard(
-            page,
-            "0190d8f0-0000-7000-8000-000000000601",
-            false,
-          ),
-        );
-        await page.locator("[data-pager-next]").first().click();
-        checker.check(
-          "cards-view-state: pager selects non-default open card",
-          await waitForActiveCard(
-            page,
-            "0190d8f0-0000-7000-8000-000000000611",
-            false,
-          ),
+          "cards-view-state: list renders default open cards",
+          await waitForVisible(page, "[data-cards-list]"),
         );
         checker.check(
-          "cards-view-state: open pager position advanced",
-          await waitForText(page, "[data-pager-position]", "2 of 2"),
-        );
-        await page.locator("[data-history-toggle]").first().click();
-        checker.check(
-          "cards-view-state: history mode selects newest history card",
-          await waitForActiveCard(
-            page,
-            "0190d8f0-0000-7000-8000-000000000621",
-            true,
-          ),
-        );
-        await page.locator("[data-pager-next]").first().click();
-        checker.check(
-          "cards-view-state: pager selects older history card",
-          await waitForActiveCard(
-            page,
-            "0190d8f0-0000-7000-8000-000000000631",
-            true,
-          ),
-        );
-        checker.check(
-          "cards-view-state: history pager position settled",
-          await waitForText(page, "[data-pager-position]", "2 of 2"),
+          "cards-view-state: history toggle visible",
+          await waitForVisible(page, "[data-history-toggle]"),
         );
         checker.check(
           "cards-view-state: find trigger visible",
           await waitForVisible(page, "[data-card-find-open]"),
         );
+        checker.check(
+          "cards-view-state: default open decision row visible",
+          await waitForVisible(page, openDecisionRow),
+        );
+        checker.check(
+          "cards-view-state: default open note row visible",
+          await waitForVisible(page, openNoteRow),
+        );
+        checker.check(
+          "cards-view-state: no modal open by default",
+          (await page.locator('[data-detail-modal="card"]').count()) === 0,
+        );
+        checker.check(
+          "cards-view-state: no pager controls rendered",
+          (await page.locator("[data-pager-next]").count()) === 0 &&
+            (await page.locator("[data-pager-position]").count()) === 0,
+        );
+        checker.check(
+          "cards-view-state: decision row shows title",
+          await waitForText(
+            page,
+            `${openDecisionRow} .rail-row-title`,
+            "Open decision card",
+          ),
+        );
+        checker.check(
+          "cards-view-state: decision row shows Decision type",
+          await waitForText(
+            page,
+            `${openDecisionRow} .rail-row-type`,
+            "Decision",
+          ),
+        );
+        const decisionStatusOk = await waitForCondition(page, async () => {
+          const status = page
+            .locator(`${openDecisionRow} .rail-row-status`)
+            .first();
+          if ((await status.count()) === 0) {
+            return false;
+          }
+          return (
+            (await status.getAttribute("data-rail-status")) === "unread" &&
+            (await status.innerText()).trim() === "Unread"
+          );
+        });
+        checker.check(
+          "cards-view-state: decision row shows unread status",
+          decisionStatusOk === true,
+        );
+        checker.check(
+          "cards-view-state: decision row is unread",
+          (await page
+            .locator(openDecisionRow)
+            .first()
+            .getAttribute("data-rail-unread")) === "true",
+        );
+        checker.check(
+          "cards-view-state: decision row kind attribute",
+          (await page
+            .locator(openDecisionRow)
+            .first()
+            .getAttribute("data-card-kind")) === "decision",
+        );
+        checker.check(
+          "cards-view-state: note row kind attribute",
+          (await page
+            .locator(openNoteRow)
+            .first()
+            .getAttribute("data-card-kind")) === "note",
+        );
+        checker.check(
+          "cards-view-state: note row shows Note type",
+          await waitForText(page, `${openNoteRow} .rail-row-type`, "Note"),
+        );
+
+        await page.locator(openNoteRow).first().click();
+        checker.check(
+          "cards-view-state: row click opens card modal",
+          await waitForActiveCard(
+            page,
+            openNoteId,
+            "Open note card",
+            false,
+          ),
+        );
+        await page.locator("[data-detail-modal-close]").first().click();
+        checker.check(
+          "cards-view-state: close button closes card modal",
+          await waitForAbsent(page, '[data-detail-modal="card"]'),
+        );
+        const noteRowReleased = await waitForCondition(page, async () =>
+          (await page
+            .locator(openNoteRow)
+            .first()
+            .getAttribute("aria-current")) !== "true",
+        );
+        checker.check(
+          "cards-view-state: closed card row is no longer current",
+          noteRowReleased === true,
+        );
+        const focusBackOnNoteRow = await waitForCondition(page, async () =>
+          await page.evaluate((selector: string) => {
+            const active = document.activeElement;
+            return active instanceof HTMLElement && active.matches(selector);
+          }, openNoteRow),
+        );
+        checker.check(
+          "cards-view-state: modal close returns focus to row",
+          focusBackOnNoteRow === true,
+        );
+
+        await page.locator("[data-history-toggle]").first().click();
+        checker.check(
+          "cards-view-state: history mode shows newest history row",
+          await waitForVisible(page, historyNewestRow),
+        );
+        checker.check(
+          "cards-view-state: history mode shows older history row",
+          await waitForVisible(page, historyOlderRow),
+        );
+        checker.check(
+          "cards-view-state: history mode hides open rows",
+          (await page.locator(`${openDecisionRow}, ${openNoteRow}`).count()) === 0,
+        );
+        const historyStatusOk = await waitForCondition(page, async () => {
+          const status = page
+            .locator(`${historyNewestRow} .rail-row-status`)
+            .first();
+          if ((await status.count()) === 0) {
+            return false;
+          }
+          return (
+            (await status.getAttribute("data-rail-status")) === "answered" &&
+            (await status.innerText()).trim() === "Answered"
+          );
+        });
+        checker.check(
+          "cards-view-state: history row shows Answered status",
+          historyStatusOk === true,
+        );
+        await page.locator(historyOlderRow).first().click();
+        checker.check(
+          "cards-view-state: history row click opens card modal",
+          await waitForActiveCard(
+            page,
+            historyOlderId,
+            "History older card",
+            true,
+          ),
+        );
+        await page.keyboard.press("Escape");
+        checker.check(
+          "cards-view-state: Escape closes card modal",
+          await waitForAbsent(page, '[data-detail-modal="card"]'),
+        );
+        const focusBackOnHistoryRow = await waitForCondition(page, async () =>
+          await page.evaluate((selector: string) => {
+            const active = document.activeElement;
+            return active instanceof HTMLElement && active.matches(selector);
+          }, historyOlderRow),
+        );
+        checker.check(
+          "cards-view-state: Escape close returns focus to history row",
+          focusBackOnHistoryRow === true,
+        );
+        const historyCleared = await waitForCondition(page, async () =>
+          (await page
+            .locator('button[data-card-row][aria-current="true"]')
+            .count()) === 0,
+        );
+        checker.check(
+          "cards-view-state: history selection cleared after close",
+          historyCleared === true,
+        );
+
         await page.locator("[data-card-find-open]").first().click();
         checker.check(
           "cards-view-state: find input opens",
           await waitForVisible(page, "[data-card-find-input]"),
         );
-        await page.locator("[data-card-find-input]").first().fill("again");
+        await page.locator("[data-card-find-input]").first().fill("older");
         checker.check(
-          "cards-view-state: find reports first match",
-          await waitForText(page, "[data-find-count]", "1 of 3"),
+          "cards-view-state: find filters rail rows to one match",
+          await waitForText(page, "[data-find-count]", "1 of 1"),
+        );
+        checker.check(
+          "cards-view-state: find hides non-matching row",
+          await waitForAbsent(page, historyNewestRow),
+        );
+        checker.check(
+          "cards-view-state: matching row marked as find current",
+          await waitForFindCurrentRow(page, historyOlderId),
+        );
+        await page.locator("[data-card-find-input]").first().fill("History");
+        checker.check(
+          "cards-view-state: find restores both matching rows",
+          await waitForText(page, "[data-find-count]", "1 of 2"),
+        );
+        checker.check(
+          "cards-view-state: both history rows restored in list",
+          (await waitForVisible(page, historyNewestRow)) &&
+            (await waitForVisible(page, historyOlderRow)),
+        );
+        checker.check(
+          "cards-view-state: first find match is current",
+          await waitForFindCurrentRow(page, historyNewestId),
         );
         await page.locator("[data-find-next]").first().click();
         checker.check(
-          "cards-view-state: find advances to second match",
-          await waitForText(page, "[data-find-count]", "2 of 3"),
+          "cards-view-state: find advances to second row match",
+          await waitForText(page, "[data-find-count]", "2 of 2"),
+        );
+        checker.check(
+          "cards-view-state: second row becomes find current",
+          await waitForFindCurrentRow(page, historyOlderId),
+        );
+        await page.locator("[data-find-prev]").first().click();
+        checker.check(
+          "cards-view-state: find steps back to first row match",
+          await waitForText(page, "[data-find-count]", "1 of 2"),
+        );
+        checker.check(
+          "cards-view-state: prev returns find current to first row",
+          await waitForFindCurrentRow(page, historyNewestId),
+        );
+        await page.locator("[data-find-next]").first().click();
+        checker.check(
+          "cards-view-state: find leaves second match current",
+          await waitForText(page, "[data-find-count]", "2 of 2"),
+        );
+        checker.check(
+          "cards-view-state: second match current before navigation",
+          await waitForFindCurrentRow(page, historyOlderId),
         );
 
         await page
@@ -1136,16 +1479,24 @@ export const navigationSuite: BrowserSuite = {
           await waitForShellView(page, "cards"),
         );
         checker.check(
-          "cards-view-state: history mode and selection restored",
-          await waitForActiveCard(
-            page,
-            "0190d8f0-0000-7000-8000-000000000631",
-            true,
-          ),
+          "cards-view-state: history mode rows restored",
+          (await waitForVisible(page, historyNewestRow)) &&
+            (await waitForVisible(page, historyOlderRow)),
         );
         checker.check(
-          "cards-view-state: pager position restored",
-          await waitForText(page, "[data-pager-position]", "2 of 2"),
+          "cards-view-state: open rows stay hidden in history mode",
+          (await page.locator(openDecisionRow).count()) === 0 &&
+            (await page.locator(openNoteRow).count()) === 0,
+        );
+        const returnSelectionCleared = await waitForCondition(page, async () =>
+          (await page
+            .locator('button[data-card-row][aria-current="true"]')
+            .count()) === 0 &&
+          (await page.locator('[data-detail-modal="card"]').count()) === 0,
+        );
+        checker.check(
+          "cards-view-state: closed selection stays cleared after return",
+          returnSelectionCleared === true,
         );
         checker.check(
           "cards-view-state: find panel stays open",
@@ -1157,25 +1508,97 @@ export const navigationSuite: BrowserSuite = {
           .inputValue();
         checker.check(
           "cards-view-state: find query restored",
-          restoredFindQuery === "again",
+          restoredFindQuery === "History",
           `query=${JSON.stringify(restoredFindQuery)}`,
         );
         checker.check(
-          "cards-view-state: find match index restored",
-          await waitForText(page, "[data-find-count]", "2 of 3"),
+          "cards-view-state: find match count and index restored",
+          await waitForText(page, "[data-find-count]", "2 of 2"),
         );
-        await page.locator("[data-history-toggle]").first().click();
         checker.check(
-          "cards-view-state: open card selection restored after history toggle",
+          "cards-view-state: find current row restored",
+          await waitForFindCurrentRow(page, historyOlderId),
+        );
+
+        await page.locator(historyNewestRow).first().click();
+        checker.check(
+          "cards-view-state: row click opens modal with find active",
           await waitForActiveCard(
             page,
-            "0190d8f0-0000-7000-8000-000000000611",
-            false,
+            historyNewestId,
+            "History newest card",
+            true,
           ),
         );
+        await page.locator("[data-detail-modal-close]").first().click();
         checker.check(
-          "cards-view-state: open pager position restored after history toggle",
-          await waitForText(page, "[data-pager-position]", "2 of 2"),
+          "cards-view-state: modal close keeps find panel",
+          await waitForAbsent(page, '[data-detail-modal="card"]'),
+        );
+        checker.check(
+          "cards-view-state: find count unchanged after modal close",
+          await waitForText(page, "[data-find-count]", "2 of 2"),
+        );
+        await page.locator("[data-card-find-input]").first().fill("older");
+        checker.check(
+          "cards-view-state: find narrows to one row before close",
+          await waitForText(page, "[data-find-count]", "1 of 1"),
+        );
+        checker.check(
+          "cards-view-state: non-matching row hidden before find close",
+          await waitForAbsent(page, historyNewestRow),
+        );
+        await page.locator("[data-find-close]").first().click();
+        checker.check(
+          "cards-view-state: find close removes panel",
+          await waitForAbsent(page, "[data-card-find-input]"),
+        );
+        checker.check(
+          "cards-view-state: find close restores full rail list",
+          (await waitForVisible(page, historyNewestRow)) &&
+            (await waitForVisible(page, historyOlderRow)),
+        );
+        const findFocusRestored = await waitForCondition(page, async () =>
+          await page.evaluate(() => {
+            const active = document.activeElement;
+            return (
+              active instanceof HTMLElement &&
+              active.matches("[data-card-find-open]")
+            );
+          }),
+        );
+        checker.check(
+          "cards-view-state: find close returns focus to trigger",
+          findFocusRestored === true,
+        );
+
+        await page.locator("[data-history-toggle]").first().click();
+        checker.check(
+          "cards-view-state: history toggle returns to open rows",
+          (await waitForVisible(page, openDecisionRow)) &&
+            (await waitForVisible(page, openNoteRow)),
+        );
+        checker.check(
+          "cards-view-state: history rows hidden in open mode",
+          (await page.locator(historyNewestRow).count()) === 0 &&
+            (await page.locator(historyOlderRow).count()) === 0,
+        );
+        checker.check(
+          "cards-view-state: open mode has no stale selection or modal",
+          (await page
+            .locator('button[data-card-row][aria-current="true"]')
+            .count()) === 0 &&
+            (await page.locator('[data-detail-modal="card"]').count()) === 0,
+        );
+        await page.locator(openDecisionRow).first().click();
+        checker.check(
+          "cards-view-state: open row click opens card modal",
+          await waitForActiveCard(
+            page,
+            openDecisionId,
+            "Open decision card",
+            false,
+          ),
         );
       },
     );
@@ -1595,8 +2018,26 @@ export const navigationSuite: BrowserSuite = {
         );
         await page.locator("[data-card-find-input]").first().fill("again");
         checker.check(
-          "preferences-load: find query produces match",
-          await waitForText(page, "[data-find-count]", "1 of 2"),
+          "preferences-load: find query filters to matching row",
+          await waitForText(page, "[data-find-count]", "1 of 1"),
+        );
+        checker.check(
+          "preferences-load: matching decision row visible",
+          await waitForVisible(
+            page,
+            `button[data-card-row][data-card-id="${SEED_IDS.cardDecision}"]`,
+          ),
+        );
+        checker.check(
+          "preferences-load: matching row is find current",
+          await waitForFindCurrentRow(page, SEED_IDS.cardDecision),
+        );
+        checker.check(
+          "preferences-load: non-matching note row hidden",
+          await waitForAbsent(
+            page,
+            `button[data-card-row][data-card-id="${SEED_IDS.cardNote}"]`,
+          ),
         );
         await page
           .locator('button[data-shell-destination="tasks"]')

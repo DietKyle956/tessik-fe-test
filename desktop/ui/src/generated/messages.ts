@@ -37,7 +37,6 @@ export const MESSAGE_IDS = [
   "activity.retry",
   "app.title",
   "cards.action.error",
-  "cards.action.expand",
   "cards.action.stale",
   "cards.action.withdraw",
   "cards.action.withdrawCancel",
@@ -75,9 +74,7 @@ export const MESSAGE_IDS = [
   "cards.evidence.risk",
   "cards.evidence.verified",
   "cards.evidence.whatChanged",
-  "cards.expand.close",
   "cards.expanded.frameTitle",
-  "cards.expanded.title",
   "cards.file.close",
   "cards.file.error",
   "cards.file.imageAlt",
@@ -102,14 +99,11 @@ export const MESSAGE_IDS = [
   "cards.links.heading",
   "cards.links.open",
   "cards.links.summary",
+  "cards.list.label",
   "cards.loading",
-  "cards.pager.label",
-  "cards.pager.next",
-  "cards.pager.position",
-  "cards.pager.previous",
+  "cards.modal.close",
   "cards.picture.open",
   "cards.picture.openLabel",
-  "cards.region.label",
   "cards.replies.empty",
   "cards.replies.error",
   "cards.replies.heading",
@@ -120,6 +114,7 @@ export const MESSAGE_IDS = [
   "cards.replies.summary",
   "cards.replies.summaryEmpty",
   "cards.retry",
+  "cards.row.unread",
   "cards.scope.conversation",
   "cards.scope.drone",
   "cards.scope.droneUnknown",
@@ -515,7 +510,6 @@ export type MessageParams = {
   "activity.retry": Record<never, never>;
   "app.title": Record<never, never>;
   "cards.action.error": Record<never, never>;
-  "cards.action.expand": Record<never, never>;
   "cards.action.stale": Record<never, never>;
   "cards.action.withdraw": Record<never, never>;
   "cards.action.withdrawCancel": Record<never, never>;
@@ -553,9 +547,7 @@ export type MessageParams = {
   "cards.evidence.risk": Record<never, never>;
   "cards.evidence.verified": Record<never, never>;
   "cards.evidence.whatChanged": Record<never, never>;
-  "cards.expand.close": Record<never, never>;
   "cards.expanded.frameTitle": Record<never, never>;
-  "cards.expanded.title": Record<never, never>;
   "cards.file.close": Record<never, never>;
   "cards.file.error": Record<never, never>;
   "cards.file.imageAlt": Record<never, never>;
@@ -580,14 +572,11 @@ export type MessageParams = {
   "cards.links.heading": Record<never, never>;
   "cards.links.open": { "url": string | number };
   "cards.links.summary": { "count": string | number };
+  "cards.list.label": Record<never, never>;
   "cards.loading": Record<never, never>;
-  "cards.pager.label": Record<never, never>;
-  "cards.pager.next": Record<never, never>;
-  "cards.pager.position": { "current": string | number; "total": string | number };
-  "cards.pager.previous": Record<never, never>;
+  "cards.modal.close": Record<never, never>;
   "cards.picture.open": Record<never, never>;
   "cards.picture.openLabel": { "caption": string | number };
-  "cards.region.label": Record<never, never>;
   "cards.replies.empty": Record<never, never>;
   "cards.replies.error": Record<never, never>;
   "cards.replies.heading": Record<never, never>;
@@ -598,6 +587,7 @@ export type MessageParams = {
   "cards.replies.summary": { "count": string | number };
   "cards.replies.summaryEmpty": Record<never, never>;
   "cards.retry": Record<never, never>;
+  "cards.row.unread": Record<never, never>;
   "cards.scope.conversation": Record<never, never>;
   "cards.scope.drone": { "task": string | number };
   "cards.scope.droneUnknown": Record<never, never>;
@@ -993,7 +983,6 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "activity.retry": "Try again",
     "app.title": "Tessik",
     "cards.action.error": "Could not complete that action. Try again.",
-    "cards.action.expand": "Expand",
     "cards.action.stale": "This Card changed. Review the latest version and try again.",
     "cards.action.withdraw": "Withdraw",
     "cards.action.withdrawCancel": "Cancel",
@@ -1031,9 +1020,7 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "cards.evidence.risk": "Risk",
     "cards.evidence.verified": "Verified",
     "cards.evidence.whatChanged": "What changed",
-    "cards.expand.close": "Close expanded view",
     "cards.expanded.frameTitle": "Expanded Card content",
-    "cards.expanded.title": "Expanded Card",
     "cards.file.close": "Close file preview",
     "cards.file.error": "Could not open that file.",
     "cards.file.imageAlt": "File preview",
@@ -1043,11 +1030,11 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "cards.file.viewerTitle": "File preview",
     "cards.find.close": "Close find",
     "cards.find.count": "{current} of {total}",
-    "cards.find.label": "Find in Card",
+    "cards.find.label": "Find Cards",
     "cards.find.next": "Next match",
     "cards.find.none": "No matches",
     "cards.find.open": "Find",
-    "cards.find.placeholder": "Find in this Card",
+    "cards.find.placeholder": "Find Cards",
     "cards.find.previous": "Previous match",
     "cards.globalCue": "Cards stay global: showing Cards from all Projects.",
     "cards.history.empty": "No past Cards yet.",
@@ -1058,14 +1045,11 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "cards.links.heading": "Links",
     "cards.links.open": "Open {url}",
     "cards.links.summary": "Links ({count})",
+    "cards.list.label": "Cards",
     "cards.loading": "Loading Cards...",
-    "cards.pager.label": "Card pager",
-    "cards.pager.next": "Next Card",
-    "cards.pager.position": "{current} of {total}",
-    "cards.pager.previous": "Previous Card",
+    "cards.modal.close": "Close Card",
     "cards.picture.open": "Open picture",
     "cards.picture.openLabel": "Open picture: {caption}",
-    "cards.region.label": "Current Card",
     "cards.replies.empty": "No replies yet.",
     "cards.replies.error": "Could not send your reply. Try again.",
     "cards.replies.heading": "Replies",
@@ -1076,6 +1060,7 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "cards.replies.summary": "Replies ({count})",
     "cards.replies.summaryEmpty": "Replies (none yet)",
     "cards.retry": "Try again",
+    "cards.row.unread": "Unread",
     "cards.scope.conversation": "Conversation",
     "cards.scope.drone": "Drone: {task}",
     "cards.scope.droneUnknown": "Drone",

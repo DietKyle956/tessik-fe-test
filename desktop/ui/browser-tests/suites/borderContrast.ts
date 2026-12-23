@@ -573,9 +573,7 @@ export const controlBoundarySuite: BrowserSuite = {
           { sides: ["right"] },
         );
 
-        // Cards controls.
-        await waitForVisible(page, "[data-card-action]");
-
+        // Cards rail controls and list.
         await checkSelectorBorder(
           page,
           checker,
@@ -590,22 +588,6 @@ export const controlBoundarySuite: BrowserSuite = {
           ".cards-history-toggle",
           ".cards-history-toggle",
           tokens,
-        );
-        await checkSelectorBorder(
-          page,
-          checker,
-          ".cards-pager-button[data-pager-prev]",
-          ".cards-pager-button[data-pager-prev]",
-          tokens.strong,
-          "border-strong",
-        );
-        await checkSelectorBorder(
-          page,
-          checker,
-          ".cards-pager-button[data-pager-next]",
-          ".cards-pager-button[data-pager-next]",
-          tokens.strong,
-          "border-strong",
         );
         await checkSelectorBorder(
           page,
@@ -646,6 +628,114 @@ export const controlBoundarySuite: BrowserSuite = {
         checker.check(
           "control-boundary: card find closes",
           await waitForAbsent(page, "[data-card-find-input]"),
+        );
+
+        checker.check(
+          "control-boundary: cards list visible",
+          await waitForVisible(page, "[data-cards-list]"),
+        );
+        await waitForVisible(
+          page,
+          "button[data-card-row][data-card-id][data-card-kind]",
+        );
+        // Clearing the find input shifts the list back under the pointer;
+        // park the mouse away so the rail rows are checked at rest.
+        await page.mouse.move(0, 0);
+        // Wait for the hover border transition to settle before checking.
+        await waitForCondition(page, () =>
+          page.evaluate((subtle) => {
+            const rows = document.querySelectorAll(
+              "button[data-card-row][data-card-id][data-card-kind]",
+            );
+            if (rows.length === 0) {
+              return false;
+            }
+            return Array.from(rows).every(
+              (row) =>
+                row instanceof HTMLElement &&
+                getComputedStyle(row).borderTopColor === subtle,
+            );
+          }, tokens.subtle),
+        );
+        checker.check(
+          "control-boundary: cards modal closed initially",
+          (await page.locator('[data-detail-modal="card"]').count()) === 0,
+        );
+        await checkSelectorBorder(
+          page,
+          checker,
+          ".rail-row",
+          "button[data-card-row][data-card-id][data-card-kind]",
+          tokens.subtle,
+          "border-subtle",
+          { sides: ["top", "right", "bottom", "left"] },
+        );
+        await checkSelectorBorder(
+          page,
+          checker,
+          ".rail-row-type",
+          ".rail-row-type",
+          tokens.subtle,
+          "border-subtle",
+        );
+
+        const decisionRowSelector = `button[data-card-row][data-card-id="${SEED_IDS.cardDecision}"]`;
+        await waitForVisible(page, decisionRowSelector);
+        await page.locator(decisionRowSelector).first().click();
+        checker.check(
+          "control-boundary: decision card modal opens",
+          await waitForVisible(page, '[data-detail-modal="card"]'),
+        );
+        checker.check(
+          "control-boundary: card modal is a labelled dialog",
+          await page.evaluate(() => {
+            const modal = document.querySelector(
+              '[data-detail-modal="card"]',
+            );
+            if (!(modal instanceof HTMLElement)) {
+              return false;
+            }
+            const labelledBy = modal.getAttribute("aria-labelledby");
+            const title =
+              labelledBy === null
+                ? null
+                : document.getElementById(labelledBy);
+            return (
+              modal.getAttribute("role") === "dialog" &&
+              modal.getAttribute("aria-modal") === "true" &&
+              title !== null &&
+              title.matches("h2[data-card-title]")
+            );
+          }),
+        );
+        await page.mouse.move(0, 0);
+        checker.check(
+          "control-boundary: decision rail row is current",
+          (await page
+            .locator(decisionRowSelector)
+            .first()
+            .getAttribute("aria-current")) === "true",
+        );
+        await waitForBorderColor(
+          page,
+          decisionRowSelector,
+          "top",
+          tokens.accent,
+        );
+        await checkSelectorBorder(
+          page,
+          checker,
+          ".rail-row-current",
+          decisionRowSelector,
+          tokens.accent,
+          "accent-primary",
+        );
+        checker.check(
+          "control-boundary: decision card host visible",
+          await waitForVisible(
+            page,
+            `.card-host[data-card-id="${SEED_IDS.cardDecision}"]`,
+          ),
         );
 
         await checkSelectorBorder(
@@ -690,6 +780,15 @@ export const controlBoundarySuite: BrowserSuite = {
         );
 
         await waitForVisible(page, '[data-card-disclosure="replies"]');
+        await checkSelectorBorder(
+          page,
+          checker,
+          '[data-card-disclosure="replies"]',
+          '[data-card-disclosure="replies"]',
+          tokens.subtle,
+          "border-subtle",
+          { sides: ["top"] },
+        );
         const repliesOpen = await page.evaluate(() => {
           const disclosure = document.querySelector(
             '[data-card-disclosure="replies"]',
@@ -724,7 +823,7 @@ export const controlBoundarySuite: BrowserSuite = {
           page,
           checker,
           ".card-footer",
-          ".card-footer",
+          "footer.card-footer[data-card-footer]",
           tokens.subtle,
           "border-subtle",
           { sides: ["top"] },
@@ -733,7 +832,7 @@ export const controlBoundarySuite: BrowserSuite = {
           page,
           checker,
           ".card-section",
-          ".card-section",
+          ".card-host .card-section",
           tokens.subtle,
           "border-subtle",
           { sides: ["top"] },
@@ -758,9 +857,35 @@ export const controlBoundarySuite: BrowserSuite = {
           page,
           checker,
           ".card-body-preview",
-          ".card-body-preview",
+          "[data-card-body]",
           tokens.subtle,
           "border-subtle",
+        );
+
+        await page.locator("[data-detail-modal-close]").first().click();
+        checker.check(
+          "control-boundary: card modal closes",
+          await waitForAbsent(page, '[data-detail-modal="card"]'),
+        );
+        const focusReturned = await waitForCondition(page, () =>
+          page.evaluate((cardId) => {
+            const row = document.querySelector(
+              `button[data-card-row][data-card-id="${cardId}"]`,
+            );
+            return (
+              row instanceof HTMLElement && document.activeElement === row
+            );
+          }, SEED_IDS.cardDecision),
+        );
+        checker.check(
+          "control-boundary: closing card modal returns focus to originating rail row",
+          focusReturned === true,
+        );
+        checker.check(
+          "control-boundary: rail row is no longer current after close",
+          (await page
+            .locator(`${decisionRowSelector}[aria-current="true"]`)
+            .count()) === 0,
         );
       },
     );

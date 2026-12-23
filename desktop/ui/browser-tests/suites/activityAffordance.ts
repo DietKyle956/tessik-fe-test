@@ -642,15 +642,39 @@ async function waitForCardTitle(
   title: string,
 ): Promise<boolean> {
   const result = await waitForCondition(page, async () => {
-    const card = page.locator(`[data-card-id="${cardId}"]`).first();
+    const modal = page.locator('[data-detail-modal="card"]').first();
+    if ((await modal.count()) === 0 || !(await modal.isVisible())) {
+      return false;
+    }
+    const card = modal.locator(`.card-host[data-card-id="${cardId}"]`).first();
     if ((await card.count()) === 0 || !(await card.isVisible())) {
       return false;
     }
-    const heading = card.locator("[data-card-title]").first();
-    if ((await heading.count()) === 0) {
+    const heading = modal.locator("h2[data-card-title]").first();
+    if ((await heading.count()) === 0 || !(await heading.isVisible())) {
       return false;
     }
     return (await heading.innerText()).includes(title);
+  });
+  return result === true;
+}
+
+async function closeCardModal(page: Page): Promise<boolean> {
+  const modal = page.locator('[data-detail-modal="card"]').first();
+  if ((await modal.count()) === 0 || !(await modal.isVisible())) {
+    return false;
+  }
+  const close = modal.locator("[data-detail-modal-close]").first();
+  if ((await close.count()) === 0 || !(await close.isVisible())) {
+    return false;
+  }
+  await close.click();
+  const result = await waitForCondition(page, async () => {
+    const stillOpen = page.locator('[data-detail-modal="card"]').first();
+    if ((await stillOpen.count()) === 0 || !(await stillOpen.isVisible())) {
+      return true;
+    }
+    return false;
   });
   return result === true;
 }
@@ -983,6 +1007,10 @@ export const activityAffordanceSuite: BrowserSuite = {
             SEED_TEXT.cardDecisionTitle,
           ),
           `expected card title ${SEED_TEXT.cardDecisionTitle}`,
+        );
+        checker.check(
+          "activity: card modal closes before returning to Activity",
+          await closeCardModal(page),
         );
 
         checker.check(

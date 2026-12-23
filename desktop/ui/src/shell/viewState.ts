@@ -1,4 +1,8 @@
-import { orderHistoryCards, orderOpenCards } from "../cards/cardModel";
+import {
+  orderHistoryCards,
+  orderOpenCards,
+  reconcileCardSelection,
+} from "../cards/cardModel";
 import {
   SETTINGS_SECTIONS,
   type SettingsSection,
@@ -271,15 +275,16 @@ export function reconcileCardsViewState(
 ): CardsViewState {
   const openIds = orderOpenCards(cards).map((card) => card.id);
   const historyIds = orderHistoryCards(cards).map((card) => card.id);
-  const openSelectedId =
-    view.openSelectedId !== null && openIds.includes(view.openSelectedId)
-      ? view.openSelectedId
-      : (openIds[0] ?? null);
-  const historySelectedId =
-    view.historySelectedId !== null &&
-    historyIds.includes(view.historySelectedId)
-      ? view.historySelectedId
-      : (historyIds[0] ?? null);
+  const openSelectedId = reconcileCardSelection(
+    openIds,
+    view.openSelectedId,
+    openIds,
+  );
+  const historySelectedId = reconcileCardSelection(
+    historyIds,
+    view.historySelectedId,
+    historyIds,
+  );
   return patchCardsViewState(view, {
     openSelectedId,
     historySelectedId,

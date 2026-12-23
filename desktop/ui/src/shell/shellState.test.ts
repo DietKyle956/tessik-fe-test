@@ -521,6 +521,29 @@ describe("reduceShellState", () => {
     ).toBe(reconciled);
   });
 
+  test("reconcileViewState keeps null card selections null with open cards", () => {
+    const cards = [
+      makeCard({
+        id: "card-open",
+        createdAt: "2026-12-16T00:00:00.000Z",
+      }),
+    ];
+    const state = createShellState();
+    const next = reduceShellState(state, {
+      type: "reconcileViewState",
+      cards,
+      tasks: [],
+      drones: [],
+    });
+    expect(next.viewState.cards).toEqual({
+      ...DEFAULT_SHELL_VIEW_STATE.cards,
+      openSelectedId: null,
+      historySelectedId: null,
+    });
+    expect(next.viewState.cards).toBe(state.viewState.cards);
+    expect(next).toBe(state);
+  });
+
   test("preserves per-destination view state slices across destination switches", () => {
     let state = createShellState();
     state = reduceShellState(state, {

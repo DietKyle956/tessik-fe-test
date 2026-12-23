@@ -837,28 +837,12 @@ function viewPreferred(
           selector: "[data-history-toggle]",
         },
         {
-          label: "Cards pager previous",
-          selector: "[data-pager-prev]",
-        },
-        {
-          label: "Cards pager next",
-          selector: "[data-pager-next]",
-        },
-        {
           label: "Cards Find open button",
           selector: "[data-card-find-open]",
         },
         {
-          label: "Cards expand button",
-          selector: "[data-card-expand]",
-        },
-        {
-          label: "Cards action button",
-          selector: "[data-card-action]",
-        },
-        {
-          label: "Cards withdraw button",
-          selector: "[data-card-withdraw]",
+          label: "Cards rail row",
+          selector: "button[data-card-row]",
         },
       );
       break;
@@ -929,13 +913,14 @@ async function waitForCardsReady(page: Page): Promise<boolean> {
     if (loadingCount > 0) {
       return false;
     }
-    const actions = await page.locator("[data-card-action]").count();
-    const expand = await page.locator("[data-card-expand]").count();
-    const findOpen = await page.locator("[data-card-find-open]").count();
-    const pager = await page
-      .locator("[data-pager-prev], [data-pager-next]")
+    const toolbar = await page
+      .locator("[data-history-toggle], [data-card-find-open]")
       .count();
-    return actions > 0 && expand > 0 && findOpen > 0 && pager === 2;
+    const rows = await page
+      .locator("button[data-card-row][data-card-id][data-card-kind]")
+      .count();
+    const modal = await page.locator('[data-detail-modal="card"]').count();
+    return toolbar >= 2 && rows > 0 && modal === 0;
   }, 10000);
   return ready === true;
 }
@@ -1043,6 +1028,198 @@ async function closeCardFind(page: Page): Promise<boolean> {
   return await waitForNoSelector(page, "[data-card-find]", WAIT_TIMEOUT_MS);
 }
 
+interface TargetSize {
+  width: number;
+  height: number;
+}
+
+interface CardRowSnapshot {
+  id: string;
+  title: string;
+}
+
+interface CardModalSnapshot {
+  id: string;
+  title: string;
+  isDialog: boolean;
+  labelledByTitle: boolean;
+}
+
+async function readTargetSizes(
+  page: Page,
+  selector: string,
+): Promise<TargetSize[]> {
+  return await page.evaluate((query: string): TargetSize[] => {
+    const ROUND = (value: number): number => Math.round(value * 100) / 100;
+    return Array.from(document.querySelectorAll(query))
+      .filter((element) => {
+        if (element.closest("[inert]") !== null) {
+          return false;
+        }
+        const style = window.getComputedStyle(element);
+        if (
+          style.display === "none" ||
+          style.visibility === "hidden" ||
+          style.visibility === "collapse" ||
+          Number.parseFloat(style.opacity) === 0
+        ) {
+          return false;
+        }
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0.01 && rect.height > 0.01;
+      })
+      .map((element) => {
+        const rect = element.getBoundingClientRect();
+        return {
+          width: ROUND(rect.width),
+          height: ROUND(rect.height),
+        };
+      });
+  }, selector);
+}
+
+async function checkMinimumTargetSize(
+  page: Page,
+  checker: Checker,
+  label: string,
+  name: string,
+  selector: string,
+): Promise<boolean> {
+  const sizes = await readTargetSizes(page, selector);
+  checker.check(
+    `${label}: ${name} present`,
+    sizes.length > 0,
+    `selector=${selector}`,
+  );
+  const undersized = sizes.filter(
+    (size) =>
+      size.width < FLOOR_MIN - TOLERANCE ||
+      size.height < FLOOR_MIN - TOLERANCE,
+  );
+  checker.check(
+    `${label}: ${name} is at least ${FLOOR_MIN}x${FLOOR_MIN}px`,
+    sizes.length > 0 && undersized.length === 0,
+    JSON.stringify(undersized.slice(0, 5)),
+  );
+  return sizes.length > 0 && undersized.length === 0;
+}
+
+async function readCardRows(page: Page): Promise<CardRowSnapshot[]> {
+  return await page.evaluate(() => {
+    return Array.from(
+      document.querySelectorAll("button[data-card-row][data-card-id]"),
+    ).map((row) => ({
+      id: row.getAttribute("data-card-id") ?? "",
+      title: (row.querySelector(".rail-row-title")?.textContent ?? "")
+        .replace(/\s+/g, " ")
+        .trim(),
+    }));
+  });
+}
+
+async function readCardModal(
+  page: Page,
+): Promise<CardModalSnapshot | null> {
+  return await page.evaluate(() => {
+    const modal = document.querySelector('[data-detail-modal="card"]');
+    if (!(modal instanceof HTMLElement)) {
+      return null;
+    }
+    const title = modal.querySelector("h2[data-card-title]");
+    const host = modal.querySelector(".card-host[data-card-id]");
+    if (!(title instanceof HTMLElement) || !(host instanceof HTMLElement)) {
+      return null;
+    }
+    const titleText = (title.textContent ?? "").replace(/\s+/g, " ").trim();
+    if (titleText.length === 0) {
+      return null;
+    }
+    const labelledBy = modal.getAttribute("aria-labelledby");
+    return {
+      id: host.getAttribute("data-card-id") ?? "",
+      title: titleText,
+      isDialog:
+        modal.getAttribute("role") === "dialog" &&
+        modal.getAttribute("aria-modal") === "true",
+      labelledByTitle: labelledBy !== null && labelledBy === title.id,
+    };
+  });
+}
+
+async function waitForCardModal(
+  page: Page,
+  expected?: { id?: string; title?: string },
+): Promise<CardModalSnapshot | null> {
+  const result = await waitForCondition(page, async () => {
+    const modal = await readCardModal(page);
+    if (modal === null) {
+      return null;
+    }
+    if (expected?.id !== undefined && modal.id !== expected.id) {
+      return null;
+    }
+    if (expected?.title !== undefined && modal.title !== expected.title) {
+      return null;
+    }
+    return modal;
+  });
+  return result ?? null;
+}
+
+async function waitForCardModalClosed(page: Page): Promise<boolean> {
+  const closed = await waitForNoSelector(
+    page,
+    '[data-detail-modal="card"]',
+    WAIT_TIMEOUT_MS,
+  );
+  if (!closed) {
+    return false;
+  }
+  const restored = await waitForCondition(page, async () => {
+    return await page.evaluate(() => {
+      const rail = document.querySelector("nav.shell-rail");
+      const stage = document.querySelector(".shell-stage");
+      return (
+        rail !== null &&
+        rail.closest("[inert]") === null &&
+        stage !== null &&
+        stage.closest("[inert]") === null
+      );
+    });
+  });
+  return restored === true;
+}
+
+async function closeCardModal(page: Page): Promise<boolean> {
+  if (!(await isVisible(page, '[data-detail-modal="card"]'))) {
+    return await waitForCardModalClosed(page);
+  }
+  const closeButton = page.locator("[data-detail-modal-close]").first();
+  if ((await closeButton.count()) > 0 && (await closeButton.isVisible())) {
+    await closeButton.click();
+  } else {
+    await page.keyboard.press("Escape");
+  }
+  return await waitForCardModalClosed(page);
+}
+
+async function waitForCardRowFocus(
+  page: Page,
+  rowId: string,
+): Promise<boolean> {
+  const focused = await waitForCondition(page, async () => {
+    return await page.evaluate((expectedId: string) => {
+      const active = document.activeElement;
+      return (
+        active instanceof HTMLElement &&
+        active.hasAttribute("data-card-row") &&
+        active.getAttribute("data-card-id") === expectedId
+      );
+    }, rowId);
+  });
+  return focused === true;
+}
+
 async function runCardsSurface(
   page: Page,
   checker: Checker,
@@ -1056,6 +1233,13 @@ async function runCardsSurface(
   if (!ready) {
     return;
   }
+  await checkMinimumTargetSize(
+    page,
+    checker,
+    label,
+    "Cards rail row targets",
+    "button[data-card-row]",
+  );
   const findOpen = await openCardFind(page);
   checker.check(`${label}: Cards Find opens`, findOpen);
   if (findOpen) {
@@ -1071,18 +1255,6 @@ async function runCardsSurface(
       : [
           ...sheetIconQueries(mode),
           {
-            label: "Cards pager previous icon",
-            selector: "[data-pager-prev]",
-            minWidth: ICON_MIN,
-            minHeight: ICON_MIN,
-          },
-          {
-            label: "Cards pager next icon",
-            selector: "[data-pager-next]",
-            minWidth: ICON_MIN,
-            minHeight: ICON_MIN,
-          },
-          {
             label: "Cards Find icon button",
             selector: ".cards-find-button",
             minWidth: ICON_MIN,
@@ -1097,7 +1269,7 @@ async function runCardsSurface(
     checker.check(`${label}: Cards Find closes`, closed);
   }
   if (primary) {
-    await runCardsPagerActivation(page, checker, label);
+    await runCardsActivation(page, checker, label);
   }
 }
 
@@ -1213,80 +1385,155 @@ async function runSettingsSurface(
   }
 }
 
-async function runCardsPagerActivation(
+async function runCardsActivation(
   page: Page,
   checker: Checker,
   label: string,
 ): Promise<void> {
-  const readPosition = async (): Promise<string> => {
-    const text = await page
-      .locator("[data-pager-position]")
-      .first()
-      .textContent()
-      .catch(() => null);
-    return (text ?? "").trim();
-  };
-  const waitForChange = async (
-    previous: string,
-  ): Promise<string | null> => {
-    return await waitForCondition(page, async () => {
-      const current = await readPosition();
-      return current.length > 0 && current !== previous ? current : null;
-    });
-  };
-
-  const initial = await readPosition();
-  if (initial.length === 0) {
-    checker.fail(`${label}: pager position readable`, "position text empty");
-    return;
-  }
-  const nextButton = page.locator("[data-pager-next]").first();
-  if ((await nextButton.count()) === 0) {
-    checker.fail(`${label}: pager Next present`, "selector missing");
-    return;
-  }
-  await nextButton.click();
-  const afterNext = await waitForChange(initial);
-  checker.check(
-    `${label}: pager Next pointer click changes position`,
-    afterNext !== null,
-    `initial=${JSON.stringify(initial)} current=${JSON.stringify(await readPosition())}`,
-  );
-  if (afterNext === null) {
-    return;
-  }
-  const prevButton = page.locator("[data-pager-prev]").first();
-  await prevButton.focus();
-  await page.keyboard.press("Enter");
-  const afterEnter = await waitForChange(afterNext);
-  checker.check(
-    `${label}: pager Prev Enter changes position`,
-    afterEnter !== null,
-    `before=${JSON.stringify(afterNext)} current=${JSON.stringify(await readPosition())}`,
-  );
-  if (afterEnter === null) {
-    return;
-  }
-  await nextButton.click();
-  const restored = await waitForCondition(page, async () => {
-    const current = await readPosition();
-    return current === afterNext ? current : null;
-  });
-  if (restored === null) {
+  const rows = await readCardRows(page);
+  if (rows.length === 0) {
     checker.fail(
-      `${label}: pager Next restores position before Space check`,
-      `expected=${JSON.stringify(afterNext)} current=${JSON.stringify(await readPosition())}`,
+      `${label}: Cards rail rows present for activation`,
+      "no rail rows",
     );
     return;
   }
-  await prevButton.focus();
-  await page.keyboard.press("Space");
-  const afterSpace = await waitForChange(afterNext);
+  const first = rows[0]!;
+  const last = rows[rows.length - 1]!;
+  const rowLocator = (id: string) =>
+    page.locator(`button[data-card-row][data-card-id="${id}"]`).first();
+
+  await rowLocator(first.id).click();
+  const opened = await waitForCardModal(page, first);
   checker.check(
-    `${label}: pager Prev Space changes position`,
-    afterSpace !== null,
-    `before=${JSON.stringify(afterNext)} current=${JSON.stringify(await readPosition())}`,
+    `${label}: Cards row pointer click opens Card modal`,
+    opened !== null,
+    `expected=${JSON.stringify(first)}`,
   );
+  if (opened === null) {
+    await closeCardModal(page);
+    return;
+  }
+  checker.check(
+    `${label}: Card modal is a labelled dialog`,
+    opened.isDialog && opened.labelledByTitle,
+    JSON.stringify(opened),
+  );
+  const currentSelected = await waitForCondition(page, async () => {
+    return await page.evaluate((rowId: string) => {
+      const row = document.querySelector(
+        `button[data-card-row][data-card-id="${rowId}"]`,
+      );
+      return row?.getAttribute("aria-current") === "true";
+    }, first.id);
+  });
+  checker.check(
+    `${label}: opened Card rail row is current`,
+    currentSelected === true,
+  );
+
+  await checkMinimumTargetSize(
+    page,
+    checker,
+    label,
+    "Card modal close target",
+    "[data-detail-modal-close]",
+  );
+  await checkMinimumTargetSize(
+    page,
+    checker,
+    label,
+    "Card modal action target",
+    "[data-card-action]",
+  );
+  await checkMinimumTargetSize(
+    page,
+    checker,
+    label,
+    "Card modal withdraw target",
+    "[data-card-withdraw]",
+  );
+
+  const closeButton = page.locator("[data-detail-modal-close]").first();
+  await closeButton.click();
+  const closedByButton = await waitForCardModalClosed(page);
+  checker.check(
+    `${label}: Card modal close button closes modal`,
+    closedByButton,
+  );
+  if (!closedByButton) {
+    return;
+  }
+  const buttonFocusReturned = await waitForCardRowFocus(page, first.id);
+  checker.check(
+    `${label}: Card modal close returns focus to rail row`,
+    buttonFocusReturned,
+  );
+
+  await page.keyboard.press("]");
+  const openedByBracket = await waitForCardModal(page, first);
+  checker.check(
+    `${label}: "]" opens first Card modal when none is open`,
+    openedByBracket !== null,
+    `expected=${JSON.stringify(first)}`,
+  );
+  if (openedByBracket === null) {
+    await closeCardModal(page);
+    return;
+  }
+  if (rows.length > 1) {
+    const second = rows[1]!;
+    await page.keyboard.press("]");
+    const steppedForward = await waitForCardModal(page, second);
+    checker.check(
+      `${label}: "]" steps to the next Card modal`,
+      steppedForward !== null,
+      `expected=${JSON.stringify(second)}`,
+    );
+    if (steppedForward === null) {
+      await closeCardModal(page);
+      return;
+    }
+    await page.keyboard.press("[");
+    const steppedBack = await waitForCardModal(page, first);
+    checker.check(
+      `${label}: "[" steps back to the previous Card modal`,
+      steppedBack !== null,
+      `expected=${JSON.stringify(first)}`,
+    );
+    if (steppedBack === null) {
+      await closeCardModal(page);
+      return;
+    }
+  }
+  await page.keyboard.press("Escape");
+  const closedByEscape = await waitForCardModalClosed(page);
+  checker.check(`${label}: Escape closes Card modal`, closedByEscape);
+  if (!closedByEscape) {
+    return;
+  }
+  const escapeFocusReturned = await waitForCardRowFocus(page, first.id);
+  checker.check(
+    `${label}: Escape returns focus to originating rail row`,
+    escapeFocusReturned,
+  );
+
+  await page.keyboard.press("[");
+  const openedLastByBracket = await waitForCardModal(page, last);
+  checker.check(
+    `${label}: "[" opens last Card modal when none is open`,
+    openedLastByBracket !== null,
+    `expected=${JSON.stringify(last)}`,
+  );
+  const closedAtEnd = await closeCardModal(page);
+  checker.check(`${label}: Card modal closed at scenario end`, closedAtEnd);
+  if (closedAtEnd) {
+    const lastFocusReturned = await waitForCardRowFocus(page, last.id);
+    checker.check(
+      `${label}: closing Card modal returns focus to rail row`,
+      lastFocusReturned,
+    );
+  }
 }
 
 async function runTasksActivation(
@@ -1370,13 +1617,32 @@ async function runActivityActivation(
   await page.locator(cardRowSelector).first().click();
   const pointerNavigated = await waitForCondition(page, async () => {
     return await page.evaluate(() => {
-      return document.querySelector('[data-shell-view="cards"]') !== null;
+      if (document.querySelector('[data-shell-view="cards"]') === null) {
+        return false;
+      }
+      const modal = document.querySelector('[data-detail-modal="card"]');
+      if (modal === null) {
+        return false;
+      }
+      const title = modal.querySelector("h2[data-card-title]");
+      return (
+        title !== null &&
+        (title.textContent ?? "").trim().length > 0
+      );
     });
   });
   checker.check(
-    `${label}: Activity row pointer click navigates to Cards`,
+    `${label}: Activity row pointer click navigates to Cards and opens Card modal`,
     pointerNavigated === true,
   );
+  const modalClosed = await closeCardModal(page);
+  checker.check(
+    `${label}: Card modal closes after Activity navigation`,
+    modalClosed,
+  );
+  if (!modalClosed) {
+    return;
+  }
 
   const backToActivity = await navigateTo(page, "activity");
   checker.check(

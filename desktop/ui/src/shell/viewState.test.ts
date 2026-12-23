@@ -263,6 +263,24 @@ describe("patchSettingsViewState", () => {
 });
 
 describe("reconcileCardsViewState", () => {
+  test("keeps null selections null for open cards with reference stability", () => {
+    const openA = makeCard({
+      id: "open-a",
+      createdAt: "2026-12-16T00:00:00.000Z",
+    });
+    const openB = makeCard({
+      id: "open-b",
+      createdAt: "2026-12-15T00:00:00.000Z",
+    });
+    const next = reconcileCardsViewState(DEFAULT_CARDS_VIEW_STATE, [
+      openA,
+      openB,
+    ]);
+    expect(next.openSelectedId).toBeNull();
+    expect(next.historySelectedId).toBeNull();
+    expect(next).toBe(DEFAULT_CARDS_VIEW_STATE);
+  });
+
   test("keeps a selected id that is still present in its queue", () => {
     const openA = makeCard({
       id: "open-a",
@@ -403,7 +421,7 @@ describe("reconcileShellViewState", () => {
       ...createShellViewState(),
       tasks: {
         filter: "ready" as const,
-        selectedTaskId: "t1",
+        selectedTaskId: "missing",
         activeTab: "timeline" as const,
       },
     };
@@ -416,9 +434,11 @@ describe("reconcileShellViewState", () => {
       projectFocus: null,
     });
     expect(next).not.toBe(view);
-    expect(next.cards).not.toBe(view.cards);
-    expect(next.cards.openSelectedId).toBe("open-a");
-    expect(next.tasks).toBe(view.tasks);
+    expect(next.cards).toBe(view.cards);
+    expect(next.cards.openSelectedId).toBeNull();
+    expect(next.tasks).not.toBe(view.tasks);
+    expect(next.tasks.selectedTaskId).toBeNull();
+    expect(next.tasks.activeTab).toBe("overview");
     expect(next.conversation).toBe(view.conversation);
     expect(next.settings).toBe(view.settings);
   });

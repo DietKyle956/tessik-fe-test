@@ -63,6 +63,17 @@ const NARROW_DRAWER_MAX_WIDTH = 1180;
 const NARROW_DRAWER_VIEWPORT: ViewportSize = { width: 1024, height: 768 };
 const SHEET_INSET = 16;
 const DEFAULT_OPEN_CARD_COUNT = 2;
+const CARD_MODAL_MAX_WIDTH = 768;
+const CARD_ROW_TYPE_LABELS: Record<string, string> = {
+  decision: "Decision",
+  note: "Note",
+};
+const CARD_ROW_STATUS_LABELS: Record<string, string> = {
+  unread: "Unread",
+  open: "Open",
+  answered: "Answered",
+  withdrawn: "Withdrawn",
+};
 
 const DESKTOP_VIEWPORTS: readonly ViewportSize[] = [
   { width: 1280, height: 800 },
@@ -144,31 +155,142 @@ interface LayoutSnapshot {
   };
 }
 
-interface CardWidthSnapshot {
-  cardFound: boolean;
-  hostWidth: number;
-  hostHeight: number;
+interface CardsRailRowSnapshot {
+  cardId: string | null;
+  cardKind: string | null;
+  rowVisible: boolean;
+  rowRect: RectInfo | null;
+  rowScrollWidth: number;
+  rowClientWidth: number;
+  titleFound: boolean;
+  titleText: string;
+  titleVisible: boolean;
+  titleRect: RectInfo | null;
+  titleLineClamp: string;
+  titleOverflow: string;
+  titleBoxOrient: string;
+  titleLineHeight: number;
+  titleInsideRow: boolean;
+  typeFound: boolean;
+  typeText: string;
+  typeVisible: boolean;
+  statusFound: boolean;
+  statusKind: string | null;
+  statusText: string;
+  statusVisible: boolean;
+  unread: boolean;
+  ariaCurrent: string | null;
+  railCurrent: string | null;
+}
+
+interface CardsRailSnapshot {
+  viewport: { width: number; height: number };
+  contentRailOpen: string | null;
+  modalCount: number;
+  historyToggleVisible: boolean;
+  findOpenVisible: boolean;
+  railVisible: boolean;
+  railRect: RectInfo | null;
+  railScrollWidth: number;
+  railClientWidth: number;
+  stageVisible: boolean;
+  stageRect: RectInfo | null;
+  stageScrollWidth: number;
+  stageClientWidth: number;
+  stageScrollHeight: number;
+  stageClientHeight: number;
+  listFound: boolean;
+  listVisible: boolean;
+  listRect: RectInfo | null;
+  listScrollWidth: number;
+  listClientWidth: number;
+  listScrollHeight: number;
+  listClientHeight: number;
+  rows: CardsRailRowSnapshot[];
+}
+
+interface CardModalFrameSnapshot {
+  found: boolean;
+  visible: boolean;
   iframeCount: number;
   iframeWidth: number;
   iframeHeight: number;
-  iframeStatus: string | null;
+  iframeVisible: boolean;
+  status: string | null;
 }
 
-interface CardChromeSnapshot {
+interface CardModalDisclosureSnapshot {
+  exists: boolean;
+  open: boolean;
+  visible: boolean;
+  rowCount: number;
+  visibleRowCount: number;
+}
+
+interface CardModalSnapshot {
+  viewport: { width: number; height: number };
+  modalFound: boolean;
+  modalVisible: boolean;
+  role: string | null;
+  ariaModal: string | null;
+  ariaLabelledBy: string | null;
+  dialogRect: RectInfo | null;
+  hostFound: boolean;
   hostVisible: boolean;
-  stage: ElementInfo;
-  footer: ElementInfo;
-  contentScroll: ElementInfo;
+  headerVisible: boolean;
+  titleVisible: boolean;
+  titleId: string | null;
+  titleText: string;
+  titleMatchesLabelledBy: boolean;
+  chipCount: number;
+  visibleChipCount: number;
+  authorVisible: boolean;
+  scopeCount: number;
+  visibleScopeCount: number;
+  body: CardModalFrameSnapshot;
+  evidence: CardModalDisclosureSnapshot;
+  checks: CardModalDisclosureSnapshot;
+  replies: {
+    exists: boolean;
+    visible: boolean;
+    formFound: boolean;
+    replyCount: number;
+  };
+  modalFooterFound: boolean;
+  modalFooterVisible: boolean;
+  footerFound: boolean;
+  footerVisible: boolean;
+  footerRect: RectInfo | null;
+  footerInsideModalFooter: boolean;
+  contentScrollFound: boolean;
+  contentScrollVisible: boolean;
+  contentScrollRect: RectInfo | null;
+  contentScrollTop: number;
+  contentScrollHeight: number;
+  contentClientHeight: number;
   actionCount: number;
   visibleActionCount: number;
-  withdraw: ElementInfo & { count: number };
-  expand: ElementInfo & { count: number; disabled: boolean };
-  evidence: { exists: boolean; open: boolean; visible: boolean };
-  checks: { exists: boolean; open: boolean; visible: boolean };
-  evidenceRowCount: number;
-  visibleEvidenceRowCount: number;
-  checkRowCount: number;
-  visibleCheckRowCount: number;
+  enabledActionCount: number;
+  withdrawCount: number;
+  withdrawVisible: boolean;
+  withdrawEnabled: boolean;
+  closeFound: boolean;
+  closeVisible: boolean;
+  closeLabel: string;
+  decisionRowAriaCurrent: string | null;
+  decisionRowRailCurrent: string | null;
+}
+
+interface CardsReturnSnapshot {
+  modalCount: number;
+  listFound: boolean;
+  listVisible: boolean;
+  rowCount: number;
+  decisionFound: boolean;
+  decisionVisible: boolean;
+  focusOnDecision: boolean;
+  decisionAriaCurrent: string | null;
+  decisionRailCurrent: string | null;
 }
 
 interface CssColor {
@@ -217,22 +339,6 @@ async function waitForVisible(
       .locator(selector)
       .first()
       .waitFor({ state: "visible", timeout: timeoutMs });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function waitForDetached(
-  page: Page,
-  selector: string,
-  timeoutMs = 5000,
-): Promise<boolean> {
-  try {
-    await page
-      .locator(selector)
-      .first()
-      .waitFor({ state: "detached", timeout: timeoutMs });
     return true;
   } catch {
     return false;
@@ -767,28 +873,6 @@ function checkOverflow(
   }
 }
 
-async function measureCardWidths(
-  page: Page,
-  cardId: string,
-): Promise<CardWidthSnapshot> {
-  return await page.evaluate((id: string): CardWidthSnapshot => {
-    const host = document.querySelector(`.card-host[data-card-id="${id}"]`);
-    const iframe = host?.querySelector(".card-frame-iframe") ?? null;
-    const frame = host?.querySelector(".card-body-frame") ?? null;
-    const hostRect = host?.getBoundingClientRect() ?? null;
-    const iframeRect = iframe?.getBoundingClientRect() ?? null;
-    return {
-      cardFound: host !== null,
-      hostWidth: hostRect?.width ?? 0,
-      hostHeight: hostRect?.height ?? 0,
-      iframeCount: host?.querySelectorAll(".card-frame-iframe").length ?? 0,
-      iframeWidth: iframeRect?.width ?? 0,
-      iframeHeight: iframeRect?.height ?? 0,
-      iframeStatus: frame?.getAttribute("data-frame-status") ?? null,
-    };
-  }, cardId);
-}
-
 async function waitForCardsRailWidth(
   page: Page,
   viewportWidth: number,
@@ -804,146 +888,523 @@ async function waitForCardsRailWidth(
   await page.waitForTimeout(80);
 }
 
-async function measureCardAtViewport(
+async function readCardsRailSnapshot(
   page: Page,
-  viewport: ViewportSize,
-): Promise<CardWidthSnapshot> {
-  await page.setViewportSize(viewport);
-  await waitForCardsRailWidth(page, viewport.width);
-  const snapshot = await waitForCondition(page, async () => {
-    const current = await measureCardWidths(page, SEED_IDS.cardDecision);
-    return current.cardFound &&
-      current.iframeWidth > 0 &&
-      current.iframeHeight > 0
-      ? current
-      : null;
-  });
-  return (
-    snapshot ?? {
-      cardFound: false,
-      hostWidth: 0,
-      hostHeight: 0,
-      iframeCount: 0,
-      iframeWidth: 0,
-      iframeHeight: 0,
-      iframeStatus: null,
-    }
-  );
-}
-
-async function readCardChrome(
-  page: Page,
-  cardId: string,
-): Promise<CardChromeSnapshot> {
-  return await page.evaluate((id: string): CardChromeSnapshot => {
-    const toInfo = (el: Element | null): ElementInfo => {
-      if (el === null) {
-        return { rect: null, style: null, visible: false };
-      }
-      const bounds = el.getBoundingClientRect();
-      const computed = window.getComputedStyle(el);
-      const style: ElementStyleInfo = {
-        display: computed.display,
-        visibility: computed.visibility,
-        opacity: Number(computed.opacity),
-        cursor: computed.cursor,
-        borderRadius: computed.borderRadius,
-        borderTopWidth: computed.borderTopWidth,
-        borderRightWidth: computed.borderRightWidth,
-        borderBottomWidth: computed.borderBottomWidth,
-        borderLeftWidth: computed.borderLeftWidth,
-        backgroundColor: computed.backgroundColor,
+): Promise<CardsRailSnapshot> {
+  return await page.evaluate(
+    (tolerance: number): CardsRailSnapshot => {
+      const visible = (el: Element | null): boolean => {
+        if (el === null) {
+          return false;
+        }
+        const bounds = el.getBoundingClientRect();
+        if (bounds.width <= 0 || bounds.height <= 0) {
+          return false;
+        }
+        const style = window.getComputedStyle(el);
+        return (
+          style.display !== "none" &&
+          style.visibility !== "hidden" &&
+          Number(style.opacity) > 0
+        );
       };
-      const visible =
-        bounds.width > 0 &&
-        bounds.height > 0 &&
-        style.display !== "none" &&
-        style.visibility !== "hidden" &&
-        style.opacity > 0;
-      return {
-        rect: {
+      const rectOf = (el: Element | null): RectInfo | null => {
+        if (el === null) {
+          return null;
+        }
+        const bounds = el.getBoundingClientRect();
+        return {
           left: bounds.left,
           top: bounds.top,
           right: bounds.right,
           bottom: bounds.bottom,
           width: bounds.width,
           height: bounds.height,
-        },
-        style,
-        visible,
+        };
       };
-    };
+      const app = document.querySelector(".app");
+      const rail = document.querySelector("main[data-shell-content-rail]");
+      const stage = document.querySelector("[data-cards-stage]");
+      const list = document.querySelector("[data-cards-list]");
+      const rows =
+        list === null
+          ? []
+          : Array.from(list.querySelectorAll("button[data-card-row]"));
+      const rowSnapshots = rows.map((row): CardsRailRowSnapshot => {
+        const rowRect = rectOf(row);
+        const title = row.querySelector(".rail-row-title");
+        const titleRect = rectOf(title);
+        const titleStyle =
+          title === null ? null : window.getComputedStyle(title);
+        const rawLineHeight =
+          titleStyle === null
+            ? Number.NaN
+            : Number.parseFloat(titleStyle.lineHeight);
+        const titleLineHeight = Number.isFinite(rawLineHeight)
+          ? rawLineHeight
+          : 0;
+        const titleInsideRow =
+          rowRect !== null &&
+          titleRect !== null &&
+          titleRect.left >= rowRect.left - tolerance &&
+          titleRect.top >= rowRect.top - tolerance &&
+          titleRect.right <= rowRect.right + tolerance &&
+          titleRect.bottom <= rowRect.bottom + tolerance;
+        const type = row.querySelector(".rail-row-type");
+        const status = row.querySelector(".rail-row-status");
+        return {
+          cardId: row.getAttribute("data-card-id"),
+          cardKind: row.getAttribute("data-card-kind"),
+          rowVisible: visible(row),
+          rowRect,
+          rowScrollWidth: row.scrollWidth,
+          rowClientWidth: row.clientWidth,
+          titleFound: title !== null,
+          titleText: title?.textContent?.trim() ?? "",
+          titleVisible: visible(title),
+          titleRect,
+          titleLineClamp:
+            titleStyle === null
+              ? ""
+              : (titleStyle.getPropertyValue("-webkit-line-clamp") ||
+                titleStyle.getPropertyValue("line-clamp")),
+          titleOverflow: titleStyle?.overflowY ?? "",
+          titleBoxOrient:
+            titleStyle?.getPropertyValue("-webkit-box-orient") ?? "",
+          titleLineHeight,
+          titleInsideRow,
+          typeFound: type !== null,
+          typeText: type?.textContent?.trim() ?? "",
+          typeVisible: visible(type),
+          statusFound:
+            status !== null && status.hasAttribute("data-rail-status"),
+          statusKind: status?.getAttribute("data-rail-status") ?? null,
+          statusText: status?.textContent?.trim() ?? "",
+          statusVisible: visible(status),
+          unread: row.getAttribute("data-rail-unread") === "true",
+          ariaCurrent: row.getAttribute("aria-current"),
+          railCurrent: row.getAttribute("data-rail-current"),
+        };
+      });
+      return {
+        viewport: {
+          width: window.innerWidth,
+          height: window.innerHeight,
+        },
+        contentRailOpen:
+          app?.getAttribute("data-content-rail") ?? null,
+        modalCount: document.querySelectorAll('[data-detail-modal="card"]')
+          .length,
+        historyToggleVisible: visible(
+          document.querySelector("[data-history-toggle]"),
+        ),
+        findOpenVisible: visible(
+          document.querySelector("[data-card-find-open]"),
+        ),
+        railVisible: visible(rail),
+        railRect: rectOf(rail),
+        railScrollWidth: rail?.scrollWidth ?? 0,
+        railClientWidth: rail?.clientWidth ?? 0,
+        stageVisible: visible(stage),
+        stageRect: rectOf(stage),
+        stageScrollWidth: stage?.scrollWidth ?? 0,
+        stageClientWidth: stage?.clientWidth ?? 0,
+        stageScrollHeight: stage?.scrollHeight ?? 0,
+        stageClientHeight: stage?.clientHeight ?? 0,
+        listFound: list !== null,
+        listVisible: visible(list),
+        listRect: rectOf(list),
+        listScrollWidth: list?.scrollWidth ?? 0,
+        listClientWidth: list?.clientWidth ?? 0,
+        listScrollHeight: list?.scrollHeight ?? 0,
+        listClientHeight: list?.clientHeight ?? 0,
+        rows: rowSnapshots,
+      };
+    },
+    GEOMETRY_TOLERANCE,
+  );
+}
 
-    const host = document.querySelector(`.card-host[data-card-id="${id}"]`);
-    const stage = document.querySelector("[data-cards-stage]");
-    const footer = host?.querySelector(".card-footer") ?? null;
-    const contentScroll =
-      host?.querySelector(".card-content-scroll") ?? null;
-    const actions =
-      host === null
-        ? []
-        : Array.from(host.querySelectorAll("[data-card-action]"));
-    const withdraw = host?.querySelector("[data-card-withdraw]") ?? null;
-    const expand = host?.querySelector("[data-card-expand]") ?? null;
-    const evidence =
-      host?.querySelector('[data-card-disclosure="evidence"]') ?? null;
-    const checks =
-      host?.querySelector('[data-card-disclosure="checks"]') ?? null;
-    const evidenceRows =
-      host === null
-        ? []
-        : Array.from(host.querySelectorAll("[data-evidence-row]"));
-    const checkRows =
-      host === null
-        ? []
-        : Array.from(host.querySelectorAll("[data-check-row]"));
+async function readCardModalSnapshot(
+  page: Page,
+  cardId: string,
+): Promise<CardModalSnapshot> {
+  return await page.evaluate(
+    (id: string): CardModalSnapshot => {
+      const visible = (el: Element | null): boolean => {
+        if (el === null) {
+          return false;
+        }
+        const bounds = el.getBoundingClientRect();
+        if (bounds.width <= 0 || bounds.height <= 0) {
+          return false;
+        }
+        const style = window.getComputedStyle(el);
+        return (
+          style.display !== "none" &&
+          style.visibility !== "hidden" &&
+          Number(style.opacity) > 0
+        );
+      };
+      const rectOf = (el: Element | null): RectInfo | null => {
+        if (el === null) {
+          return null;
+        }
+        const bounds = el.getBoundingClientRect();
+        return {
+          left: bounds.left,
+          top: bounds.top,
+          right: bounds.right,
+          bottom: bounds.bottom,
+          width: bounds.width,
+          height: bounds.height,
+        };
+      };
+      const detailOpen = (el: Element | null): boolean => {
+        if (el === null) {
+          return false;
+        }
+        if (el instanceof HTMLDetailsElement) {
+          return el.open;
+        }
+        return el.hasAttribute("open");
+      };
+      const modal = document.querySelector('[data-detail-modal="card"]');
+      const host = modal?.querySelector(
+        `.card-host[data-card-id="${id}"]`,
+      ) ?? null;
+      const header = host?.querySelector(".card-header") ?? null;
+      const title =
+        host?.querySelector("h2[data-card-title]") ??
+        host?.querySelector("[data-card-title]") ??
+        null;
+      const labelledBy = modal?.getAttribute("aria-labelledby") ?? null;
+      const titleId = title?.getAttribute("id") ?? null;
+      const labelledTitle =
+        labelledBy === null ? null : document.getElementById(labelledBy);
+      const chips =
+        host === null
+          ? []
+          : Array.from(host.querySelectorAll(".card-chips .card-chip"));
+      const author = host?.querySelector("[data-card-author]") ?? null;
+      const scopes =
+        host === null
+          ? []
+          : Array.from(
+              host.querySelectorAll(
+                "[data-project-chip], [data-scope-task], [data-scope-drone], [data-scope-conversation]",
+              ),
+            );
+      const body = host?.querySelector("[data-card-body]") ?? null;
+      const frame = body?.querySelector(".card-body-frame") ?? null;
+      const iframe = body?.querySelector(".card-frame-iframe") ?? null;
+      const iframeRect = rectOf(iframe);
+      const evidence =
+        host?.querySelector('[data-card-disclosure="evidence"]') ?? null;
+      const checks =
+        host?.querySelector('[data-card-disclosure="checks"]') ?? null;
+      const replies =
+        host?.querySelector('[data-card-disclosure="replies"]') ?? null;
+      const evidenceRows =
+        host === null
+          ? []
+          : Array.from(host.querySelectorAll("[data-evidence-row]"));
+      const checkRows =
+        host === null
+          ? []
+          : Array.from(host.querySelectorAll("[data-check-row]"));
+      const replyForm = host?.querySelector("[data-reply-form]") ?? null;
+      const replyMessages =
+        host === null
+          ? []
+          : Array.from(host.querySelectorAll("[data-reply-message]"));
+      const disclosure = (
+        el: Element | null,
+        rows: readonly Element[],
+      ): CardModalDisclosureSnapshot => ({
+        exists: el !== null,
+        open: detailOpen(el),
+        visible: visible(el),
+        rowCount: rows.length,
+        visibleRowCount: rows.filter((row) => visible(row)).length,
+      });
+      const modalFooter =
+        modal?.querySelector("[data-detail-modal-footer]") ?? null;
+      const footer =
+        modalFooter?.querySelector(
+          "footer.card-footer[data-card-footer]",
+        ) ?? null;
+      const contentScroll =
+        host?.querySelector("[data-card-content-scroll]") ?? null;
+      const scroller =
+        contentScroll instanceof HTMLElement ? contentScroll : null;
+      const actionElements =
+        footer === null
+          ? []
+          : Array.from(footer.querySelectorAll("[data-card-action]"));
+      const withdrawElements =
+        footer === null
+          ? []
+          : Array.from(footer.querySelectorAll("[data-card-withdraw]"));
+      const withdraw = withdrawElements[0] ?? null;
+      const close =
+        modal?.querySelector("[data-detail-modal-close]") ?? null;
+      const decisionRow = document.querySelector(
+        `button[data-card-row][data-card-id="${id}"]`,
+      );
+      return {
+        viewport: {
+          width: window.innerWidth,
+          height: window.innerHeight,
+        },
+        modalFound: modal !== null,
+        modalVisible: visible(modal),
+        role: modal?.getAttribute("role") ?? null,
+        ariaModal: modal?.getAttribute("aria-modal") ?? null,
+        ariaLabelledBy: labelledBy,
+        dialogRect: rectOf(modal),
+        hostFound: host !== null,
+        hostVisible: visible(host),
+        headerVisible: visible(header),
+        titleVisible: visible(title),
+        titleId,
+        titleText: title?.textContent?.trim() ?? "",
+        titleMatchesLabelledBy:
+          title !== null &&
+          labelledBy !== null &&
+          titleId === labelledBy &&
+          labelledTitle === title,
+        chipCount: chips.length,
+        visibleChipCount: chips.filter((chip) => visible(chip)).length,
+        authorVisible: visible(author),
+        scopeCount: scopes.length,
+        visibleScopeCount: scopes.filter((scope) => visible(scope)).length,
+        body: {
+          found: body !== null,
+          visible: visible(body),
+          iframeCount:
+            body === null
+              ? 0
+              : body.querySelectorAll(".card-frame-iframe").length,
+          iframeWidth: iframeRect?.width ?? 0,
+          iframeHeight: iframeRect?.height ?? 0,
+          iframeVisible: visible(iframe),
+          status: frame?.getAttribute("data-frame-status") ?? null,
+        },
+        evidence: disclosure(evidence, evidenceRows),
+        checks: disclosure(checks, checkRows),
+        replies: {
+          exists: replies !== null,
+          visible: visible(replies),
+          formFound: replyForm !== null,
+          replyCount: replyMessages.length,
+        },
+        modalFooterFound: modalFooter !== null,
+        modalFooterVisible: visible(modalFooter),
+        footerFound: footer !== null,
+        footerVisible: visible(footer),
+        footerRect: rectOf(footer),
+        footerInsideModalFooter:
+          footer !== null &&
+          modalFooter !== null &&
+          modalFooter.contains(footer),
+        contentScrollFound: contentScroll !== null,
+        contentScrollVisible: visible(contentScroll),
+        contentScrollRect: rectOf(contentScroll),
+        contentScrollTop: scroller?.scrollTop ?? 0,
+        contentScrollHeight: scroller?.scrollHeight ?? 0,
+        contentClientHeight: scroller?.clientHeight ?? 0,
+        actionCount: actionElements.length,
+        visibleActionCount: actionElements.filter((action) => visible(action))
+          .length,
+        enabledActionCount: actionElements.filter(
+          (action) =>
+            action instanceof HTMLButtonElement && !action.disabled,
+        ).length,
+        withdrawCount: withdrawElements.length,
+        withdrawVisible: visible(withdraw),
+        withdrawEnabled:
+          withdraw instanceof HTMLButtonElement && !withdraw.disabled,
+        closeFound: close !== null,
+        closeVisible: visible(close),
+        closeLabel: close?.textContent?.trim() ?? "",
+        decisionRowAriaCurrent:
+          decisionRow?.getAttribute("aria-current") ?? null,
+        decisionRowRailCurrent:
+          decisionRow?.getAttribute("data-rail-current") ?? null,
+      };
+    },
+    cardId,
+  );
+}
 
-    const detailOpen = (el: Element | null): boolean => {
+async function readCardsReturnSnapshot(
+  page: Page,
+  cardId: string,
+): Promise<CardsReturnSnapshot> {
+  return await page.evaluate((id: string): CardsReturnSnapshot => {
+    const visible = (el: Element | null): boolean => {
       if (el === null) {
         return false;
       }
-      if (el instanceof HTMLDetailsElement) {
-        return el.open;
+      const bounds = el.getBoundingClientRect();
+      if (bounds.width <= 0 || bounds.height <= 0) {
+        return false;
       }
-      return el.hasAttribute("open");
+      const style = window.getComputedStyle(el);
+      return (
+        style.display !== "none" &&
+        style.visibility !== "hidden" &&
+        Number(style.opacity) > 0
+      );
     };
-
+    const list = document.querySelector("[data-cards-list]");
+    const decision = document.querySelector(
+      `button[data-card-row][data-card-id="${id}"]`,
+    );
+    const active = document.activeElement;
+    const rows =
+      list === null
+        ? []
+        : Array.from(list.querySelectorAll("button[data-card-row]"));
     return {
-      hostVisible: toInfo(host).visible,
-      stage: toInfo(stage),
-      footer: toInfo(footer),
-      contentScroll: toInfo(contentScroll),
-      actionCount: actions.length,
-      visibleActionCount: actions.filter((row) => toInfo(row).visible).length,
-      withdraw: {
-        ...toInfo(withdraw),
-        count: host?.querySelectorAll("[data-card-withdraw]").length ?? 0,
-      },
-      expand: {
-        ...toInfo(expand),
-        count: host?.querySelectorAll("[data-card-expand]").length ?? 0,
-        disabled:
-          expand instanceof HTMLButtonElement ? expand.disabled : true,
-      },
-      evidence: {
-        exists: evidence !== null,
-        open: detailOpen(evidence),
-        visible: toInfo(evidence).visible,
-      },
-      checks: {
-        exists: checks !== null,
-        open: detailOpen(checks),
-        visible: toInfo(checks).visible,
-      },
-      evidenceRowCount: evidenceRows.length,
-      visibleEvidenceRowCount: evidenceRows.filter(
-        (row) => toInfo(row).visible,
-      ).length,
-      checkRowCount: checkRows.length,
-      visibleCheckRowCount: checkRows.filter((row) => toInfo(row).visible)
+      modalCount: document.querySelectorAll('[data-detail-modal="card"]')
         .length,
+      listFound: list !== null,
+      listVisible: visible(list),
+      rowCount: rows.length,
+      decisionFound: decision !== null,
+      decisionVisible: visible(decision),
+      focusOnDecision: decision !== null && active === decision,
+      decisionAriaCurrent: decision?.getAttribute("aria-current") ?? null,
+      decisionRailCurrent:
+        decision?.getAttribute("data-rail-current") ?? null,
     };
   }, cardId);
+}
+
+async function scrollCardContentToBottom(page: Page): Promise<boolean> {
+  return await page.evaluate(() => {
+    const scroller = document.querySelector(
+      '[data-detail-modal="card"] [data-card-content-scroll]',
+    );
+    if (!(scroller instanceof HTMLElement)) {
+      return false;
+    }
+    scroller.scrollTop = scroller.scrollHeight;
+    return true;
+  });
+}
+
+function cardRectInside(
+  inner: RectInfo,
+  outer: RectInfo,
+  tolerance = GEOMETRY_TOLERANCE,
+): boolean {
+  return (
+    inner.left >= outer.left - tolerance &&
+    inner.top >= outer.top - tolerance &&
+    inner.right <= outer.right + tolerance &&
+    inner.bottom <= outer.bottom + tolerance
+  );
+}
+
+function cardRectsClose(
+  first: RectInfo | null,
+  second: RectInfo | null,
+  tolerance = GEOMETRY_TOLERANCE,
+): boolean {
+  if (first === null || second === null) {
+    return false;
+  }
+  return (
+    Math.abs(first.left - second.left) <= tolerance &&
+    Math.abs(first.top - second.top) <= tolerance &&
+    Math.abs(first.right - second.right) <= tolerance &&
+    Math.abs(first.bottom - second.bottom) <= tolerance
+  );
+}
+
+function cardRailRowContract(row: CardsRailRowSnapshot): boolean {
+  const expectedType =
+    row.cardKind === null
+      ? null
+      : (CARD_ROW_TYPE_LABELS[row.cardKind] ?? null);
+  const expectedStatus =
+    row.statusKind === null
+      ? null
+      : (CARD_ROW_STATUS_LABELS[row.statusKind] ?? null);
+  return (
+    row.cardId !== null &&
+    row.cardId.length > 0 &&
+    expectedType !== null &&
+    row.rowVisible &&
+    row.titleFound &&
+    row.titleVisible &&
+    row.titleText.length > 0 &&
+    row.typeFound &&
+    row.typeVisible &&
+    row.typeText === expectedType &&
+    row.statusFound &&
+    row.statusVisible &&
+    expectedStatus !== null &&
+    row.statusText === expectedStatus &&
+    row.unread === (row.statusKind === "unread") &&
+    row.ariaCurrent === null &&
+    row.railCurrent === null
+  );
+}
+
+function cardRowTitleClamped(row: CardsRailRowSnapshot): boolean {
+  return (
+    row.titleVisible &&
+    row.titleLineClamp === "2" &&
+    row.titleOverflow === "hidden" &&
+    row.titleBoxOrient === "vertical" &&
+    row.titleLineHeight > 0 &&
+    row.titleRect !== null &&
+    row.titleRect.height <= row.titleLineHeight * 2 + GEOMETRY_TOLERANCE &&
+    row.titleInsideRow
+  );
+}
+
+function cardsRailRowsFit(snapshot: CardsRailSnapshot): boolean {
+  if (
+    !snapshot.railVisible ||
+    !snapshot.stageVisible ||
+    !snapshot.listFound ||
+    !snapshot.listVisible ||
+    snapshot.railRect === null ||
+    snapshot.stageRect === null ||
+    snapshot.listRect === null ||
+    snapshot.rows.length === 0
+  ) {
+    return false;
+  }
+  const { railRect, stageRect, listRect } = snapshot;
+  return (
+    cardRectInside(listRect, stageRect) &&
+    cardRectInside(stageRect, railRect) &&
+    snapshot.rows.every(
+      (row) =>
+        row.rowVisible &&
+        row.rowRect !== null &&
+        cardRectInside(row.rowRect, listRect),
+    )
+  );
+}
+
+function cardsRailNoOverflow(snapshot: CardsRailSnapshot): boolean {
+  return (
+    snapshot.railScrollWidth <= snapshot.railClientWidth + 1 &&
+    snapshot.stageScrollWidth <= snapshot.stageClientWidth + 1 &&
+    snapshot.stageScrollHeight <= snapshot.stageClientHeight + 1 &&
+    snapshot.listScrollWidth <= snapshot.listClientWidth + 1 &&
+    snapshot.listScrollHeight <= snapshot.listClientHeight + 1 &&
+    snapshot.rows.every(
+      (row) => row.rowScrollWidth <= row.rowClientWidth + 1,
+    )
+  );
 }
 
 function isToleratedSandboxError(message: string): boolean {
@@ -1085,260 +1546,525 @@ async function runCardsChecks(
   context: BrowserSuiteContext,
   checker: Checker,
 ): Promise<void> {
-  const label = "cards";
-  await withApp(
-    context,
-    checker,
-    label,
-    { viewport: { width: 1440, height: 900 } },
-    async ({ page }) => {
-      const ready = await navigateTo(page, "cards");
-      checker.check(
-        `${label}: Cards stage ready`,
-        ready,
-        JSON.stringify({ view: "cards" }),
-      );
-      if (!ready) {
-        return;
-      }
-
-      await waitForNoSelector(page, "[data-card-loading]", 8000);
-      const cardReady = await waitForCondition(page, async () => {
-        const current = await measureCardWidths(page, SEED_IDS.cardDecision);
-        return current.cardFound &&
-          current.iframeCount > 0 &&
-          current.iframeWidth > 0 &&
-          current.iframeHeight > 0
-          ? current
-          : null;
-      }, 10000);
-      checker.check(
-        `${label}: default decision card iframe ready`,
-        cardReady !== null,
-        JSON.stringify({ cardReady }),
-      );
-
-      const widths1280 = await measureCardAtViewport(page, {
-        width: 1280,
-        height: 800,
-      });
-      const widths1600 = await measureCardAtViewport(page, {
-        width: 1600,
-        height: 900,
-      });
-      const widths1440 = await measureCardAtViewport(page, {
-        width: 1440,
-        height: 900,
-      });
-
-      const widthSnapshots: Array<[string, CardWidthSnapshot]> = [
-        ["1280x800", widths1280],
-        ["1440x900", widths1440],
-        ["1600x900", widths1600],
-      ];
-      for (const [viewportName, snapshot] of widthSnapshots) {
+  const viewports: readonly ViewportSize[] = [
+    { width: 1024, height: 768 },
+    { width: 1280, height: 800 },
+    { width: 1440, height: 900 },
+    { width: 1600, height: 900 },
+  ];
+  for (const viewport of viewports) {
+    const label = `cards ${viewport.width}x${viewport.height}`;
+    const narrow = viewport.width <= NARROW_DRAWER_MAX_WIDTH;
+    await withApp(
+      context,
+      checker,
+      label,
+      { viewport },
+      async ({ page }) => {
+        const ready = await navigateTo(page, "cards");
         checker.check(
-          `${label}: card host and iframe readable at ${viewportName}`,
-          snapshot.cardFound &&
-            snapshot.hostWidth >= 480 &&
-            snapshot.iframeWidth >= 480,
-          JSON.stringify({ viewport: viewportName, snapshot }),
+          `${label}: Cards stage ready`,
+          ready,
+          JSON.stringify({ view: "cards", viewport }),
         );
-      }
-      checker.check(
-        `${label}: card host wider at 1600 than at 1280`,
-        widths1600.hostWidth > widths1280.hostWidth,
-        JSON.stringify({ at1280: widths1280, at1600: widths1600 }),
-      );
-      checker.check(
-        `${label}: iframe wider at 1600 than at 1280`,
-        widths1600.iframeWidth > widths1280.iframeWidth,
-        JSON.stringify({ at1280: widths1280, at1600: widths1600 }),
-      );
-
-      const chrome = await readCardChrome(page, SEED_IDS.cardDecision);
-      checker.check(
-        `${label}: card host visible`,
-        chrome.hostVisible,
-        JSON.stringify(chrome),
-      );
-      checker.check(
-        `${label}: pinned footer visible inside cards stage`,
-        chrome.footer.visible &&
-          chrome.footer.rect !== null &&
-          chrome.stage.rect !== null &&
-          chrome.footer.rect.top >= chrome.stage.rect.top - 1 &&
-          chrome.footer.rect.bottom <= chrome.stage.rect.bottom + 1 &&
-          chrome.footer.rect.left >= chrome.stage.rect.left - 1 &&
-          chrome.footer.rect.right <= chrome.stage.rect.right + 1,
-        JSON.stringify({
-          footer: chrome.footer,
-          stage: chrome.stage,
-        }),
-      );
-      checker.check(
-        `${label}: footer pinned below content scroll`,
-        chrome.contentScroll.rect !== null &&
-          chrome.footer.rect !== null &&
-          chrome.contentScroll.rect.bottom <= chrome.footer.rect.top + 1,
-        JSON.stringify({
-          contentScroll: chrome.contentScroll,
-          footer: chrome.footer,
-        }),
-      );
-      checker.check(
-        `${label}: primary action buttons visible`,
-        chrome.actionCount > 0 &&
-          chrome.visibleActionCount === chrome.actionCount,
-        JSON.stringify({
-          actionCount: chrome.actionCount,
-          visibleActionCount: chrome.visibleActionCount,
-        }),
-      );
-      checker.check(
-        `${label}: Withdraw button visible`,
-        chrome.withdraw.count > 0 && chrome.withdraw.visible,
-        JSON.stringify({ withdraw: chrome.withdraw }),
-      );
-      checker.check(
-        `${label}: Expand button visible and enabled`,
-        chrome.expand.count > 0 && chrome.expand.visible && !chrome.expand.disabled,
-        JSON.stringify({ expand: chrome.expand }),
-      );
-      checker.check(
-        `${label}: Evidence and Checks disclosures open by default`,
-        chrome.evidence.exists &&
-          chrome.evidence.open &&
-          chrome.checks.exists &&
-          chrome.checks.open,
-        JSON.stringify({ evidence: chrome.evidence, checks: chrome.checks }),
-      );
-      checker.check(
-        `${label}: Evidence and Check rows visible`,
-        chrome.evidenceRowCount > 0 &&
-          chrome.visibleEvidenceRowCount === chrome.evidenceRowCount &&
-          chrome.checkRowCount > 0 &&
-          chrome.visibleCheckRowCount === chrome.checkRowCount,
-        JSON.stringify({
-          evidenceRowCount: chrome.evidenceRowCount,
-          visibleEvidenceRowCount: chrome.visibleEvidenceRowCount,
-          checkRowCount: chrome.checkRowCount,
-          visibleCheckRowCount: chrome.visibleCheckRowCount,
-        }),
-      );
-
-      const expandButton = page.locator("[data-card-expand]").first();
-      const expandEnabled = await expandButton.isEnabled().catch(() => false);
-      checker.check(
-        `${label}: Expand button enabled before click`,
-        expandEnabled,
-        JSON.stringify({ count: await expandButton.count() }),
-      );
-      if (expandEnabled) {
-        await expandButton.click();
-        const expandedReady = await waitForCondition(page, async () => {
-          return await page.evaluate(() => {
-            const panel = document.querySelector("[data-expanded-body]");
-            if (!(panel instanceof HTMLElement)) {
-              return null;
-            }
-            const rect = panel.getBoundingClientRect();
-            const style = window.getComputedStyle(panel);
-            if (
-              style.display === "none" ||
-              style.visibility === "hidden" ||
-              rect.width <= 0 ||
-              rect.height <= 0
-            ) {
-              return null;
-            }
-            const iframe = panel.querySelector(
-              ".card-expanded-body .card-frame-iframe",
-            );
-            if (!(iframe instanceof HTMLElement)) {
-              return null;
-            }
-            const iframeRect = iframe.getBoundingClientRect();
-            if (iframeRect.width <= 0 || iframeRect.height <= 0) {
-              return null;
-            }
-            return {
-              role: panel.getAttribute("role"),
-              ariaModal: panel.getAttribute("aria-modal"),
-              width: rect.width,
-              height: rect.height,
-              iframeWidth: iframeRect.width,
-              iframeHeight: iframeRect.height,
-              closeButton: panel.querySelector("[data-expanded-close]") !== null,
-            };
-          });
-        });
-        checker.check(
-          `${label}: Expand opens expanded viewer dialog with body iframe`,
-          expandedReady !== null &&
-            expandedReady.role === "dialog" &&
-            expandedReady.iframeWidth > 0 &&
-            expandedReady.iframeHeight > 0 &&
-            expandedReady.closeButton,
-          JSON.stringify({ expandedReady }),
-        );
-        const closeButton = page.locator("[data-expanded-close]").first();
-        const closeVisible = await closeButton.isVisible().catch(() => false);
-        if (closeVisible) {
-          await closeButton.click();
+        if (!ready) {
+          return;
         }
-        const closed = await waitForDetached(page, "[data-expanded-body]", 3000);
-        const remaining = await page.locator("[data-expanded-body]").count();
-        checker.check(
-          `${label}: expanded viewer closes`,
-          closed && remaining === 0,
-          JSON.stringify({ closed, remaining }),
-        );
-      }
 
-      const layout = await measureLayout(page, "cards");
-      const panelStyle = layout.panel.style;
-      checker.check(
-        "visual-identity: representative panel borderRadius is 5px",
-        panelStyle !== null && panelStyle.borderRadius === "5px",
-        JSON.stringify({ panelStyle }),
-      );
-      checker.check(
-        "visual-identity: representative panel border width is 1px",
-        panelStyle !== null &&
-          panelStyle.borderTopWidth === "1px" &&
-          panelStyle.borderRightWidth === "1px" &&
-          panelStyle.borderBottomWidth === "1px" &&
-          panelStyle.borderLeftWidth === "1px",
-        JSON.stringify({ panelStyle }),
-      );
-      const background = panelStyle
-        ? parseCssColor(panelStyle.backgroundColor)
-        : null;
-      checker.check(
-        "visual-identity: representative panel background is opaque warm rgb",
-        background !== null &&
-          background.a === 1 &&
-          background.r > 0 &&
-          background.g > 0 &&
-          background.b > 0 &&
-          background.r > background.b,
-        JSON.stringify({
-          backgroundColor: panelStyle?.backgroundColor ?? null,
-          background,
-        }),
-      );
-      checker.check(
-        "visual-identity: particle canvas still present and visible",
-        layout.canvas.count > 0 &&
-          layout.canvas.visible &&
-          layout.canvas.rect !== null &&
-          layout.canvas.rect.width > 0 &&
-          layout.canvas.rect.height > 0,
-        JSON.stringify({ canvas: layout.canvas }),
-      );
-    },
-  );
+        await waitForNoSelector(page, "[data-card-loading]", 8000);
+        await waitForCardsRailWidth(page, viewport.width);
+        const railOpened = await waitForCondition(page, async () => {
+          const current = await readCardsRailSnapshot(page);
+          return current.stageVisible &&
+            current.listVisible &&
+            current.rows.length >= 2
+            ? current
+            : null;
+        }, 10000, 50);
+        const rail =
+          railOpened ?? (await readCardsRailSnapshot(page));
+
+        checker.check(
+          `${label}: Cards toolbar and rail list visible with no modal open`,
+          rail.historyToggleVisible &&
+            rail.findOpenVisible &&
+            rail.stageVisible &&
+            rail.listFound &&
+            rail.listVisible &&
+            rail.rows.length >= 2 &&
+            rail.modalCount === 0,
+          JSON.stringify({
+            historyToggleVisible: rail.historyToggleVisible,
+            findOpenVisible: rail.findOpenVisible,
+            stageVisible: rail.stageVisible,
+            listFound: rail.listFound,
+            listVisible: rail.listVisible,
+            rowCount: rail.rows.length,
+            modalCount: rail.modalCount,
+          }),
+        );
+        checker.check(
+          `${label}: narrow Cards stays in content sheet`,
+          !narrow || rail.contentRailOpen === "open",
+          JSON.stringify({
+            narrow,
+            contentRailOpen: rail.contentRailOpen,
+          }),
+        );
+        checker.check(
+          `${label}: rail rows fit Cards stage and content rail without overflow`,
+          cardsRailRowsFit(rail) && cardsRailNoOverflow(rail),
+          JSON.stringify({
+            rail: rail.railRect,
+            stage: rail.stageRect,
+            list: rail.listRect,
+            rows: rail.rows.map((row) => row.rowRect),
+            railOverflow: {
+              scrollWidth: rail.railScrollWidth,
+              clientWidth: rail.railClientWidth,
+            },
+            stageOverflow: {
+              scrollWidth: rail.stageScrollWidth,
+              clientWidth: rail.stageClientWidth,
+              scrollHeight: rail.stageScrollHeight,
+              clientHeight: rail.stageClientHeight,
+            },
+            listOverflow: {
+              scrollWidth: rail.listScrollWidth,
+              clientWidth: rail.listClientWidth,
+              scrollHeight: rail.listScrollHeight,
+              clientHeight: rail.listClientHeight,
+            },
+            rowOverflow: rail.rows.map((row) => ({
+              cardId: row.cardId,
+              scrollWidth: row.rowScrollWidth,
+              clientWidth: row.rowClientWidth,
+            })),
+          }),
+        );
+        checker.check(
+          `${label}: rail rows expose title, type, status, unread, and current attributes`,
+          rail.rows.length > 0 && rail.rows.every(cardRailRowContract),
+          JSON.stringify({ rows: rail.rows }),
+        );
+        checker.check(
+          `${label}: rail row titles clamp to two lines`,
+          rail.rows.length > 0 && rail.rows.every(cardRowTitleClamped),
+          JSON.stringify({
+            rows: rail.rows.map((row) => ({
+              cardId: row.cardId,
+              titleLineClamp: row.titleLineClamp,
+              titleOverflow: row.titleOverflow,
+              titleBoxOrient: row.titleBoxOrient,
+              titleLineHeight: row.titleLineHeight,
+              titleRect: row.titleRect,
+              titleInsideRow: row.titleInsideRow,
+            })),
+          }),
+        );
+        const decisionRow =
+          rail.rows.find((row) => row.cardId === SEED_IDS.cardDecision) ??
+          null;
+        checker.check(
+          `${label}: seeded decision and note rows present`,
+          decisionRow !== null &&
+            decisionRow.cardKind === "decision" &&
+            decisionRow.titleText === SEED_TEXT.cardDecisionTitle &&
+            rail.rows.some(
+              (row) =>
+                row.cardId === SEED_IDS.cardNote &&
+                row.cardKind === "note" &&
+                row.titleText === SEED_TEXT.cardNoteTitle,
+            ),
+          JSON.stringify({
+            rows: rail.rows.map((row) => ({
+              cardId: row.cardId,
+              cardKind: row.cardKind,
+              titleText: row.titleText,
+            })),
+          }),
+        );
+
+        if (!narrow) {
+          const decisionRowCount = await page
+            .locator(
+              `button[data-card-row][data-card-id="${SEED_IDS.cardDecision}"]`,
+            )
+            .count();
+          if (decisionRowCount > 0) {
+            const rowCountBefore = rail.rows.length;
+            await page
+              .locator(
+                `button[data-card-row][data-card-id="${SEED_IDS.cardDecision}"]`,
+              )
+              .first()
+              .click();
+            const modalOpened = await waitForCondition(page, async () => {
+              const current = await readCardModalSnapshot(
+                page,
+                SEED_IDS.cardDecision,
+              );
+              return current.modalFound &&
+                current.modalVisible &&
+                current.role === "dialog" &&
+                current.ariaModal === "true" &&
+                current.hostFound &&
+                current.titleVisible &&
+                current.footerFound &&
+                current.footerVisible &&
+                current.body.iframeCount > 0 &&
+                current.body.iframeWidth > 0 &&
+                current.body.iframeHeight > 0 &&
+                current.body.status === "active"
+                ? current
+                : null;
+            }, 10000, 50);
+            const modal =
+              modalOpened ??
+              (await readCardModalSnapshot(page, SEED_IDS.cardDecision));
+
+            checker.check(
+              `${label}: decision Card opens in modal dialog labelled by card title`,
+              modal.modalFound &&
+                modal.modalVisible &&
+                modal.role === "dialog" &&
+                modal.ariaModal === "true" &&
+                modal.ariaLabelledBy !== null &&
+                modal.titleMatchesLabelledBy &&
+                modal.hostFound &&
+                modal.hostVisible &&
+                modal.headerVisible &&
+                modal.titleVisible &&
+                modal.titleText.includes(SEED_TEXT.cardDecisionTitle),
+              JSON.stringify({
+                modalFound: modal.modalFound,
+                modalVisible: modal.modalVisible,
+                role: modal.role,
+                ariaModal: modal.ariaModal,
+                ariaLabelledBy: modal.ariaLabelledBy,
+                titleId: modal.titleId,
+                titleText: modal.titleText,
+                titleMatchesLabelledBy: modal.titleMatchesLabelledBy,
+                hostFound: modal.hostFound,
+                hostVisible: modal.hostVisible,
+                headerVisible: modal.headerVisible,
+                titleVisible: modal.titleVisible,
+              }),
+            );
+            checker.check(
+              `${label}: modal dialog width capped at 768px within viewport`,
+              modal.dialogRect !== null &&
+                modal.dialogRect.width > 0 &&
+                modal.dialogRect.width <=
+                  CARD_MODAL_MAX_WIDTH + GEOMETRY_TOLERANCE &&
+                modal.dialogRect.left >= -GEOMETRY_TOLERANCE &&
+                modal.dialogRect.right <=
+                  viewport.width + GEOMETRY_TOLERANCE,
+              JSON.stringify({
+                dialog: modal.dialogRect,
+                maxWidth: CARD_MODAL_MAX_WIDTH,
+                viewport,
+              }),
+            );
+            checker.check(
+              `${label}: modal dialog height fits within viewport`,
+              modal.dialogRect !== null &&
+                modal.dialogRect.height > 0 &&
+                modal.dialogRect.height <=
+                  viewport.height + GEOMETRY_TOLERANCE &&
+                modal.dialogRect.top >= -GEOMETRY_TOLERANCE &&
+                modal.dialogRect.bottom <=
+                  viewport.height + GEOMETRY_TOLERANCE,
+              JSON.stringify({ dialog: modal.dialogRect, viewport }),
+            );
+            checker.check(
+              `${label}: modal shows complete Card header, chips, and scope metadata`,
+              modal.chipCount > 0 &&
+                modal.visibleChipCount === modal.chipCount &&
+                modal.authorVisible &&
+                modal.scopeCount > 0 &&
+                modal.visibleScopeCount === modal.scopeCount,
+              JSON.stringify({
+                chipCount: modal.chipCount,
+                visibleChipCount: modal.visibleChipCount,
+                authorVisible: modal.authorVisible,
+                scopeCount: modal.scopeCount,
+                visibleScopeCount: modal.visibleScopeCount,
+              }),
+            );
+            checker.check(
+              `${label}: modal Card body frame ready with iframe`,
+              modal.body.found &&
+                modal.body.visible &&
+                modal.body.iframeCount > 0 &&
+                modal.body.iframeVisible &&
+                modal.body.iframeWidth > 0 &&
+                modal.body.iframeHeight > 0 &&
+                modal.body.status === "active",
+              JSON.stringify({ body: modal.body }),
+            );
+            checker.check(
+              `${label}: modal Evidence and Checks disclosures open with visible rows`,
+              modal.evidence.exists &&
+                modal.evidence.open &&
+                modal.evidence.visible &&
+                modal.evidence.rowCount > 0 &&
+                modal.evidence.visibleRowCount === modal.evidence.rowCount &&
+                modal.checks.exists &&
+                modal.checks.open &&
+                modal.checks.visible &&
+                modal.checks.rowCount > 0 &&
+                modal.checks.visibleRowCount === modal.checks.rowCount,
+              JSON.stringify({
+                evidence: modal.evidence,
+                checks: modal.checks,
+              }),
+            );
+            checker.check(
+              `${label}: modal shows replies disclosure and form`,
+              modal.replies.exists &&
+                modal.replies.visible &&
+                modal.replies.formFound &&
+                modal.replies.replyCount > 0,
+              JSON.stringify({ replies: modal.replies }),
+            );
+            checker.check(
+              `${label}: modal footer actions and Withdraw are visible and enabled`,
+              modal.actionCount > 0 &&
+                modal.visibleActionCount === modal.actionCount &&
+                modal.enabledActionCount === modal.actionCount &&
+                modal.withdrawCount === 1 &&
+                modal.withdrawVisible &&
+                modal.withdrawEnabled,
+              JSON.stringify({
+                actionCount: modal.actionCount,
+                visibleActionCount: modal.visibleActionCount,
+                enabledActionCount: modal.enabledActionCount,
+                withdrawCount: modal.withdrawCount,
+                withdrawVisible: modal.withdrawVisible,
+                withdrawEnabled: modal.withdrawEnabled,
+              }),
+            );
+            checker.check(
+              `${label}: modal close control is visible and labelled Close Card`,
+              modal.closeFound &&
+                modal.closeVisible &&
+                modal.closeLabel === "Close Card",
+              JSON.stringify({
+                closeFound: modal.closeFound,
+                closeVisible: modal.closeVisible,
+                closeLabel: modal.closeLabel,
+              }),
+            );
+            checker.check(
+              `${label}: decision row marked current while modal open`,
+              modal.decisionRowAriaCurrent === "true" &&
+                modal.decisionRowRailCurrent === "true",
+              JSON.stringify({
+                ariaCurrent: modal.decisionRowAriaCurrent,
+                railCurrent: modal.decisionRowRailCurrent,
+              }),
+            );
+            checker.check(
+              `${label}: pinned footer sits inside modal viewport below content scroll`,
+              modal.modalFooterFound &&
+                modal.modalFooterVisible &&
+                modal.footerFound &&
+                modal.footerVisible &&
+                modal.footerInsideModalFooter &&
+                modal.contentScrollFound &&
+                modal.contentScrollVisible &&
+                modal.footerRect !== null &&
+                modal.contentScrollRect !== null &&
+                modal.dialogRect !== null &&
+                modal.contentScrollRect.bottom <=
+                  modal.footerRect.top + GEOMETRY_TOLERANCE &&
+                modal.footerRect.top >=
+                  modal.dialogRect.top - GEOMETRY_TOLERANCE &&
+                modal.footerRect.bottom <=
+                  modal.dialogRect.bottom + GEOMETRY_TOLERANCE &&
+                modal.footerRect.left >=
+                  modal.dialogRect.left - GEOMETRY_TOLERANCE &&
+                modal.footerRect.right <=
+                  modal.dialogRect.right + GEOMETRY_TOLERANCE &&
+                modal.footerRect.top >= -GEOMETRY_TOLERANCE &&
+                modal.footerRect.bottom <=
+                  viewport.height + GEOMETRY_TOLERANCE,
+              JSON.stringify({
+                modalFooterFound: modal.modalFooterFound,
+                modalFooterVisible: modal.modalFooterVisible,
+                footerFound: modal.footerFound,
+                footerVisible: modal.footerVisible,
+                footerInsideModalFooter: modal.footerInsideModalFooter,
+                footer: modal.footerRect,
+                contentScroll: modal.contentScrollRect,
+                dialog: modal.dialogRect,
+                viewport,
+              }),
+            );
+
+            const footerBefore = modal.footerRect;
+            const contentScrollable =
+              modal.contentScrollHeight > modal.contentClientHeight + 1;
+            const scrolledTo = await scrollCardContentToBottom(page);
+            const scrolled = await waitForCondition(page, async () => {
+              const current = await readCardModalSnapshot(
+                page,
+                SEED_IDS.cardDecision,
+              );
+              const scrollable =
+                current.contentScrollHeight >
+                current.contentClientHeight + 1;
+              if (!scrollable || current.contentScrollTop <= 0) {
+                return null;
+              }
+              if (
+                current.contentScrollHeight -
+                  current.contentClientHeight -
+                  current.contentScrollTop >
+                2
+              ) {
+                return null;
+              }
+              return current;
+            }, 3000, 40);
+            const scrolledModal =
+              scrolled ??
+              (await readCardModalSnapshot(page, SEED_IDS.cardDecision));
+            checker.check(
+              `${label}: modal card body content scrolls`,
+              scrolledTo && contentScrollable && scrolled !== null,
+              JSON.stringify({
+                scrolledTo,
+                contentScrollable,
+                scrollTop: scrolledModal.contentScrollTop,
+                scrollHeight: scrolledModal.contentScrollHeight,
+                clientHeight: scrolledModal.contentClientHeight,
+              }),
+            );
+            checker.check(
+              `${label}: pinned footer stays fixed while body scrolls`,
+              scrolled !== null &&
+                cardRectsClose(footerBefore, scrolledModal.footerRect, 2) &&
+                scrolledModal.footerVisible &&
+                scrolledModal.footerInsideModalFooter &&
+                scrolledModal.footerRect !== null &&
+                scrolledModal.contentScrollRect !== null &&
+                scrolledModal.dialogRect !== null &&
+                scrolledModal.contentScrollRect.bottom <=
+                  scrolledModal.footerRect.top + GEOMETRY_TOLERANCE &&
+                scrolledModal.footerRect.bottom <=
+                  scrolledModal.dialogRect.bottom + GEOMETRY_TOLERANCE &&
+                scrolledModal.footerRect.bottom <=
+                  viewport.height + GEOMETRY_TOLERANCE,
+              JSON.stringify({
+                before: footerBefore,
+                after: scrolledModal.footerRect,
+                footerVisible: scrolledModal.footerVisible,
+                footerInsideModalFooter:
+                  scrolledModal.footerInsideModalFooter,
+                contentScroll: scrolledModal.contentScrollRect,
+                dialog: scrolledModal.dialogRect,
+                scrollTop: scrolledModal.contentScrollTop,
+                viewport,
+              }),
+            );
+
+            const closeButton = page
+              .locator(
+                '[data-detail-modal="card"] [data-detail-modal-close]',
+              )
+              .first();
+            const closeVisible = await closeButton
+              .isVisible()
+              .catch(() => false);
+            if (closeVisible) {
+              await closeButton.click();
+            }
+            const returned = await waitForCondition(page, async () => {
+              const current = await readCardsReturnSnapshot(
+                page,
+                SEED_IDS.cardDecision,
+              );
+              return current.modalCount === 0 &&
+                current.listFound &&
+                current.listVisible &&
+                current.decisionFound &&
+                current.decisionVisible &&
+                current.focusOnDecision
+                ? current
+                : null;
+            }, 3000, 40);
+            const returnState =
+              returned ??
+              (await readCardsReturnSnapshot(page, SEED_IDS.cardDecision));
+            checker.check(
+              `${label}: closing modal restores focus to row and keeps list intact`,
+              returnState.modalCount === 0 &&
+                returnState.listFound &&
+                returnState.listVisible &&
+                returnState.rowCount === rowCountBefore &&
+                returnState.decisionFound &&
+                returnState.decisionVisible &&
+                returnState.focusOnDecision &&
+                returnState.decisionAriaCurrent === null &&
+                returnState.decisionRailCurrent === null,
+              JSON.stringify({ returnState, rowCountBefore }),
+            );
+          } else {
+            checker.fail(
+              `${label}: decision row available to open Card modal`,
+              "decision row was not present in the rail list",
+            );
+          }
+        }
+
+        if (viewport.width === 1440) {
+          const layout = await measureLayout(page, "cards");
+          const panelStyle = layout.panel.style;
+          checker.check(
+            "visual-identity: representative panel borderRadius is 5px",
+            panelStyle !== null && panelStyle.borderRadius === "5px",
+            JSON.stringify({ panelStyle }),
+          );
+          checker.check(
+            "visual-identity: representative panel border width is 1px",
+            panelStyle !== null &&
+              panelStyle.borderTopWidth === "1px" &&
+              panelStyle.borderRightWidth === "1px" &&
+              panelStyle.borderBottomWidth === "1px" &&
+              panelStyle.borderLeftWidth === "1px",
+            JSON.stringify({ panelStyle }),
+          );
+          const background = panelStyle
+            ? parseCssColor(panelStyle.backgroundColor)
+            : null;
+          checker.check(
+            "visual-identity: representative panel background is opaque warm rgb",
+            background !== null &&
+              background.a === 1 &&
+              background.r > 0 &&
+              background.g > 0 &&
+              background.b > 0 &&
+              background.r > background.b,
+            JSON.stringify({
+              backgroundColor: panelStyle?.backgroundColor ?? null,
+              background,
+            }),
+          );
+          checker.check(
+            "visual-identity: particle canvas still present and visible",
+            layout.canvas.count > 0 &&
+              layout.canvas.visible &&
+              layout.canvas.rect !== null &&
+              layout.canvas.rect.width > 0 &&
+              layout.canvas.rect.height > 0,
+            JSON.stringify({ canvas: layout.canvas }),
+          );
+        }
+      },
+    );
+  }
 }
 
 async function readPreferencesSnapshot(

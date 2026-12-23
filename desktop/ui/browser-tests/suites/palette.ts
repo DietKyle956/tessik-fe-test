@@ -434,12 +434,29 @@ async function waitForCardTitle(
   title: string,
 ): Promise<boolean> {
   const result = await waitForCondition(page, async () => {
-    const card = page.locator(`[data-card-id="${cardId}"]`).first();
+    const modal = page.locator('[data-detail-modal="card"]').first();
+    if ((await modal.count()) === 0 || !(await modal.isVisible())) {
+      return false;
+    }
+    if (
+      (await modal.getAttribute("role")) !== "dialog" ||
+      (await modal.getAttribute("aria-modal")) !== "true"
+    ) {
+      return false;
+    }
+    const labelledBy = await modal.getAttribute("aria-labelledby");
+    if (labelledBy === null || labelledBy.length === 0) {
+      return false;
+    }
+    const card = modal.locator(`.card-host[data-card-id="${cardId}"]`).first();
     if ((await card.count()) === 0 || !(await card.isVisible())) {
       return false;
     }
-    const heading = card.locator("[data-card-title]").first();
-    if ((await heading.count()) === 0) {
+    const heading = card.locator("h2[data-card-title]").first();
+    if ((await heading.count()) === 0 || !(await heading.isVisible())) {
+      return false;
+    }
+    if ((await heading.getAttribute("id")) !== labelledBy) {
       return false;
     }
     return (await heading.innerText()).includes(title);
@@ -453,11 +470,16 @@ async function waitForActiveCard(
   history: boolean,
 ): Promise<boolean> {
   const result = await waitForCondition(page, async () => {
-    const card = page.locator(`[data-card-id="${cardId}"]`).first();
-    if ((await card.count()) === 0 || !(await card.isVisible())) {
+    const row = page
+      .locator(`button[data-card-row][data-card-id="${cardId}"]`)
+      .first();
+    if ((await row.count()) === 0 || !(await row.isVisible())) {
       return false;
     }
-    const historyAttr = await card.getAttribute("data-card-history");
+    if ((await row.getAttribute("aria-current")) !== "true") {
+      return false;
+    }
+    const historyAttr = await row.getAttribute("data-card-history");
     return history ? historyAttr === "true" : historyAttr === null;
   });
   return result === true;
@@ -1118,14 +1140,31 @@ export const paletteSuite: BrowserSuite = {
             SEED_TEXT.cardNoteTitle,
           ),
         );
-        const card = page.locator(`[data-card-id="${SEED_IDS.cardNote}"]`).first();
-        const cardCount = await card.count();
-        const historyAttr =
-          cardCount > 0 ? await card.getAttribute("data-card-history") : "missing";
+        const row = page
+          .locator(
+            `button[data-card-row][data-card-id="${SEED_IDS.cardNote}"]`,
+          )
+          .first();
+        const rowCount = await row.count();
+        const rowHistoryAttr =
+          rowCount > 0 ? await row.getAttribute("data-card-history") : "missing";
+        const modalHost = page
+          .locator(
+            `[data-detail-modal="card"] .card-host[data-card-id="${SEED_IDS.cardNote}"]`,
+          )
+          .first();
+        const modalHostCount = await modalHost.count();
+        const modalHistoryAttr =
+          modalHostCount > 0
+            ? await modalHost.getAttribute("data-card-history")
+            : "missing";
         checker.check(
           "card-command-selection: note card has no history marker",
-          cardCount > 0 && historyAttr === null,
-          `count=${cardCount} attr=${String(historyAttr)}`,
+          rowCount > 0 &&
+            rowHistoryAttr === null &&
+            modalHostCount > 0 &&
+            modalHistoryAttr === null,
+          `row=${rowCount}:${String(rowHistoryAttr)} modal=${modalHostCount}:${String(modalHistoryAttr)}`,
         );
         checker.check(
           "card-command-selection: palette closed after selection",
@@ -1334,6 +1373,20 @@ export const paletteSuite: BrowserSuite = {
           "history-card-command-selection: shell view is Cards",
           await waitForShellView(page, "cards"),
         );
+        const historyTogglePressed = await waitForCondition(
+          page,
+          async () => {
+            const toggle = page.locator("[data-history-toggle]").first();
+            if ((await toggle.count()) === 0 || !(await toggle.isVisible())) {
+              return false;
+            }
+            return (await toggle.getAttribute("aria-pressed")) === "true";
+          },
+        );
+        checker.check(
+          "history-card-command-selection: history mode toggle pressed",
+          historyTogglePressed === true,
+        );
         checker.check(
           "history-card-command-selection: history card active in history queue",
           await waitForActiveCard(page, PALETTE_HISTORY_CARD_ID, true),
@@ -1346,16 +1399,31 @@ export const paletteSuite: BrowserSuite = {
             PALETTE_HISTORY_CARD_TITLE,
           ),
         );
-        const card = page
-          .locator(`[data-card-id="${PALETTE_HISTORY_CARD_ID}"]`)
+        const row = page
+          .locator(
+            `button[data-card-row][data-card-id="${PALETTE_HISTORY_CARD_ID}"]`,
+          )
           .first();
-        const cardCount = await card.count();
-        const historyAttr =
-          cardCount > 0 ? await card.getAttribute("data-card-history") : "missing";
+        const rowCount = await row.count();
+        const rowHistoryAttr =
+          rowCount > 0 ? await row.getAttribute("data-card-history") : "missing";
+        const modalHost = page
+          .locator(
+            `[data-detail-modal="card"] .card-host[data-card-id="${PALETTE_HISTORY_CARD_ID}"]`,
+          )
+          .first();
+        const modalHostCount = await modalHost.count();
+        const modalHistoryAttr =
+          modalHostCount > 0
+            ? await modalHost.getAttribute("data-card-history")
+            : "missing";
         checker.check(
           "history-card-command-selection: history card has history marker",
-          cardCount > 0 && historyAttr === "true",
-          `count=${cardCount} attr=${String(historyAttr)}`,
+          rowCount > 0 &&
+            rowHistoryAttr === "true" &&
+            modalHostCount > 0 &&
+            modalHistoryAttr === "true",
+          `row=${rowCount}:${String(rowHistoryAttr)} modal=${modalHostCount}:${String(modalHistoryAttr)}`,
         );
         checker.check(
           "history-card-command-selection: palette closed after selection",
