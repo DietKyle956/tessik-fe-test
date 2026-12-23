@@ -168,8 +168,10 @@ describe("ConversationStage", () => {
     expect(html).toContain(
       'class="conversation-item conversation-item-mind"',
     );
-    expect(html).toContain(getMessage("conversation.speaker.citizen"));
-    expect(html).toContain(getMessage("conversation.speaker.mind"));
+    expect(html).toContain(getMessage("speakers.citizen"));
+    expect(html).toContain(getMessage("speakers.mind"));
+    expect(html).toContain("You");
+    expect(html).toContain("Mind");
     expect(html).toContain("First line\nSecond line");
     expect(html).toContain("Mind reply");
     expect(html).toContain('class="conversation-message-text"');

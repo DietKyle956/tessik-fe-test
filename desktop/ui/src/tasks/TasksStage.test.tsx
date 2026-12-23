@@ -1298,6 +1298,18 @@ describe("TaskDetailChrome tabs and panels", () => {
         type: "mystery_event",
         actorKind: "drone",
       }),
+      makeTimelineEntry({
+        id: "ev-4",
+        seq: 4,
+        type: "task_created",
+        actorKind: "citizen",
+      }),
+      makeTimelineEntry({
+        id: "ev-5",
+        seq: 5,
+        type: "task_created",
+        actorKind: "mystery",
+      }),
     ];
     const baseProps = {
       task,
@@ -1314,20 +1326,35 @@ describe("TaskDetailChrome tabs and panels", () => {
     expect(html).toContain('data-task-panel="timeline"');
     expect(html).toContain('data-task-timeline=""');
     expect(html).toMatch(
-      /<div(?=[^>]*data-task-timeline-region="")(?=[^>]*role="region")[^>]*>/,
+      /<div(?=[^>]*data-task-timeline-region="")(?=[^>]*role="region")(?=[^>]*aria-label="[^"]+")[^>]*>/,
     );
+    expect(html).toContain(`aria-label="${getMessage("tasks.timeline.region")}"`);
     expect(html).toContain('data-timeline-seq="1"');
     expect(html).toContain('data-timeline-seq="2"');
     expect(html).toContain('data-timeline-seq="3"');
+    expect(html).toContain('data-timeline-seq="4"');
+    expect(html).toContain('data-timeline-seq="5"');
+    expect(html).toContain('data-timeline-actor="host"');
+    expect(html).toContain('data-timeline-actor="mind"');
+    expect(html).toContain('data-timeline-actor="drone"');
+    expect(html).toContain('data-timeline-actor="citizen"');
+    expect(html).toContain('data-timeline-actor="mystery"');
+    expect(html).toContain('dateTime="2026-12-16T10:00:00.000Z"');
     expect(html).toContain(getMessage("tasks.timeline.kind.task_created"));
     expect(html).toContain(
       getMessage("tasks.timeline.kind.task_status_changed"),
     );
     expect(html).toContain(getMessage("tasks.timeline.kind.other"));
     expect(html).toContain("Created the task");
-    expect(html).toContain(getMessage("cards.author.host"));
-    expect(html).toContain(getMessage("cards.author.mind"));
-    expect(html).toContain(getMessage("cards.author.drone"));
+    expect(html).toContain(`>${getMessage("speakers.host")}<`);
+    expect(html).toContain(`>${getMessage("speakers.mind")}<`);
+    expect(html).toContain(`>${getMessage("speakers.drone")}<`);
+    expect(html).toContain(`>${getMessage("speakers.citizen")}<`);
+    expect(html).toContain(`>${getMessage("speakers.other")}<`);
+    expect(html).not.toMatch(/>host</);
+    expect(html).not.toMatch(/>mind</);
+    expect(html).not.toMatch(/>citizen</);
+    expect(html).not.toMatch(/>mystery</);
     expect(html).toContain(
       formatMessage("tasks.timeline.statusChange", {
         from: getMessage("tasks.status.open"),
@@ -1473,14 +1500,38 @@ describe("TaskDetailChrome tabs and panels", () => {
             entries: [
               {
                 id: "tr-1",
-                role: "assistant",
+                role: "user",
                 text: "Hello there",
                 createdAt: "2026-12-16T10:00:00.000Z",
               },
               {
                 id: "tr-2",
-                role: "weird",
+                role: "assistant",
+                text: "Assistant reply",
+                createdAt: "2026-12-16T10:01:00.000Z",
+              },
+              {
+                id: "tr-3",
+                role: "drone",
+                text: "Drone report",
+                createdAt: "2026-12-16T10:02:00.000Z",
+              },
+              {
+                id: "tr-4",
+                role: "tool",
                 text: "Tool output",
+                createdAt: "2026-12-16T10:03:00.000Z",
+              },
+              {
+                id: "tr-5",
+                role: "system",
+                text: "System notice",
+                createdAt: null,
+              },
+              {
+                id: "tr-6",
+                role: "weird",
+                text: "Unknown output",
                 createdAt: null,
               },
             ],
@@ -1530,10 +1581,33 @@ describe("TaskDetailChrome tabs and panels", () => {
     expect(html).toContain(
       `aria-label="${getMessage("tasks.drones.transcript.region")}"`,
     );
-    expect(html).toContain(getMessage("tasks.transcript.role.assistant"));
+    expect(html).toContain('<ol class="tasks-transcript-list" data-transcript-entries="">');
+    expect(html.match(/class="tasks-transcript-entry"/g)?.length).toBe(6);
+    expect(html).toContain('data-transcript-role="user"');
+    expect(html).toContain('data-transcript-role="assistant"');
+    expect(html).toContain('data-transcript-role="drone"');
+    expect(html).toContain('data-transcript-role="tool"');
+    expect(html).toContain('data-transcript-role="system"');
+    expect(html).toContain('data-transcript-role="weird"');
+    expect(html).toContain('dateTime="2026-12-16T10:00:00.000Z"');
+    expect(html).toContain(`>${getMessage("speakers.citizen")}<`);
+    expect(html).toContain(`>${getMessage("speakers.mind")}<`);
+    expect(html).toContain(`>${getMessage("speakers.drone")}<`);
+    expect(html).toContain(`>${getMessage("speakers.tool")}<`);
+    expect(html).toContain(`>${getMessage("speakers.system")}<`);
+    expect(html).toContain(`>${getMessage("speakers.other")}<`);
+    expect(html).not.toMatch(/>User</);
+    expect(html).not.toMatch(/>Assistant</);
+    expect(html).not.toMatch(/>user</);
+    expect(html).not.toMatch(/>assistant</);
+    expect(html).not.toMatch(/>weird</);
+    expect(html).not.toMatch(/>Weird</);
     expect(html).toContain("Hello there");
-    expect(html).toContain(getMessage("tasks.transcript.role.other"));
+    expect(html).toContain("Assistant reply");
+    expect(html).toContain("Drone report");
     expect(html).toContain("Tool output");
+    expect(html).toContain("System notice");
+    expect(html).toContain("Unknown output");
     const transcriptAttrStart = html.indexOf(
       'data-drone-transcript="drone-1"',
     );

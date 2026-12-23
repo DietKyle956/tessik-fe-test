@@ -13,6 +13,7 @@ import type {
 } from "../cards/cardWire";
 import { formatMessage, getMessage, type MessageId } from "../generated/messages";
 import { formatDate, formatTime } from "../lib/format";
+import { speakerLabel } from "../lib/speakership";
 import { reconcileTaskViewSelection } from "../shell/navigationTarget";
 import { normalizeProjectFocus, type ProjectOption } from "../shell/shellData";
 import {
@@ -190,34 +191,6 @@ function nonEmpty(value: string | null | undefined): string | null {
 
 function statusLabel(status: TaskRecord["status"]): string {
   return getMessage(STATUS_LABEL_IDS[status] ?? "tasks.status.open");
-}
-
-function actorLabel(actorKind: string): string {
-  switch (actorKind) {
-    case "host":
-      return getMessage("cards.author.host");
-    case "mind":
-      return getMessage("cards.author.mind");
-    case "drone":
-      return getMessage("cards.author.drone");
-    default:
-      return actorKind;
-  }
-}
-
-function transcriptRoleLabel(role: string): string {
-  switch (role) {
-    case "user":
-      return getMessage("tasks.transcript.role.user");
-    case "assistant":
-      return getMessage("tasks.transcript.role.assistant");
-    case "tool":
-      return getMessage("tasks.transcript.role.tool");
-    case "system":
-      return getMessage("tasks.transcript.role.system");
-    default:
-      return getMessage("tasks.transcript.role.other");
-  }
 }
 
 function formatTimestamp(value: string): string {
@@ -854,7 +827,7 @@ function TimelinePanel({
             </div>
             <div className="tasks-timeline-meta">
               <span data-timeline-actor={entry.actorKind}>
-                {actorLabel(entry.actorKind)}
+                {speakerLabel(entry.actorKind)}
               </span>
               {entry.fromStatus !== null && entry.toStatus !== null ? (
                 <span data-timeline-status-change="">
@@ -1021,7 +994,7 @@ function DroneTranscriptRegion({
             data-transcript-role={entry.role}
           >
             <div className="tasks-transcript-meta">
-              <span className="tasks-chip">{transcriptRoleLabel(entry.role)}</span>
+              <span className="tasks-chip">{speakerLabel(entry.role)}</span>
               {createdAt !== null ? (
                 <time className="tasks-meta" dateTime={createdAt}>
                   {formatTimestamp(createdAt)}

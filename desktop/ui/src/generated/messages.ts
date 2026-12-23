@@ -44,10 +44,6 @@ export const MESSAGE_IDS = [
   "cards.action.withdrawConfirm",
   "cards.action.withdrawConfirmBody",
   "cards.action.withdrawConfirmTitle",
-  "cards.author.citizen",
-  "cards.author.drone",
-  "cards.author.host",
-  "cards.author.mind",
   "cards.body.empty",
   "cards.body.frameError",
   "cards.body.frameLoading",
@@ -153,8 +149,6 @@ export const MESSAGE_IDS = [
   "conversation.newMessagesCount",
   "conversation.region",
   "conversation.retry",
-  "conversation.speaker.citizen",
-  "conversation.speaker.mind",
   "conversation.status.busy",
   "conversation.status.compacting",
   "conversation.status.exited",
@@ -347,6 +341,13 @@ export const MESSAGE_IDS = [
   "shell.stage.cards.empty",
   "shell.stage.conversation.empty",
   "shell.stage.tasks.empty",
+  "speakers.citizen",
+  "speakers.drone",
+  "speakers.host",
+  "speakers.mind",
+  "speakers.other",
+  "speakers.system",
+  "speakers.tool",
   "tasks.actions.cancelDrone",
   "tasks.actions.cancelDroneCancel",
   "tasks.actions.cancelDroneConfirm",
@@ -478,11 +479,6 @@ export const MESSAGE_IDS = [
   "tasks.timeline.region",
   "tasks.timeline.retry",
   "tasks.timeline.statusChange",
-  "tasks.transcript.role.assistant",
-  "tasks.transcript.role.other",
-  "tasks.transcript.role.system",
-  "tasks.transcript.role.tool",
-  "tasks.transcript.role.user",
   "view.error.generic",
 ] as const;
 export type MessageId = (typeof MESSAGE_IDS)[number];
@@ -526,10 +522,6 @@ export type MessageParams = {
   "cards.action.withdrawConfirm": Record<never, never>;
   "cards.action.withdrawConfirmBody": Record<never, never>;
   "cards.action.withdrawConfirmTitle": Record<never, never>;
-  "cards.author.citizen": Record<never, never>;
-  "cards.author.drone": Record<never, never>;
-  "cards.author.host": Record<never, never>;
-  "cards.author.mind": Record<never, never>;
   "cards.body.empty": Record<never, never>;
   "cards.body.frameError": Record<never, never>;
   "cards.body.frameLoading": Record<never, never>;
@@ -635,8 +627,6 @@ export type MessageParams = {
   "conversation.newMessagesCount": { "count": string | number };
   "conversation.region": Record<never, never>;
   "conversation.retry": Record<never, never>;
-  "conversation.speaker.citizen": Record<never, never>;
-  "conversation.speaker.mind": Record<never, never>;
   "conversation.status.busy": Record<never, never>;
   "conversation.status.compacting": Record<never, never>;
   "conversation.status.exited": Record<never, never>;
@@ -829,6 +819,13 @@ export type MessageParams = {
   "shell.stage.cards.empty": Record<never, never>;
   "shell.stage.conversation.empty": Record<never, never>;
   "shell.stage.tasks.empty": Record<never, never>;
+  "speakers.citizen": Record<never, never>;
+  "speakers.drone": Record<never, never>;
+  "speakers.host": Record<never, never>;
+  "speakers.mind": Record<never, never>;
+  "speakers.other": Record<never, never>;
+  "speakers.system": Record<never, never>;
+  "speakers.tool": Record<never, never>;
   "tasks.actions.cancelDrone": Record<never, never>;
   "tasks.actions.cancelDroneCancel": Record<never, never>;
   "tasks.actions.cancelDroneConfirm": Record<never, never>;
@@ -960,11 +957,6 @@ export type MessageParams = {
   "tasks.timeline.region": Record<never, never>;
   "tasks.timeline.retry": Record<never, never>;
   "tasks.timeline.statusChange": { "from": string | number; "to": string | number };
-  "tasks.transcript.role.assistant": Record<never, never>;
-  "tasks.transcript.role.other": Record<never, never>;
-  "tasks.transcript.role.system": Record<never, never>;
-  "tasks.transcript.role.tool": Record<never, never>;
-  "tasks.transcript.role.user": Record<never, never>;
   "view.error.generic": Record<never, never>;
 };
 
@@ -1008,10 +1000,6 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "cards.action.withdrawConfirm": "Withdraw Card",
     "cards.action.withdrawConfirmBody": "Withdrawing closes this Card without an answer. It cannot be undone.",
     "cards.action.withdrawConfirmTitle": "Withdraw this Card?",
-    "cards.author.citizen": "You",
-    "cards.author.drone": "Drone",
-    "cards.author.host": "Tessik",
-    "cards.author.mind": "Mind",
     "cards.body.empty": "No content to show.",
     "cards.body.frameError": "Could not show this Card content.",
     "cards.body.frameLoading": "Loading Card content...",
@@ -1117,8 +1105,6 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "conversation.newMessagesCount": "{count} new messages",
     "conversation.region": "Conversation",
     "conversation.retry": "Try again",
-    "conversation.speaker.citizen": "You",
-    "conversation.speaker.mind": "Mind",
     "conversation.status.busy": "Mind is thinking...",
     "conversation.status.compacting": "Mind is compacting the conversation...",
     "conversation.status.exited": "This conversation has ended.",
@@ -1311,6 +1297,13 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "shell.stage.cards.empty": "Nothing needs your attention right now.",
     "shell.stage.conversation.empty": "No conversation yet.",
     "shell.stage.tasks.empty": "No tasks to show.",
+    "speakers.citizen": "You",
+    "speakers.drone": "Drone",
+    "speakers.host": "Tessik",
+    "speakers.mind": "Mind",
+    "speakers.other": "Other",
+    "speakers.system": "System",
+    "speakers.tool": "Tool",
     "tasks.actions.cancelDrone": "Cancel Drone",
     "tasks.actions.cancelDroneCancel": "Cancel",
     "tasks.actions.cancelDroneConfirm": "Cancel Drone",
@@ -1442,11 +1435,6 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "tasks.timeline.region": "Task timeline",
     "tasks.timeline.retry": "Try again",
     "tasks.timeline.statusChange": "{from} to {to}",
-    "tasks.transcript.role.assistant": "Assistant",
-    "tasks.transcript.role.other": "Message",
-    "tasks.transcript.role.system": "System",
-    "tasks.transcript.role.tool": "Tool",
-    "tasks.transcript.role.user": "User",
     "view.error.generic": "Something went wrong while talking to the Hub. Tessik will try again.",
   },
 };
