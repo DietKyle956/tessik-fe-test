@@ -583,6 +583,7 @@ export function CardHostChrome({
   const expandedPanelRef = useRef<HTMLDivElement | null>(null);
   const artifactViewerRef = useRef<HTMLDivElement | null>(null);
   const withdrawConfirmRef = useRef<HTMLDivElement | null>(null);
+  const withdrawTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [withdrawConfirmOpen, setWithdrawConfirmOpen] = useState(false);
 
   useEffect(() => {
@@ -631,6 +632,7 @@ export function CardHostChrome({
         setWithdrawConfirmOpen(false);
       }
     },
+    returnFocusRef: withdrawTriggerRef,
   });
 
   useEffect(() => {
@@ -722,6 +724,66 @@ export function CardHostChrome({
             text: evidence.notDone,
           },
         ];
+
+  const decisionFooter = (
+    <>
+      {actionError !== null ? (
+        <p className="card-action-error" role="alert" data-action-error="">
+          {actionError}
+        </p>
+      ) : null}
+      {refusalReason !== null ? (
+        <p
+          className="card-action-error"
+          role="alert"
+          data-action-refusal={refusalReason}
+        >
+          {refusalReason === "stale_revision"
+            ? getMessage("cards.action.stale")
+            : getMessage("cards.action.error")}
+        </p>
+      ) : null}
+      <div className="card-actions">
+        {card.actions.map((action) => {
+          const classes = ["card-action"];
+          if (action.default === true) {
+            classes.push("card-action-default");
+          }
+          if (action.danger === true) {
+            classes.push("card-action-danger");
+          }
+          if (action.declines === true) {
+            classes.push("card-action-declines");
+          }
+          return (
+            <button
+              key={action.id}
+              type="button"
+              className={classes.join(" ")}
+              data-card-action={action.id}
+              data-action-effect={action.effect?.type ?? "reply"}
+              disabled={actionPending}
+              onClick={() => onAction?.(action.id)}
+            >
+              {action.label}
+            </button>
+          );
+        })}
+      </div>
+      <button
+        type="button"
+        className="card-withdraw"
+        data-card-withdraw=""
+        disabled={actionPending}
+        onClick={(event) => {
+          withdrawTriggerRef.current = event.currentTarget;
+          setWithdrawConfirmOpen(true);
+        }}
+      >
+        {getMessage("cards.action.withdraw")}
+      </button>
+    </>
+  );
 
   return (
     <>
@@ -1250,117 +1312,10 @@ export function CardHostChrome({
           </div>
 
           {isOpenCard ? (
-            <footer className="card-footer">
-              {actionError !== null ? (
-                <p
-                  className="card-action-error"
-                  role="alert"
-                  data-action-error=""
-                >
-                  {actionError}
-                </p>
-              ) : null}
-              {refusalReason !== null ? (
-                <p
-                  className="card-action-error"
-                  role="alert"
-                  data-action-refusal={refusalReason}
-                >
-                  {refusalReason === "stale_revision"
-                    ? getMessage("cards.action.stale")
-                    : getMessage("cards.action.error")}
-                </p>
-              ) : null}
-              <div className="card-actions">
-                {card.actions.map((action) => {
-                  const classes = ["card-action"];
-                  if (action.default === true) {
-                    classes.push("card-action-default");
-                  }
-                  if (action.danger === true) {
-                    classes.push("card-action-danger");
-                  }
-                  if (action.declines === true) {
-                    classes.push("card-action-declines");
-                  }
-                  return (
-                    <button
-                      key={action.id}
-                      type="button"
-                      className={classes.join(" ")}
-                      data-card-action={action.id}
-                      data-action-effect={action.effect?.type ?? "reply"}
-                      disabled={actionPending}
-                      onClick={() => onAction?.(action.id)}
-                    >
-                      {action.label}
-                    </button>
-                  );
-                })}
-              </div>
-              <button
-                type="button"
-                className="card-withdraw"
-                data-card-withdraw=""
-                disabled={actionPending}
-                onClick={() => setWithdrawConfirmOpen(true)}
-              >
-                {getMessage("cards.action.withdraw")}
-              </button>
-            </footer>
+            <footer className="card-footer">{decisionFooter}</footer>
           ) : null}
         </article>
       </div>
-
-      {withdrawConfirmOpen ? (
-        <div
-          className="card-overlay-backdrop"
-          onClick={(event) => {
-            if (event.target === event.currentTarget && !actionPending) {
-              setWithdrawConfirmOpen(false);
-            }
-          }}
-        >
-          <div
-            ref={withdrawConfirmRef}
-            className="card-overlay-panel"
-            role="dialog"
-            aria-modal={true}
-            aria-labelledby="cards-withdraw-confirm-title"
-            data-withdraw-confirm-dialog=""
-          >
-            <h2
-              id="cards-withdraw-confirm-title"
-              className="card-overlay-title"
-            >
-              {getMessage("cards.action.withdrawConfirmTitle")}
-            </h2>
-            <p className="card-status-message">
-              {getMessage("cards.action.withdrawConfirmBody")}
-            </p>
-            <div className="card-actions">
-              <button
-                type="button"
-                className="card-secondary-button"
-                data-withdraw-cancel=""
-                disabled={actionPending}
-                onClick={() => setWithdrawConfirmOpen(false)}
-              >
-                {getMessage("cards.action.withdrawCancel")}
-              </button>
-              <button
-                type="button"
-                className="card-withdraw"
-                data-withdraw-confirm=""
-                disabled={actionPending}
-                onClick={handleWithdrawConfirm}
-              >
-                {getMessage("cards.action.withdrawConfirm")}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
 
       {expanded && revision !== null ? (
         <div
@@ -1410,6 +1365,64 @@ export function CardHostChrome({
                 onFrameReady={onFrameReady}
                 onFrameResize={onFrameResize}
               />
+            </div>
+            {isOpenCard ? (
+              <footer
+                className="card-footer card-expanded-footer"
+                data-expanded-footer=""
+              >
+                {decisionFooter}
+              </footer>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {withdrawConfirmOpen ? (
+        <div
+          className="card-overlay-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !actionPending) {
+              setWithdrawConfirmOpen(false);
+            }
+          }}
+        >
+          <div
+            ref={withdrawConfirmRef}
+            className="card-overlay-panel"
+            role="dialog"
+            aria-modal={true}
+            aria-labelledby="cards-withdraw-confirm-title"
+            data-withdraw-confirm-dialog=""
+          >
+            <h2
+              id="cards-withdraw-confirm-title"
+              className="card-overlay-title"
+            >
+              {getMessage("cards.action.withdrawConfirmTitle")}
+            </h2>
+            <p className="card-status-message">
+              {getMessage("cards.action.withdrawConfirmBody")}
+            </p>
+            <div className="card-actions">
+              <button
+                type="button"
+                className="card-secondary-button"
+                data-withdraw-cancel=""
+                disabled={actionPending}
+                onClick={() => setWithdrawConfirmOpen(false)}
+              >
+                {getMessage("cards.action.withdrawCancel")}
+              </button>
+              <button
+                type="button"
+                className="card-withdraw"
+                data-withdraw-confirm=""
+                disabled={actionPending}
+                onClick={handleWithdrawConfirm}
+              >
+                {getMessage("cards.action.withdrawConfirm")}
+              </button>
             </div>
           </div>
         </div>

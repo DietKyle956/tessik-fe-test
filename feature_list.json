@@ -1179,15 +1179,21 @@
       "area": "cards",
       "title": "Keep the pinned decision footer available in the Expanded Card viewer",
       "user_visible_behavior": "Expanded Card view keeps the decision actions, Withdraw, and pinned footer available while the Card body scrolls in the full-height viewer, so reading and acting on a Card are not separated into different modes.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Open a long decision Card in Expand at 1280x800, 1440x900, and 1600x900; assert the decision footer and Withdraw remain visible while the expanded body scrolls and the existing Expand close behavior and Escape focus restoration remain intact.",
         "Verify card actions in the expanded viewer dispatch the same typed effect commands and stale-revision/refusal handling as the inline Card, and Withdraw confirmation modal semantics and focus trapping still work.",
         "Verify the expanded viewer at 1024x768 inside the open modal sheet preserves nested modal Escape/focus ownership and does not break frame sandbox/CSP or the containment-bridge suite.",
         "Run ./init.sh and verify drift checks, strict TypeScript, Bun tests, and the built-UI browser suite pass with zero failures, zero axe violations on covered surfaces, and zero console or page errors."
       ],
-      "evidence": [],
-      "notes": "Blocked by: none (can start immediately). Source: 2026-12-22 post-remediation design review minor observation and persona red flag (Expand renders only header and iframe, hiding actions and Withdraw). Coordinate with fe-050 if nested modal stack changes land first."
+      "evidence": [
+        "[2026-12-23T13:56:49Z] cd desktop/ui && bun run verify:drift: tokens/messages up to date, bridge hash matched, contract mirror 80 files",
+        "[2026-12-23T13:56:49Z] cd desktop/ui && bun run typecheck: strict tsc exit 0",
+        "[2026-12-23T13:56:49Z] cd desktop/ui && bun test: 1427 pass / 0 fail across 67 files (364041 expect calls), including new expanded footer SSR parity/refusal/omission tests",
+        "[2026-12-23T13:56:49Z] cd desktop/ui && TESSIK_BROWSER_SUITE=expanded-card-decision bun run test:browser: 91/91 checks, 0 failures; axe clean on expanded at 1280x800/1600x900, withdraw confirm, and 1024 expanded-over-drawer/confirm; zero console/page errors",
+        "[2026-12-23T13:56:49Z] ./init.sh: drift gates green, strict tsc exit 0, 1427 Bun tests pass / 0 fail, built-UI browser suite 3042/3042 checks across 20 suites, verify-state all checks passed"
+      ],
+      "notes": "Blocked by: none (can start immediately). Source: 2026-12-22 post-remediation design review minor observation and persona red flag (Expand renders only header and iframe, hiding actions and Withdraw). Coordinate with fe-050 if nested modal stack changes land first.\n[2026-12-23T13:44:57Z] Session 065: implement pinned decision footer in Expanded Card viewer.\n[2026-12-23T13:56:49Z] Session 065: expanded viewer now renders the pinned decision footer (actions, Withdraw) inside [data-expanded-body], withdraw confirm layers above, and tests cover desktop pinning/scrolling, action dispatch, stale refusal, modal focus/Escape, and 1024 nested stack."
     }
   ]
 }
