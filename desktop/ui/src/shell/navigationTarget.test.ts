@@ -146,6 +146,42 @@ describe("resolveNavigationTarget", () => {
     });
   });
 
+  test("resolves target task from another project and survives selection reconciliation", () => {
+    const current = makeTask({ id: "task-1", projectId: "proj-1", status: "open" });
+    const target = makeTask({ id: "task-2", projectId: "proj-2", status: "active" });
+    const context = makeContext({ tasks: [current, target] });
+    const result = resolveNavigationTarget(
+      { kind: "task", taskId: "task-2", tab: "drones" },
+      context,
+    );
+    if (result.kind !== "task") throw new Error("expected task result");
+    expect(result.projectFocus).toBe("proj-2");
+    expect(result.taskView).toEqual({
+      filter: "active",
+      selectedTaskId: "task-2",
+      activeTab: "drones",
+    });
+    const filter = result.taskView.filter;
+    if (filter === null) throw new Error("expected task filter");
+    const reconciled = reconcileTaskViewSelection(
+      {
+        filter,
+        selectedTaskId: result.taskView.selectedTaskId,
+        activeTab: result.taskView.activeTab,
+      },
+      {
+        tasks: context.tasks,
+        drones: context.drones,
+        projectFocus: result.projectFocus,
+      },
+    );
+    expect(reconciled).toEqual({
+      filter,
+      selectedTaskId: result.taskView.selectedTaskId,
+      activeTab: result.taskView.activeTab,
+    });
+  });
+
   test("classifies active task with drone-style views", () => {
     const task = makeTask({ id: "task-1", status: "active" });
     const drone = makeDrone({ id: "drone-1", taskId: "task-1" });

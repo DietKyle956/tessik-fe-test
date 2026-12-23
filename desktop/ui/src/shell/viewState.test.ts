@@ -8,6 +8,7 @@ import {
   type CardSnapshot,
 } from "../contract/generated";
 import type { DroneRecord, TaskRecord } from "../tasks/taskWire";
+import { resolveNavigationTarget } from "./navigationTarget";
 import {
   applyCardNavigationToViewState,
   applyTaskNavigationToViewState,
@@ -876,5 +877,121 @@ describe("applyTaskNavigationToViewState", () => {
         activeTab: "overview",
       }),
     ).toBe(view);
+  });
+});
+
+describe("deep-link navigation reconciliation", () => {
+  test("task target hidden by current focus and filter becomes selected in its classified filter", () => {
+    const stale = makeTask({ id: "task-1", projectId: "p1", status: "open" });
+    const target = makeTask({ id: "task-2", projectId: "p2", status: "active" });
+    const tasks = [stale, target];
+    const resolved = resolveNavigationTarget(
+      { kind: "task", taskId: "task-2" },
+      { tasks, drones: [], availableProjectIds: ["p1", "p2"] },
+    );
+    if (resolved.kind !== "task") throw new Error("expected task target");
+
+    const view = {
+      ...createShellViewState(),
+      tasks: applyTaskNavigationToViewState(
+        {
+          ...DEFAULT_TASKS_VIEW_STATE,
+          filter: "closed",
+          selectedTaskId: "task-1",
+          activeTab: "timeline",
+        },
+        resolved.taskView,
+      ),
+    };
+    expect(view.tasks).toEqual({
+      filter: "active",
+      selectedTaskId: "task-2",
+      activeTab: "overview",
+    });
+
+    const reconciled = reconcileShellViewState(view, {
+      events: [],
+      cards: [],
+      tasks,
+      drones: [],
+      projectFocus: resolved.projectFocus,
+    });
+    expect(reconciled.tasks).toEqual(view.tasks);
+  });
+
+  test("history card target switches open mode to history mode and clears stale open selection", () => {
+    const open = makeCard({ id: "open-1" });
+    const history = makeCard({
+      id: "hist-1",
+      status: CardStatus.Answered,
+      answeredAt: "2026-12-16T00:00:00.000Z",
+    });
+    const cards = [open, history];
+    const view = {
+      ...createShellViewState(),
+      cards: applyCardNavigationToViewState(
+        {
+          ...DEFAULT_CARDS_VIEW_STATE,
+          historyMode: false,
+          openSelectedId: "open-1",
+          findOpen: true,
+          findQuery: "needle",
+          findIndex: 2,
+        },
+        cards,
+        "hist-1",
+      ),
+    };
+    expect(view.cards).toEqual({
+      historyMode: true,
+      openSelectedId: null,
+      historySelectedId: "hist-1",
+      findOpen: true,
+      findQuery: "needle",
+      findIndex: 2,
+    });
+
+    const reconciled = reconcileShellViewState(view, {
+      events: [],
+      cards,
+      tasks: [],
+      drones: [],
+      projectFocus: null,
+    });
+    expect(reconciled.cards).toEqual(view.cards);
+    expect(reconciled.cards.historySelectedId).toBe("hist-1");
+    expect(reconciled.cards.openSelectedId).toBeNull();
+  });
+
+  test("reconcileShellViewState keeps a deep-linked open card selected", () => {
+    const open = makeCard({ id: "open-1" });
+    const history = makeCard({
+      id: "hist-1",
+      status: CardStatus.Answered,
+      answeredAt: "2026-12-16T00:00:00.000Z",
+    });
+    const cards = [open, history];
+    const view = {
+      ...createShellViewState(),
+      cards: applyCardNavigationToViewState(
+        {
+          ...DEFAULT_CARDS_VIEW_STATE,
+          historyMode: true,
+          historySelectedId: "hist-1",
+        },
+        cards,
+        "open-1",
+      ),
+    };
+    const reconciled = reconcileShellViewState(view, {
+      events: [],
+      cards,
+      tasks: [],
+      drones: [],
+      projectFocus: null,
+    });
+    expect(reconciled.cards).toEqual(view.cards);
+    expect(reconciled.cards.openSelectedId).toBe("open-1");
+    expect(reconciled.cards.historyMode).toBe(false);
   });
 });

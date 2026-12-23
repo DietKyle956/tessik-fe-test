@@ -345,6 +345,7 @@ export default function CardsStage({
       : (queue.find((card) => card.id === selectedId) ?? null);
   const rowRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const modalReturnFocusRef = useRef<HTMLElement | null>(null);
+  const previousSelectedIdRef = useRef<string | null>(null);
 
   const findInputRef = useRef<HTMLInputElement | null>(null);
   const findDataRef = useRef<Record<string, CardFindData>>({});
@@ -613,6 +614,26 @@ export default function CardsStage({
     historyMode,
     applyViewStatePatch,
   ]);
+
+  useEffect(() => {
+    const previousSelectedId = previousSelectedIdRef.current;
+    previousSelectedIdRef.current = selectedId;
+    if (selectedId === null) {
+      return;
+    }
+    const row = rowRefs.current.get(selectedId);
+    if (row === undefined) {
+      return;
+    }
+    const currentReturnFocus = modalReturnFocusRef.current;
+    const shouldUpdateReturnFocus =
+      previousSelectedId === null ||
+      currentReturnFocus === null ||
+      !currentReturnFocus.isConnected;
+    if (shouldUpdateReturnFocus && currentReturnFocus !== row) {
+      modalReturnFocusRef.current = row;
+    }
+  }, [selectedId, visibleCards]);
 
   if (error) {
     return (

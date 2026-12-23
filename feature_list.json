@@ -1311,15 +1311,18 @@
       "area": "shell",
       "title": "Open the target detail modal from deep links, notifications, command palette, and scope chips",
       "user_visible_behavior": "Activating a Task or Card from a notification, the command palette, a Task or Card scope chip, or another navigation target navigates to the destination with Project focus and filters reconciled as before and opens the target item's detail modal directly. Notifications for a Card open Cards with that Card modal visible, and chips and palette agree with the visible list so depth entry never opens a modal for an out-of-scope item.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Add navigation-target and view-state tests for opening the target Task or Card modal after scope and filter reconciliation, including Card notifications and Task/Card scope chips.",
         "Update the navigation and palette browser suites to activate deep links, notifications, command palette entries, and scope chips and assert the destination opens with the target detail modal visible and selection matching the visible list.",
         "Verify out-of-scope targets reconcile consistently with the destination list rules, nested modal Escape and focus behavior remain coherent, and focus returns to the selected rail row on close.",
         "Run ./init.sh with drift checks, strict TypeScript, Bun tests, and the built-UI browser suite passing with clean axe scans and zero console or page errors."
       ],
-      "evidence": [],
-      "notes": "Blocked by: fe-059 (Close detail modals and reconcile selection on destination and Project focus changes). Source: spec/2026-12-23-docked-content-rail-and-detail-modal.md (deep links and navigation targets)."
+      "evidence": [
+        "[2026-12-23T18:07:41Z] Drift checks green (tokens/messages up to date, bridge 6222f5067de66bfbf75117968d11268efe50c261b20075cac8795fad2f654b95, contract mirror 80 files); strict tsc --noEmit exit 0; 1493 Bun tests pass / 0 fail across 69 files (364944 expect calls); built-UI browser suite 3842/3842 checks across 20 suites with clean axe scans and zero console/page errors; notifications 34/34, navigation 354/354, palette 172/172, expanded-card-decision 214/214.",
+        "[2026-12-23T18:07:41Z] Deep-link opening now covers palette Task/Card commands, notification taps for open and answered/history Cards, and Card Task scope chips: destination, Project focus, Task filter, and Cards open/history queue reconcile so the target row is visible/current and the target detail modal opens. CardsStage/TasksStage sync modal return focus for programmatic opens (from closed state or disconnected target) while preserving row-click, bracket, and action-completion auto-advance focus; Escape/Close returns focus to the selected rail row. Nested Escape ordering remains coherent (palette-deep-link-nested-escape). Unit tests cover shell reducer navigation sequences, Task/Card view-state deep links, out-of-scope missing Task, and history reconciliation."
+      ],
+      "notes": "Blocked by: fe-059 (Close detail modals and reconcile selection on destination and Project focus changes). Source: spec/2026-12-23-docked-content-rail-and-detail-modal.md (deep links and navigation targets).\n[2026-12-23T17:46:25Z] Session 072: implement deep-link, notification, palette, and scope-chip target modal opening with focus return and coverage."
     },
     {
       "id": "fe-061",

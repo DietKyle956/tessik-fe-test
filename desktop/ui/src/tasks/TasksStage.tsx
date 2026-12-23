@@ -1702,6 +1702,7 @@ export default function TasksStage({
     [controlledView, onViewStateChange],
   );
   const taskModalReturnFocusRef = useRef<HTMLElement | null>(null);
+  const previousSelectedTaskIdRef = useRef<string | null>(null);
   const rowRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
   const filterCounts = useMemo(() => {
@@ -1844,6 +1845,26 @@ export default function TasksStage({
     clearSelectionState();
     applyViewPatch({ selectedTaskId: null, activeTab: "overview" });
   }, [clearSelectionState, applyViewPatch]);
+
+  useEffect(() => {
+    const previousSelectedTaskId = previousSelectedTaskIdRef.current;
+    previousSelectedTaskIdRef.current = selectedTaskId;
+    if (selectedTaskId === null) {
+      return;
+    }
+    const row = rowRefs.current.get(selectedTaskId);
+    if (row === undefined) {
+      return;
+    }
+    const currentReturnFocus = taskModalReturnFocusRef.current;
+    const shouldUpdateReturnFocus =
+      previousSelectedTaskId === null ||
+      currentReturnFocus === null ||
+      !currentReturnFocus.isConnected;
+    if (shouldUpdateReturnFocus && currentReturnFocus !== row) {
+      taskModalReturnFocusRef.current = row;
+    }
+  }, [selectedTaskId, visibleTasks]);
 
   if (error) {
     return (

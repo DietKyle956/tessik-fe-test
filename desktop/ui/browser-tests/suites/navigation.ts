@@ -356,6 +356,85 @@ async function waitForRowSelected(
   return result === true;
 }
 
+async function waitForTaskRowCurrent(
+  page: Page,
+  taskId: string,
+): Promise<boolean> {
+  const result = await waitForCondition(page, async () => {
+    const row = page.locator(`button[data-task-id="${taskId}"]`).first();
+    if ((await row.count()) === 0 || !(await row.isVisible())) {
+      return false;
+    }
+    if ((await row.getAttribute("data-task-selected")) === null) {
+      return false;
+    }
+    return (await row.getAttribute("aria-current")) === "true";
+  });
+  return result === true;
+}
+
+async function waitForTaskRowFocus(
+  page: Page,
+  taskId: string,
+): Promise<boolean> {
+  const result = await waitForCondition(page, async () =>
+    await page.evaluate((id) => {
+      const active = document.activeElement;
+      return (
+        active instanceof HTMLElement &&
+        active.tagName === "BUTTON" &&
+        active.getAttribute("data-task-id") === id
+      );
+    }, taskId),
+  );
+  return result === true;
+}
+
+async function waitForTaskCardRowFocus(
+  page: Page,
+  cardId: string,
+): Promise<boolean> {
+  const result = await waitForCondition(page, async () =>
+    await page.evaluate((id) => {
+      const active = document.activeElement;
+      return (
+        active instanceof HTMLElement &&
+        active.tagName === "BUTTON" &&
+        active.getAttribute("data-task-card-row") === id &&
+        active.closest('[data-detail-modal="task"]') !== null
+      );
+    }, cardId),
+  );
+  return result === true;
+}
+
+async function waitForPaletteDialog(page: Page): Promise<boolean> {
+  return await waitForVisible(
+    page,
+    "[data-command-palette] [role='dialog']",
+  );
+}
+
+async function waitForPaletteClosed(page: Page): Promise<boolean> {
+  return await waitForAbsent(page, "[data-command-palette]");
+}
+
+async function waitForPaletteTaskSelected(
+  page: Page,
+  taskId: string,
+): Promise<boolean> {
+  const result = await waitForCondition(page, async () => {
+    const option = page
+      .locator(`[data-palette-command="task:${taskId}"]`)
+      .first();
+    if ((await option.count()) === 0 || !(await option.isVisible())) {
+      return false;
+    }
+    return (await option.getAttribute("aria-selected")) === "true";
+  });
+  return result === true;
+}
+
 async function waitForDetailTitle(
   page: Page,
   title: string,
@@ -764,6 +843,10 @@ export const navigationSuite: BrowserSuite = {
           await waitForRowSelected(page, SEED_IDS.taskBuild),
         );
         checker.check(
+          "conflict-resolution: taskBuild row current",
+          await waitForTaskRowCurrent(page, SEED_IDS.taskBuild),
+        );
+        checker.check(
           "conflict-resolution: detail shows taskBuild title",
           await waitForDetailTitle(page, SEED_TEXT.taskBuildTitle),
         );
@@ -793,6 +876,22 @@ export const navigationSuite: BrowserSuite = {
         checker.check(
           "conflict-resolution: task modal remains open",
           !(await hasHiddenDetail(page)),
+        );
+        await page.keyboard.press("Escape");
+        checker.check(
+          "conflict-resolution: Escape closes task modal",
+          await waitForAbsent(page, '[data-detail-modal="task"]'),
+        );
+        checker.check(
+          "conflict-resolution: closing task modal returns focus to task rail row",
+          await waitForTaskRowFocus(page, SEED_IDS.taskBuild),
+        );
+        checker.check(
+          "conflict-resolution: taskBuild row remains visible after close",
+          await waitForVisible(
+            page,
+            `button[data-task-id="${SEED_IDS.taskBuild}"]`,
+          ),
         );
       },
     );
@@ -831,6 +930,10 @@ export const navigationSuite: BrowserSuite = {
           await waitForRowSelected(page, SEED_IDS.taskBuild),
         );
         checker.check(
+          "filter-hiding: taskBuild row current after chip",
+          await waitForTaskRowCurrent(page, SEED_IDS.taskBuild),
+        );
+        checker.check(
           "filter-hiding: taskBuild detail visible after chip",
           await waitForDetailTitle(page, SEED_TEXT.taskBuildTitle),
         );
@@ -866,6 +969,17 @@ export const navigationSuite: BrowserSuite = {
               `button[data-task-id="${SEED_IDS.taskBuild}"][data-task-selected]`,
             )
             .count()) === 0,
+        );
+        checker.check(
+          "filter-hiding: closing task modal returns focus to task rail row",
+          await waitForTaskRowFocus(page, SEED_IDS.taskBuild),
+        );
+        checker.check(
+          "filter-hiding: taskBuild row remains visible after close",
+          await waitForVisible(
+            page,
+            `button[data-task-id="${SEED_IDS.taskBuild}"]`,
+          ),
         );
         await page.locator('[data-task-filter="active"]').first().click();
         checker.check(
@@ -989,12 +1103,27 @@ export const navigationSuite: BrowserSuite = {
           await waitForRowSelected(page, SEED_IDS.taskBuild),
         );
         checker.check(
+          "focus-change: taskBuild row current",
+          await waitForTaskRowCurrent(page, SEED_IDS.taskBuild),
+        );
+        checker.check(
           "focus-change: taskBuild detail visible",
           await waitForDetailTitle(page, SEED_TEXT.taskBuildTitle),
         );
         checker.check(
           "focus-change: task modal closes before focus change",
           await closeTaskModal(page),
+        );
+        checker.check(
+          "focus-change: closing task modal returns focus to task rail row",
+          await waitForTaskRowFocus(page, SEED_IDS.taskBuild),
+        );
+        checker.check(
+          "focus-change: taskBuild row remains visible after close",
+          await waitForVisible(
+            page,
+            `button[data-task-id="${SEED_IDS.taskBuild}"]`,
+          ),
         );
         checker.check(
           "focus-change: header focus changed to HARBOR",
@@ -2660,6 +2789,196 @@ export const navigationSuite: BrowserSuite = {
         checker.check(
           "focus-change-clears-modals: activity selection clears on focus change",
           activityCleared === true,
+        );
+      },
+    );
+
+    // 16. Palette task deep link reconciles conflicting focus/filter and opens detail.
+    await withApp(
+      context,
+      checker,
+      "palette-deep-link-task",
+      {},
+      async ({ page }) => {
+        checker.check(
+          "palette-deep-link-task: app opens on Cards",
+          await waitForShellView(page, "cards"),
+        );
+        checker.check(
+          "palette-deep-link-task: header focus set to HARBOR",
+          await selectProjectFocus(page, SEED_IDS.projectHarbor),
+        );
+        checker.check(
+          "palette-deep-link-task: Ctrl+2 switches to Tasks",
+          await pressDestinationShortcut(page, "Control+2", "tasks"),
+        );
+        await page.locator('[data-task-filter="blocked"]').first().click();
+        checker.check(
+          "palette-deep-link-task: blocked filter active before deep link",
+          await waitForFilterPressed(page, "blocked"),
+        );
+        checker.check(
+          "palette-deep-link-task: Ctrl+1 returns to Cards",
+          await pressDestinationShortcut(page, "Control+1", "cards"),
+        );
+        await page
+          .locator('button[data-shell-destination="cards"]')
+          .first()
+          .focus();
+        await page.keyboard.press("Control+K");
+        checker.check(
+          "palette-deep-link-task: palette opens",
+          await waitForPaletteDialog(page),
+        );
+        const input = page.locator(".shell-palette-input").first();
+        await input.fill(SEED_TEXT.taskBuildTitle);
+        checker.check(
+          "palette-deep-link-task: taskBuild command selected",
+          await waitForPaletteTaskSelected(page, SEED_IDS.taskBuild),
+        );
+        await page.keyboard.press("Enter");
+        checker.check(
+          "palette-deep-link-task: palette closes after selection",
+          await waitForPaletteClosed(page),
+        );
+        checker.check(
+          "palette-deep-link-task: view switches to Tasks",
+          await waitForShellView(page, "tasks"),
+        );
+        const focusCore = await waitForCondition(
+          page,
+          async () =>
+            (await projectFocusValue(page)) === SEED_IDS.projectCore,
+        );
+        checker.check(
+          "palette-deep-link-task: project focus reconciles to CORE",
+          focusCore === true,
+          `focus=${await projectFocusValue(page)}`,
+        );
+        checker.check(
+          "palette-deep-link-task: ready filter reconciles",
+          await waitForFilterPressed(page, "ready"),
+        );
+        checker.check(
+          "palette-deep-link-task: taskBuild row visible",
+          await waitForVisible(
+            page,
+            `button[data-task-id="${SEED_IDS.taskBuild}"]`,
+          ),
+        );
+        checker.check(
+          "palette-deep-link-task: taskBuild row selected and current",
+          await waitForTaskRowCurrent(page, SEED_IDS.taskBuild),
+        );
+        checker.check(
+          "palette-deep-link-task: task detail modal visible with title",
+          await waitForDetailTitle(page, SEED_TEXT.taskBuildTitle),
+        );
+        await page.keyboard.press("Escape");
+        checker.check(
+          "palette-deep-link-task: Escape closes task modal",
+          await waitForAbsent(page, '[data-detail-modal="task"]'),
+        );
+        checker.check(
+          "palette-deep-link-task: focus returns to selected task rail row",
+          await waitForTaskRowFocus(page, SEED_IDS.taskBuild),
+        );
+        checker.check(
+          "palette-deep-link-task: taskBuild row remains visible after close",
+          await waitForVisible(
+            page,
+            `button[data-task-id="${SEED_IDS.taskBuild}"]`,
+          ),
+        );
+      },
+    );
+
+    // 17. Nested modal Escape from a palette-opened Task detail restores focus in steps.
+    await withApp(
+      context,
+      checker,
+      "palette-deep-link-nested-escape",
+      {},
+      async ({ page }) => {
+        checker.check(
+          "palette-deep-link-nested-escape: app opens on Cards",
+          await waitForShellView(page, "cards"),
+        );
+        await page
+          .locator('button[data-shell-destination="cards"]')
+          .first()
+          .focus();
+        await page.keyboard.press("Control+K");
+        checker.check(
+          "palette-deep-link-nested-escape: palette opens",
+          await waitForPaletteDialog(page),
+        );
+        const input = page.locator(".shell-palette-input").first();
+        await input.fill(SEED_TEXT.taskBuildTitle);
+        checker.check(
+          "palette-deep-link-nested-escape: taskBuild command selected",
+          await waitForPaletteTaskSelected(page, SEED_IDS.taskBuild),
+        );
+        await page.keyboard.press("Enter");
+        checker.check(
+          "palette-deep-link-nested-escape: palette closes after selection",
+          await waitForPaletteClosed(page),
+        );
+        checker.check(
+          "palette-deep-link-nested-escape: Task detail modal opens",
+          await waitForDetailTitle(page, SEED_TEXT.taskBuildTitle),
+        );
+        checker.check(
+          "palette-deep-link-nested-escape: taskBuild row current",
+          await waitForTaskRowCurrent(page, SEED_IDS.taskBuild),
+        );
+        await page
+          .locator('[data-detail-modal="task"] [data-task-tab="cards"]')
+          .first()
+          .click();
+        const cardRowSelector = `[data-detail-modal="task"] [data-task-card-row="${SEED_IDS.cardDecision}"]`;
+        checker.check(
+          "palette-deep-link-nested-escape: scoped card row visible",
+          await waitForVisible(page, cardRowSelector),
+        );
+        await page.locator(cardRowSelector).first().click();
+        checker.check(
+          "palette-deep-link-nested-escape: nested Card modal opens",
+          await waitForCardModal(
+            page,
+            SEED_IDS.cardDecision,
+            SEED_TEXT.cardDecisionTitle,
+          ),
+        );
+        checker.check(
+          "palette-deep-link-nested-escape: Task modal remains under nested Card modal",
+          await waitForVisible(page, '[data-detail-modal="task"]'),
+        );
+        await page.keyboard.press("Escape");
+        checker.check(
+          "palette-deep-link-nested-escape: first Escape closes only Card modal",
+          (await waitForAbsent(page, '[data-detail-modal="card"]')) &&
+            (await waitForVisible(page, '[data-detail-modal="task"]')),
+        );
+        checker.check(
+          "palette-deep-link-nested-escape: first Escape returns focus to card row inside Task modal",
+          await waitForTaskCardRowFocus(page, SEED_IDS.cardDecision),
+        );
+        await page.keyboard.press("Escape");
+        checker.check(
+          "palette-deep-link-nested-escape: second Escape closes Task modal",
+          await waitForAbsent(page, '[data-detail-modal="task"]'),
+        );
+        checker.check(
+          "palette-deep-link-nested-escape: second Escape returns focus to task rail row",
+          await waitForTaskRowFocus(page, SEED_IDS.taskBuild),
+        );
+        checker.check(
+          "palette-deep-link-nested-escape: taskBuild row remains visible",
+          await waitForVisible(
+            page,
+            `button[data-task-id="${SEED_IDS.taskBuild}"]`,
+          ),
         );
       },
     );

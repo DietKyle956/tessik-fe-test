@@ -8,6 +8,7 @@ import {
   type CardSnapshot,
 } from "../contract/generated";
 import type { DroneRecord, TaskRecord } from "../tasks/taskWire";
+import { resolveNavigationTarget } from "./navigationTarget";
 import {
   DEFAULT_SHELL_DESTINATION,
   SHELL_DESTINATIONS,
@@ -28,8 +29,11 @@ import {
   type ShellView,
 } from "./shellState";
 import {
+  applyCardNavigationToViewState,
+  applyTaskNavigationToViewState,
   createShellViewState,
   DEFAULT_SHELL_VIEW_STATE,
+  reconcileShellViewState,
 } from "./viewState";
 
 function makeCard(
@@ -985,6 +989,323 @@ describe("reduceShellState", () => {
 
     expect(() => reduceShellState(state, { type: "navigate", destination: "settings" })).not.toThrow();
     expect(state.view).toBe("cards");
+  });
+});
+
+describe("deep-link navigation sequences", () => {
+  test("task navigateToTarget from another destination restores modal selection after focus and filter reconciliation", () => {
+    const stale = makeTask({ id: "task-1", projectId: "p1", status: "open" });
+    const target = makeTask({ id: "task-2", projectId: "p2", status: "active" });
+    const context = {
+      tasks: [stale, target],
+      drones: [],
+      availableProjectIds: ["p1", "p2"],
+    };
+    const resolved = resolveNavigationTarget(
+      { kind: "task", taskId: "task-2" },
+      context,
+    );
+    if (resolved.kind !== "task") throw new Error("expected task target");
+
+    let state = createShellState({ view: "cards", projectFocus: "p1" });
+    state = reduceShellState(state, {
+      type: "patchTasksView",
+      patch: {
+        filter: "closed",
+        selectedTaskId: "task-1",
+        activeTab: "timeline",
+      },
+    });
+    state = reduceShellState(state, {
+      type: "patchCardsView",
+      patch: {
+        openSelectedId: "card-open",
+        findOpen: true,
+        findQuery: "needle",
+        findIndex: 2,
+      },
+    });
+    state = reduceShellState(state, { type: "openPalette" });
+
+    const nextTasks = applyTaskNavigationToViewState(
+      state.viewState.tasks,
+      resolved.taskView,
+    );
+    state = reduceShellState(state, {
+      type: "navigate",
+      destination: resolved.destination,
+    });
+    state = reduceShellState(state, {
+      type: "setProjectFocus",
+      projectId: resolved.projectFocus,
+    });
+    state = reduceShellState(state, {
+      type: "patchTasksView",
+      patch: nextTasks,
+    });
+
+    expect(state.view).toBe("tasks");
+    expect(state.returnDestination).toBe("tasks");
+    expect(state.projectFocus).toBe("p2");
+    expect(state.paletteOpen).toBe(false);
+    expect(state.viewState.tasks).toEqual({
+      filter: "active",
+      selectedTaskId: "task-2",
+      activeTab: "overview",
+    });
+    expect(state.viewState.cards.openSelectedId).toBeNull();
+    expect(state.viewState.cards.findOpen).toBe(true);
+    expect(state.viewState.cards.findQuery).toBe("needle");
+    expect(state.viewState.cards.findIndex).toBe(2);
+
+    const reconciled = reconcileShellViewState(state.viewState, {
+      events: [],
+      cards: [],
+      tasks: context.tasks,
+      drones: context.drones,
+      projectFocus: state.projectFocus,
+    });
+    expect(reconciled.tasks).toEqual(state.viewState.tasks);
+    expect(reconciled.cards).toBe(state.viewState.cards);
+  });
+
+  test("task navigateToTarget on tasks destination replaces conflicting focus, filter and selection", () => {
+    const stale = makeTask({ id: "task-1", projectId: "p1", status: "active" });
+    const target = makeTask({ id: "task-2", projectId: "p2", status: "active" });
+    const context = {
+      tasks: [stale, target],
+      drones: [],
+      availableProjectIds: ["p1", "p2"],
+    };
+    const resolved = resolveNavigationTarget(
+      { kind: "task", taskId: "task-2", tab: "drones" },
+      context,
+    );
+    if (resolved.kind !== "task") throw new Error("expected task target");
+
+    let state = createShellState({ view: "tasks", projectFocus: "p1" });
+    state = reduceShellState(state, {
+      type: "patchTasksView",
+      patch: {
+        filter: "active",
+        selectedTaskId: "task-1",
+        activeTab: "timeline",
+      },
+    });
+    const nextTasks = applyTaskNavigationToViewState(
+      state.viewState.tasks,
+      resolved.taskView,
+    );
+    state = reduceShellState(state, {
+      type: "navigate",
+      destination: resolved.destination,
+    });
+    state = reduceShellState(state, {
+      type: "setProjectFocus",
+      projectId: resolved.projectFocus,
+    });
+    state = reduceShellState(state, {
+      type: "patchTasksView",
+      patch: nextTasks,
+    });
+
+    expect(state.projectFocus).toBe("p2");
+    expect(state.viewState.tasks).toEqual({
+      filter: "active",
+      selectedTaskId: "task-2",
+      activeTab: "drones",
+    });
+    const reconciled = reconcileShellViewState(state.viewState, {
+      events: [],
+      cards: [],
+      tasks: context.tasks,
+      drones: context.drones,
+      projectFocus: state.projectFocus,
+    });
+    expect(reconciled.tasks).toEqual(state.viewState.tasks);
+  });
+
+  test("missing task navigateToTarget leaves no task modal selection", () => {
+    const existing = makeTask({ id: "task-1", projectId: "p1", status: "open" });
+    const context = {
+      tasks: [existing],
+      drones: [],
+      availableProjectIds: ["p1"],
+    };
+    const resolved = resolveNavigationTarget(
+      { kind: "task", taskId: "missing", tab: "timeline" },
+      context,
+    );
+    if (resolved.kind !== "task") throw new Error("expected task target");
+
+    let state = createShellState({ view: "tasks", projectFocus: "p1" });
+    state = reduceShellState(state, {
+      type: "patchTasksView",
+      patch: {
+        filter: "ready",
+        selectedTaskId: "task-1",
+        activeTab: "overview",
+      },
+    });
+    const nextTasks = applyTaskNavigationToViewState(
+      state.viewState.tasks,
+      resolved.taskView,
+    );
+    state = reduceShellState(state, {
+      type: "navigate",
+      destination: resolved.destination,
+    });
+    state = reduceShellState(state, {
+      type: "setProjectFocus",
+      projectId: resolved.projectFocus,
+    });
+    state = reduceShellState(state, {
+      type: "patchTasksView",
+      patch: nextTasks,
+    });
+
+    expect(state.projectFocus).toBeNull();
+    expect(state.viewState.tasks).toEqual({
+      filter: "ready",
+      selectedTaskId: null,
+      activeTab: "timeline",
+    });
+    const reconciled = reconcileShellViewState(state.viewState, {
+      events: [],
+      cards: [],
+      tasks: context.tasks,
+      drones: context.drones,
+      projectFocus: state.projectFocus,
+    });
+    expect(reconciled.tasks.selectedTaskId).toBeNull();
+  });
+
+  test("card notification sequence selects an open card and preserves find state", () => {
+    const open = makeCard({ id: "open-1" });
+    const history = makeCard({
+      id: "hist-1",
+      status: CardStatus.Answered,
+      answeredAt: "2026-12-16T00:00:00.000Z",
+    });
+    const cards = [open, history];
+    const resolved = resolveNavigationTarget(
+      { kind: "card", cardId: "open-1" },
+      { tasks: [], drones: [], availableProjectIds: [] },
+    );
+    if (resolved.kind !== "card") throw new Error("expected card target");
+
+    let state = createShellState({ view: "tasks", projectFocus: "p1" });
+    state = reduceShellState(state, {
+      type: "patchTasksView",
+      patch: {
+        filter: "active",
+        selectedTaskId: "task-1",
+        activeTab: "timeline",
+      },
+    });
+    state = reduceShellState(state, {
+      type: "patchCardsView",
+      patch: {
+        historyMode: true,
+        historySelectedId: "hist-1",
+        findOpen: true,
+        findQuery: "needle",
+        findIndex: 2,
+      },
+    });
+    const nextCards = applyCardNavigationToViewState(
+      state.viewState.cards,
+      cards,
+      resolved.cardId,
+    );
+    state = reduceShellState(state, {
+      type: "navigate",
+      destination: resolved.destination,
+    });
+    state = reduceShellState(state, {
+      type: "patchCardsView",
+      patch: nextCards,
+    });
+
+    expect(state.view).toBe("cards");
+    expect(state.returnDestination).toBe("cards");
+    expect(state.viewState.cards).toEqual({
+      historyMode: false,
+      openSelectedId: "open-1",
+      historySelectedId: null,
+      findOpen: true,
+      findQuery: "needle",
+      findIndex: 2,
+    });
+    expect(state.viewState.tasks.selectedTaskId).toBeNull();
+
+    const reconciled = reconcileShellViewState(state.viewState, {
+      events: [],
+      cards,
+      tasks: [],
+      drones: [],
+      projectFocus: state.projectFocus,
+    });
+    expect(reconciled.cards).toEqual(state.viewState.cards);
+  });
+
+  test("deep-linked history card switches open mode to history mode and keeps selection valid", () => {
+    const open = makeCard({ id: "open-1" });
+    const history = makeCard({
+      id: "hist-1",
+      status: CardStatus.Answered,
+      answeredAt: "2026-12-16T00:00:00.000Z",
+    });
+    const cards = [open, history];
+    const resolved = resolveNavigationTarget(
+      { kind: "card", cardId: "hist-1" },
+      { tasks: [], drones: [], availableProjectIds: [] },
+    );
+    if (resolved.kind !== "card") throw new Error("expected card target");
+
+    let state = createShellState({ view: "tasks" });
+    state = reduceShellState(state, {
+      type: "patchCardsView",
+      patch: {
+        historyMode: false,
+        openSelectedId: "open-1",
+        findOpen: true,
+        findQuery: "needle",
+        findIndex: 1,
+      },
+    });
+    const nextCards = applyCardNavigationToViewState(
+      state.viewState.cards,
+      cards,
+      resolved.cardId,
+    );
+    state = reduceShellState(state, {
+      type: "navigate",
+      destination: resolved.destination,
+    });
+    state = reduceShellState(state, {
+      type: "patchCardsView",
+      patch: nextCards,
+    });
+
+    expect(state.view).toBe("cards");
+    expect(state.viewState.cards).toEqual({
+      historyMode: true,
+      openSelectedId: null,
+      historySelectedId: "hist-1",
+      findOpen: true,
+      findQuery: "needle",
+      findIndex: 1,
+    });
+
+    const reconciled = reconcileShellViewState(state.viewState, {
+      events: [],
+      cards,
+      tasks: [],
+      drones: [],
+      projectFocus: state.projectFocus,
+    });
+    expect(reconciled.cards).toEqual(state.viewState.cards);
   });
 });
 

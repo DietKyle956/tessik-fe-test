@@ -352,11 +352,26 @@ async function waitForEmptyPalette(
   return result === true;
 }
 
-async function waitForRailFocus(
+function taskRailRowSelector(taskId: string): string {
+  return `button[data-task-id="${taskId}"]`;
+}
+
+function taskListRowSelector(taskId: string): string {
+  return `[data-tasks-list] ${taskRailRowSelector(taskId)}`;
+}
+
+function cardRailRowSelector(cardId: string): string {
+  return `button[data-card-row][data-card-id="${cardId}"]`;
+}
+
+function cardListRowSelector(cardId: string): string {
+  return `[data-cards-list] ${cardRailRowSelector(cardId)}`;
+}
+
+async function waitForActiveElement(
   page: Page,
-  destination: string,
+  selector: string,
 ): Promise<boolean> {
-  const selector = `button[data-shell-destination="${destination}"]`;
   const result = await waitForCondition(page, async () =>
     await page.evaluate(
       (candidate) =>
@@ -365,6 +380,16 @@ async function waitForRailFocus(
     ),
   );
   return result === true;
+}
+
+async function waitForRailFocus(
+  page: Page,
+  destination: string,
+): Promise<boolean> {
+  return await waitForActiveElement(
+    page,
+    `button[data-shell-destination="${destination}"]`,
+  );
 }
 
 async function projectFocusValue(page: Page): Promise<string> {
@@ -405,11 +430,28 @@ async function waitForRowSelected(
   taskId: string,
 ): Promise<boolean> {
   const result = await waitForCondition(page, async () => {
-    const row = page.locator(`button[data-task-id="${taskId}"]`).first();
+    const row = page.locator(taskListRowSelector(taskId)).first();
     if ((await row.count()) === 0 || !(await row.isVisible())) {
       return false;
     }
     return (await row.getAttribute("data-task-selected")) !== null;
+  });
+  return result === true;
+}
+
+async function waitForRowDeselected(
+  page: Page,
+  selector: string,
+): Promise<boolean> {
+  const result = await waitForCondition(page, async () => {
+    const row = page.locator(selector).first();
+    if ((await row.count()) === 0) {
+      return false;
+    }
+    if ((await row.getAttribute("aria-current")) === "true") {
+      return false;
+    }
+    return (await row.getAttribute("data-task-selected")) === null;
   });
   return result === true;
 }
@@ -488,9 +530,7 @@ async function waitForActiveCard(
   history: boolean,
 ): Promise<boolean> {
   const result = await waitForCondition(page, async () => {
-    const row = page
-      .locator(`button[data-card-row][data-card-id="${cardId}"]`)
-      .first();
+    const row = page.locator(cardListRowSelector(cardId)).first();
     if ((await row.count()) === 0 || !(await row.isVisible())) {
       return false;
     }
@@ -1081,22 +1121,56 @@ export const paletteSuite: BrowserSuite = {
           await waitForFilterPressed(page, "blocked"),
         );
         checker.check(
+          "task-command-selection: out-of-scope CORE-7 row reconciled out of list",
+          await waitForAbsent(
+            page,
+            taskRailRowSelector(SEED_IDS.taskBuild),
+          ),
+        );
+        checker.check(
           "task-command-selection: HARBOR-2 row selected",
           await waitForRowSelected(page, SEED_IDS.taskBlocked),
+        );
+        checker.check(
+          "task-command-selection: HARBOR-2 row visible in Tasks list",
+          await waitForVisible(
+            page,
+            taskListRowSelector(SEED_IDS.taskBlocked),
+          ),
+        );
+        checker.check(
+          "task-command-selection: palette closed after selection",
+          await waitForPaletteClosed(page),
+        );
+        checker.check(
+          "task-command-selection: task detail modal visible",
+          await waitForVisible(page, '[data-detail-modal="task"]'),
         );
         checker.check(
           "task-command-selection: detail shows blocked task title",
           await waitForDetailTitle(page, SEED_TEXT.taskBlockedTitle),
         );
+        await page.keyboard.press("Escape");
         checker.check(
-          "task-command-selection: HARBOR-2 row visible in list",
-          await waitForVisible(
+          "task-command-selection: Escape closes task detail modal",
+          await waitForAbsent(page, '[data-detail-modal="task"]'),
+        );
+        checker.check(
+          "task-command-selection: focus returns to HARBOR-2 rail row",
+          await waitForActiveElement(
             page,
-            `button[data-task-id="${SEED_IDS.taskBlocked}"]`,
+            taskRailRowSelector(SEED_IDS.taskBlocked),
           ),
         );
         checker.check(
-          "task-command-selection: palette closed after selection",
+          "task-command-selection: HARBOR-2 row remains visible after close",
+          await waitForVisible(
+            page,
+            taskListRowSelector(SEED_IDS.taskBlocked),
+          ),
+        );
+        checker.check(
+          "task-command-selection: palette stays closed after modal Escape",
           await waitForPaletteClosed(page),
         );
       },
@@ -1151,6 +1225,10 @@ export const paletteSuite: BrowserSuite = {
           await waitForActiveCard(page, SEED_IDS.cardNote, false),
         );
         checker.check(
+          "card-command-selection: card detail modal visible",
+          await waitForVisible(page, '[data-detail-modal="card"]'),
+        );
+        checker.check(
           "card-command-selection: note card shows title",
           await waitForCardTitle(
             page,
@@ -1159,9 +1237,7 @@ export const paletteSuite: BrowserSuite = {
           ),
         );
         const row = page
-          .locator(
-            `button[data-card-row][data-card-id="${SEED_IDS.cardNote}"]`,
-          )
+          .locator(cardListRowSelector(SEED_IDS.cardNote))
           .first();
         const rowCount = await row.count();
         const rowHistoryAttr =
@@ -1186,6 +1262,33 @@ export const paletteSuite: BrowserSuite = {
         );
         checker.check(
           "card-command-selection: palette closed after selection",
+          await waitForPaletteClosed(page),
+        );
+        await page.keyboard.press("Escape");
+        checker.check(
+          "card-command-selection: Escape closes card detail modal",
+          await waitForAbsent(page, '[data-detail-modal="card"]'),
+        );
+        checker.check(
+          "card-command-selection: focus returns to note card rail row",
+          await waitForActiveElement(
+            page,
+            cardRailRowSelector(SEED_IDS.cardNote),
+          ),
+        );
+        checker.check(
+          "card-command-selection: note card row remains visible after close",
+          await waitForVisible(page, cardListRowSelector(SEED_IDS.cardNote)),
+        );
+        checker.check(
+          "card-command-selection: note card selection cleared after close",
+          await waitForRowDeselected(
+            page,
+            cardListRowSelector(SEED_IDS.cardNote),
+          ),
+        );
+        checker.check(
+          "card-command-selection: palette stays closed after modal Escape",
           await waitForPaletteClosed(page),
         );
       },
@@ -1410,6 +1513,14 @@ export const paletteSuite: BrowserSuite = {
           await waitForActiveCard(page, PALETTE_HISTORY_CARD_ID, true),
         );
         checker.check(
+          "history-card-command-selection: out-of-scope open card excluded from history list",
+          await waitForAbsent(page, cardRailRowSelector(PALETTE_OPEN_CARD_ID)),
+        );
+        checker.check(
+          "history-card-command-selection: card detail modal visible",
+          await waitForVisible(page, '[data-detail-modal="card"]'),
+        );
+        checker.check(
           "history-card-command-selection: history card title matches",
           await waitForCardTitle(
             page,
@@ -1418,9 +1529,7 @@ export const paletteSuite: BrowserSuite = {
           ),
         );
         const row = page
-          .locator(
-            `button[data-card-row][data-card-id="${PALETTE_HISTORY_CARD_ID}"]`,
-          )
+          .locator(cardListRowSelector(PALETTE_HISTORY_CARD_ID))
           .first();
         const rowCount = await row.count();
         const rowHistoryAttr =
@@ -1445,6 +1554,43 @@ export const paletteSuite: BrowserSuite = {
         );
         checker.check(
           "history-card-command-selection: palette closed after selection",
+          await waitForPaletteClosed(page),
+        );
+        await page.keyboard.press("Escape");
+        checker.check(
+          "history-card-command-selection: Escape closes card detail modal",
+          await waitForAbsent(page, '[data-detail-modal="card"]'),
+        );
+        checker.check(
+          "history-card-command-selection: focus returns to history card rail row",
+          await waitForActiveElement(
+            page,
+            cardRailRowSelector(PALETTE_HISTORY_CARD_ID),
+          ),
+        );
+        checker.check(
+          "history-card-command-selection: history card row remains visible after close",
+          await waitForVisible(
+            page,
+            cardListRowSelector(PALETTE_HISTORY_CARD_ID),
+          ),
+        );
+        checker.check(
+          "history-card-command-selection: history card selection cleared after close",
+          await waitForRowDeselected(
+            page,
+            cardListRowSelector(PALETTE_HISTORY_CARD_ID),
+          ),
+        );
+        checker.check(
+          "history-card-command-selection: history row remains in history queue after close",
+          (await page
+            .locator(cardListRowSelector(PALETTE_HISTORY_CARD_ID))
+            .first()
+            .getAttribute("data-card-history")) === "true",
+        );
+        checker.check(
+          "history-card-command-selection: palette stays closed after modal Escape",
           await waitForPaletteClosed(page),
         );
       },
