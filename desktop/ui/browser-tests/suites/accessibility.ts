@@ -594,7 +594,9 @@ async function activeElementInfo(page: Page): Promise<ActiveElementInfo> {
       taskFilter: el.getAttribute("data-task-filter"),
       taskId: el.getAttribute("data-task-id"),
       taskTab: el.getAttribute("data-task-tab"),
-      activityLine: el.matches("button[data-activity-line]"),
+      activityLine: el.matches(
+        "button[data-activity-line][data-activity-id]",
+      ),
       settingsTab: el.getAttribute("data-settings-tab"),
       settingsHubInput: el.matches("[data-settings-hub-name-input]"),
       settingsErase: el.matches("[data-settings-erase]"),
@@ -1540,21 +1542,25 @@ async function runBehaviorChecks(
           });
         }
       } else if (view === "activity") {
+        const stageCount = await page.locator("[data-activity-stage]").count();
+        checker.check(
+          "activity: stage region is present",
+          stageCount > 0,
+          "missing [data-activity-stage]",
+        );
         const activityButtons = await page
-          .locator("button[data-activity-line]:visible")
+          .locator("button[data-activity-line][data-activity-id]:visible")
           .count();
+        checker.check(
+          "activity: seeded shared rail rows are visible",
+          activityButtons > 0,
+          `found ${activityButtons} activity row(s)`,
+        );
         if (activityButtons > 0) {
           required.push({
-            label: "activity line button",
+            label: "activity row button",
             predicate: (entry) => entry.activityLine,
           });
-        } else {
-          const stageCount = await page.locator("[data-activity-stage]").count();
-          checker.check(
-            "activity: stage region is present",
-            stageCount > 0,
-            "missing [data-activity-stage]",
-          );
         }
       } else if (view === "conversation") {
         const stageCount = await page

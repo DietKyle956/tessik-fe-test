@@ -501,6 +501,47 @@ async function taskRowHasFocus(page: Page, taskId: string): Promise<boolean> {
   }, taskId);
 }
 
+function buildActivityBorderEvents() {
+  return {
+    events: [
+      {
+        seq: 1,
+        type: "card_created",
+        actor: { kind: "host" },
+        createdAt: "2026-12-16T12:00:00.000Z",
+        refs: {
+          projectId: SEED_IDS.projectCore,
+          taskId: null,
+          droneId: null,
+          cardId: SEED_IDS.cardDecision,
+          sessionId: null,
+        },
+        payload: {
+          cardId: SEED_IDS.cardDecision,
+          status: "open",
+        },
+      },
+      {
+        seq: 2,
+        type: "card_created",
+        actor: { kind: "mind" },
+        createdAt: "2026-12-15T12:00:00.000Z",
+        refs: {
+          projectId: null,
+          taskId: null,
+          droneId: null,
+          cardId: null,
+          sessionId: null,
+        },
+        payload: {
+          cardTitle: "Older border activity event",
+          status: "open",
+        },
+      },
+    ],
+  };
+}
+
 export const controlBoundarySuite: BrowserSuite = {
   name: "control-boundary",
   async run(context: BrowserSuiteContext) {
@@ -1075,6 +1116,12 @@ export const controlBoundarySuite: BrowserSuite = {
           "control-boundary: task row is unselected after modal close",
           taskRowUnselected,
         );
+        await waitForBorderColor(
+          page,
+          "button[data-task-id]",
+          "top",
+          tokens.subtle,
+        );
         await checkSelectorBorder(
           page,
           checker,
@@ -1091,7 +1138,7 @@ export const controlBoundarySuite: BrowserSuite = {
       context,
       checker,
       "activity-controls",
-      {},
+      { activityEvents: buildActivityBorderEvents() },
       async ({ page }) => {
         await page
           .locator('button[data-shell-destination="activity"]')
@@ -1105,48 +1152,154 @@ export const controlBoundarySuite: BrowserSuite = {
           "control-boundary: activity stage visible",
           await waitForVisible(page, "[data-activity-stage]"),
         );
+        checker.check(
+          "control-boundary: activity shared rail rows visible",
+          await waitForVisible(
+            page,
+            "button[data-activity-line][data-activity-id]",
+          ),
+        );
+        checker.check(
+          "control-boundary: activity loading cleared",
+          await waitForAbsent(page, "[data-activity-loading]"),
+        );
         const tokens = await resolveTokens(page, checker);
 
+        await page.mouse.move(0, 0);
+        await waitForCondition(page, () =>
+          page.evaluate((subtle: string) => {
+            const rows = document.querySelectorAll(
+              "button[data-activity-line][data-activity-id]",
+            );
+            if (rows.length === 0) {
+              return false;
+            }
+            return Array.from(rows).every(
+              (row) =>
+                row instanceof HTMLElement &&
+                getComputedStyle(row).borderTopColor === subtle,
+            );
+          }, tokens.subtle),
+        );
         await checkSelectorBorder(
           page,
           checker,
-          "button.activity-line",
-          "button.activity-line",
+          "shared activity rail row",
+          "button[data-activity-line][data-activity-id]",
+          tokens.subtle,
+          "border-subtle",
+          { sides: ["top", "right", "bottom", "left"] },
+        );
+        await checkSelectorBorder(
+          page,
+          checker,
+          ".rail-row-type",
+          ".rail-row-type",
+          tokens.subtle,
+          "border-subtle",
+        );
+        checker.check(
+          "control-boundary: activity day separator visible",
+          await waitForVisible(page, ".activity-day + .activity-day"),
+        );
+        await checkSelectorBorder(
+          page,
+          checker,
+          ".activity-day separator",
+          ".activity-day + .activity-day",
+          tokens.subtle,
+          "border-subtle",
+          { sides: ["top"] },
+        );
+        await checkSelectorBorder(
+          page,
+          checker,
+          ".activity-stage",
+          ".activity-stage",
+          tokens.subtle,
+          "border-subtle",
+        );
+
+        const targetRow = `button[data-activity-line][data-activity-target="card:${SEED_IDS.cardDecision}"]`;
+        checker.check(
+          "control-boundary: targeted activity row visible",
+          await waitForVisible(page, targetRow),
+        );
+        await page.locator(targetRow).first().click();
+        checker.check(
+          "control-boundary: activity modal opens from shared row",
+          await waitForVisible(page, '[data-detail-modal="activity"]'),
+        );
+        await page.mouse.move(0, 0);
+        await waitForBorderColor(page, targetRow, "top", tokens.accent);
+        await checkSelectorBorder(
+          page,
+          checker,
+          ".rail-row-current",
+          targetRow,
+          tokens.accent,
+          "accent-primary",
+        );
+        await checkSelectorBorder(
+          page,
+          checker,
+          "activity modal panel",
+          '[data-detail-modal="activity"]',
+          tokens.strong,
+          "border-strong",
+        );
+        await checkSelectorBorder(
+          page,
+          checker,
+          "[data-activity-open-target]",
+          "[data-activity-open-target]",
           tokens.strong,
           "border-strong",
         );
         await checkControlContrast(
           page,
           checker,
-          "button.activity-line",
-          "button.activity-line",
+          "[data-activity-open-target]",
+          "[data-activity-open-target]",
           tokens,
         );
-
-        const nonLastCount = await page
-          .locator(".activity-item:not(:last-child)")
-          .count();
-        const itemSelector =
-          nonLastCount > 0
-            ? ".activity-item:not(:last-child)"
-            : ".activity-item";
         await checkSelectorBorder(
           page,
           checker,
-          ".activity-item",
-          itemSelector,
+          ".activity-detail-field",
+          ".activity-detail-field",
           tokens.subtle,
           "border-subtle",
-          { sides: ["bottom"] },
+          { sides: ["top"] },
         );
-
+        await page
+          .locator('[data-detail-modal="activity"] [data-detail-modal-close]')
+          .first()
+          .click();
+        checker.check(
+          "control-boundary: activity modal closes",
+          await waitForAbsent(page, '[data-detail-modal="activity"]'),
+        );
+        await waitForBorderColor(page, targetRow, "top", tokens.subtle);
         await checkSelectorBorder(
           page,
           checker,
-          ".activity-stage",
-          ".activity-stage",
+          "shared activity rail row after close",
+          targetRow,
           tokens.subtle,
           "border-subtle",
+          { sides: ["top", "right", "bottom", "left"] },
+        );
+        checker.check(
+          "control-boundary: activity row current state clears after close",
+          await page.evaluate((selector: string) => {
+            const row = document.querySelector(selector);
+            return (
+              row !== null &&
+              row.getAttribute("aria-current") !== "true" &&
+              !row.hasAttribute("data-activity-selected")
+            );
+          }, targetRow),
         );
       },
     );

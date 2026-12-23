@@ -10,6 +10,14 @@ export const MESSAGE_IDS = [
   "a11y.announce.cardWithdrawn",
   "a11y.announce.newCard",
   "a11y.announce.view",
+  "activity.actor.drone",
+  "activity.actor.host",
+  "activity.actor.mind",
+  "activity.actor.other",
+  "activity.category.card",
+  "activity.category.drone",
+  "activity.category.task",
+  "activity.category.turn",
   "activity.day.today",
   "activity.day.yesterday",
   "activity.empty",
@@ -32,7 +40,18 @@ export const MESSAGE_IDS = [
   "activity.kind.turnCutoffDismissed",
   "activity.kind.turnCutoffOpened",
   "activity.kind.turnCutoffResolved",
+  "activity.list.label",
   "activity.loading",
+  "activity.modal.actor",
+  "activity.modal.close",
+  "activity.modal.noProject",
+  "activity.modal.noTarget",
+  "activity.modal.openCard",
+  "activity.modal.openTask",
+  "activity.modal.project",
+  "activity.modal.target",
+  "activity.modal.timestamp",
+  "activity.modal.unknownProject",
   "activity.region",
   "activity.retry",
   "app.title",
@@ -483,6 +502,14 @@ export type MessageParams = {
   "a11y.announce.cardWithdrawn": { "title": string | number };
   "a11y.announce.newCard": { "title": string | number };
   "a11y.announce.view": { "view": string | number };
+  "activity.actor.drone": Record<never, never>;
+  "activity.actor.host": Record<never, never>;
+  "activity.actor.mind": Record<never, never>;
+  "activity.actor.other": Record<never, never>;
+  "activity.category.card": Record<never, never>;
+  "activity.category.drone": Record<never, never>;
+  "activity.category.task": Record<never, never>;
+  "activity.category.turn": Record<never, never>;
   "activity.day.today": Record<never, never>;
   "activity.day.yesterday": Record<never, never>;
   "activity.empty": Record<never, never>;
@@ -505,7 +532,18 @@ export type MessageParams = {
   "activity.kind.turnCutoffDismissed": { "target": string | number };
   "activity.kind.turnCutoffOpened": { "target": string | number };
   "activity.kind.turnCutoffResolved": { "target": string | number };
+  "activity.list.label": Record<never, never>;
   "activity.loading": Record<never, never>;
+  "activity.modal.actor": Record<never, never>;
+  "activity.modal.close": Record<never, never>;
+  "activity.modal.noProject": Record<never, never>;
+  "activity.modal.noTarget": Record<never, never>;
+  "activity.modal.openCard": Record<never, never>;
+  "activity.modal.openTask": Record<never, never>;
+  "activity.modal.project": Record<never, never>;
+  "activity.modal.target": Record<never, never>;
+  "activity.modal.timestamp": Record<never, never>;
+  "activity.modal.unknownProject": Record<never, never>;
   "activity.region": Record<never, never>;
   "activity.retry": Record<never, never>;
   "app.title": Record<never, never>;
@@ -956,6 +994,14 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "a11y.announce.cardWithdrawn": "Card withdrawn: {title}",
     "a11y.announce.newCard": "New Card: {title}",
     "a11y.announce.view": "Showing {view}",
+    "activity.actor.drone": "Drone",
+    "activity.actor.host": "Host",
+    "activity.actor.mind": "Mind",
+    "activity.actor.other": "Other",
+    "activity.category.card": "Card",
+    "activity.category.drone": "Drone",
+    "activity.category.task": "Task",
+    "activity.category.turn": "Turn",
     "activity.day.today": "Today",
     "activity.day.yesterday": "Yesterday",
     "activity.empty": "No activity to show.",
@@ -978,7 +1024,18 @@ export const messages: Record<Locale, Record<MessageId, string>> = {
     "activity.kind.turnCutoffDismissed": "Paused turn dismissed: {target}",
     "activity.kind.turnCutoffOpened": "Turn paused: {target}",
     "activity.kind.turnCutoffResolved": "Turn resumed: {target}",
+    "activity.list.label": "Activity",
     "activity.loading": "Loading activity...",
+    "activity.modal.actor": "Actor",
+    "activity.modal.close": "Close Activity",
+    "activity.modal.noProject": "No Project",
+    "activity.modal.noTarget": "No target",
+    "activity.modal.openCard": "Open Card",
+    "activity.modal.openTask": "Open Task",
+    "activity.modal.project": "Project",
+    "activity.modal.target": "Target",
+    "activity.modal.timestamp": "When",
+    "activity.modal.unknownProject": "Unknown Project",
     "activity.region": "Activity feed",
     "activity.retry": "Try again",
     "app.title": "Tessik",

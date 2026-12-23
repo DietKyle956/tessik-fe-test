@@ -361,6 +361,41 @@ async function closeTaskModal(page: Page): Promise<boolean> {
   return await waitForAbsent(page, '[data-detail-modal="task"]');
 }
 
+async function closeNamedModal(page: Page, name: string): Promise<boolean> {
+  const selector = `[data-detail-modal="${name}"]`;
+  const modal = page.locator(selector).first();
+  if ((await modal.count()) === 0) {
+    return true;
+  }
+  const closeButton = modal.locator("[data-detail-modal-close]").first();
+  if ((await closeButton.count()) === 0 || !(await closeButton.isVisible())) {
+    return false;
+  }
+  await closeButton.click();
+  return await waitForAbsent(page, selector);
+}
+
+async function waitForActivityModal(page: Page): Promise<boolean> {
+  const result = await waitForCondition(page, async () => {
+    const modal = page.locator('[data-detail-modal="activity"]').first();
+    if ((await modal.count()) === 0 || !(await modal.isVisible())) {
+      return false;
+    }
+    if (
+      (await modal.getAttribute("role")) !== "dialog" ||
+      (await modal.getAttribute("aria-modal")) !== "true"
+    ) {
+      return false;
+    }
+    const title = modal.locator("h2[data-activity-modal-title]").first();
+    if ((await title.count()) === 0 || !(await title.isVisible())) {
+      return false;
+    }
+    return (await title.innerText()).trim().length > 0;
+  });
+  return result === true;
+}
+
 async function cardModalMatches(
   page: Page,
   cardId: string,
@@ -1117,7 +1152,7 @@ export const navigationSuite: BrowserSuite = {
       },
     );
 
-    // 6. Activity task and card targets open the matching destination.
+    // 6. Activity rows open the Activity modal; Open Task/Card nests detail modals.
     await withApp(
       context,
       checker,
@@ -1141,66 +1176,79 @@ export const navigationSuite: BrowserSuite = {
           "activity-targets: rail opens Activity view",
           await waitForShellView(page, "activity"),
         );
-        const taskTarget = `[data-activity-target="task:${SEED_IDS.taskBlocked}"]`;
+        const taskTarget = `button[data-activity-line][data-activity-target="task:${SEED_IDS.taskBlocked}"]`;
         checker.check(
-          "activity-targets: task target visible",
+          "activity-targets: task target row visible",
           await waitForVisible(page, taskTarget),
         );
         await page.locator(taskTarget).first().click();
         checker.check(
-          "activity-targets: task target opens Tasks view",
-          await waitForShellView(page, "tasks"),
-        );
-        const focusHarbor = await waitForCondition(
-          page,
-          async () =>
-            (await projectFocusValue(page)) === SEED_IDS.projectHarbor,
+          "activity-targets: task target row opens Activity modal",
+          await waitForActivityModal(page),
         );
         checker.check(
-          "activity-targets: task target focuses HARBOR",
-          focusHarbor === true,
-          `focus=${await projectFocusValue(page)}`,
+          "activity-targets: task target keeps Activity view selected",
+          await waitForShellView(page, "activity"),
         );
+        const openTask = `[data-detail-modal="activity"] [data-activity-open-target="task:${SEED_IDS.taskBlocked}"]`;
         checker.check(
-          "activity-targets: blocked filter active",
-          await waitForFilterPressed(page, "blocked"),
+          "activity-targets: Open Task action visible in Activity modal",
+          await waitForVisible(page, openTask),
         );
+        await page.locator(openTask).first().click();
         checker.check(
-          "activity-targets: taskBlocked row selected",
-          await waitForRowSelected(page, SEED_IDS.taskBlocked),
-        );
-        checker.check(
-          "activity-targets: taskBlocked detail visible",
+          "activity-targets: Open Task opens nested Task modal with detail",
           await waitForDetailTitle(page, SEED_TEXT.taskBlockedTitle),
         );
         checker.check(
-          "activity-targets: task modal closes before focus change",
-          await closeTaskModal(page),
-        );
-        checker.check(
-          "activity-targets: focus reset to All Projects",
-          await selectProjectFocus(page, ""),
-        );
-        await page
-          .locator('button[data-shell-destination="activity"]')
-          .first()
-          .click();
-        checker.check(
-          "activity-targets: rail returns to Activity",
+          "activity-targets: Open Task keeps Activity destination",
           await waitForShellView(page, "activity"),
         );
-        const cardTarget = `[data-activity-target="card:${SEED_IDS.cardDecision}"]`;
         checker.check(
-          "activity-targets: card target visible",
+          "activity-targets: Open Task keeps All Projects focus",
+          (await projectFocusValue(page)) === "",
+          `focus=${await projectFocusValue(page)}`,
+        );
+        checker.check(
+          "activity-targets: Activity modal remains under nested Task modal",
+          await waitForVisible(page, '[data-detail-modal="activity"]'),
+        );
+        checker.check(
+          "activity-targets: nested Task modal closes",
+          await closeNamedModal(page, "task"),
+        );
+        checker.check(
+          "activity-targets: Activity modal remains after nested Task closes",
+          await waitForVisible(page, '[data-detail-modal="activity"]'),
+        );
+        checker.check(
+          "activity-targets: Activity modal closes after Task flow",
+          await closeNamedModal(page, "activity"),
+        );
+        checker.check(
+          "activity-targets: Task flow ends with no modal and Activity selected",
+          (await waitForAbsent(page, "[data-detail-modal]")) &&
+            (await waitForShellView(page, "activity")),
+        );
+
+        const cardTarget = `button[data-activity-line][data-activity-target="card:${SEED_IDS.cardDecision}"]`;
+        checker.check(
+          "activity-targets: card target row visible",
           await waitForVisible(page, cardTarget),
         );
         await page.locator(cardTarget).first().click();
         checker.check(
-          "activity-targets: card target opens Cards view",
-          await waitForShellView(page, "cards"),
+          "activity-targets: card target row opens Activity modal",
+          await waitForActivityModal(page),
         );
+        const openCard = `[data-detail-modal="activity"] [data-activity-open-target="card:${SEED_IDS.cardDecision}"]`;
         checker.check(
-          "activity-targets: decision card modal opens with title",
+          "activity-targets: Open Card action visible in Activity modal",
+          await waitForVisible(page, openCard),
+        );
+        await page.locator(openCard).first().click();
+        checker.check(
+          "activity-targets: Open Card opens nested Card modal with title",
           await waitForCardTitle(
             page,
             SEED_IDS.cardDecision,
@@ -1208,8 +1256,39 @@ export const navigationSuite: BrowserSuite = {
           ),
         );
         checker.check(
-          "activity-targets: decision card row is current",
-          await waitForSelectedCardRow(page, SEED_IDS.cardDecision),
+          "activity-targets: Open Card keeps Activity destination",
+          await waitForShellView(page, "activity"),
+        );
+        checker.check(
+          "activity-targets: Open Card keeps All Projects focus",
+          (await projectFocusValue(page)) === "",
+          `focus=${await projectFocusValue(page)}`,
+        );
+        checker.check(
+          "activity-targets: Activity modal remains under nested Card modal",
+          await waitForVisible(page, '[data-detail-modal="activity"]'),
+        );
+        checker.check(
+          "activity-targets: nested Card modal closes",
+          await closeNamedModal(page, "card"),
+        );
+        checker.check(
+          "activity-targets: Activity modal remains after nested Card closes",
+          await waitForVisible(page, '[data-detail-modal="activity"]'),
+        );
+        checker.check(
+          "activity-targets: Activity modal closes after Card flow",
+          await closeNamedModal(page, "activity"),
+        );
+        checker.check(
+          "activity-targets: Card flow ends with no modal and Activity selected",
+          (await waitForAbsent(page, "[data-detail-modal]")) &&
+            (await waitForShellView(page, "activity")),
+        );
+        checker.check(
+          "activity-targets: project focus stays All Projects after both nested flows",
+          (await projectFocusValue(page)) === "",
+          `focus=${await projectFocusValue(page)}`,
         );
       },
     );

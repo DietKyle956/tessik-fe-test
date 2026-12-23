@@ -862,8 +862,8 @@ function viewPreferred(
     }
     case "activity": {
       groups.push({
-        label: "Activity row button",
-        selector: "button.activity-line",
+        label: "Activity rail row",
+        selector: "button[data-activity-line][data-activity-id]",
       });
       break;
     }
@@ -947,7 +947,9 @@ async function waitForActivityRows(page: Page): Promise<boolean> {
       return false;
     }
     return (
-      (await page.locator("button.activity-line").count()) > 0
+      (await page
+        .locator("button[data-activity-line][data-activity-id]")
+        .count()) > 0
     );
   }, 10000);
   return ready === true;
@@ -1256,7 +1258,9 @@ async function closeCardModal(page: Page): Promise<boolean> {
   if (!(await isVisible(page, '[data-detail-modal="card"]'))) {
     return await waitForCardModalClosed(page);
   }
-  const closeButton = page.locator("[data-detail-modal-close]").first();
+  const closeButton = page
+    .locator('[data-detail-modal="card"] [data-detail-modal-close]')
+    .first();
   if ((await closeButton.count()) > 0 && (await closeButton.isVisible())) {
     await closeButton.click();
   } else {
@@ -1695,7 +1699,7 @@ async function runActivityActivation(
   label: string,
 ): Promise<void> {
   const cardRowSelector =
-    'button.activity-line[data-activity-target^="card:"]';
+    'button[data-activity-line][data-activity-target^="card:"]';
   const cardRowVisible = await waitForVisible(
     page,
     cardRowSelector,
@@ -1709,45 +1713,101 @@ async function runActivityActivation(
     return;
   }
   await page.locator(cardRowSelector).first().click();
-  const pointerNavigated = await waitForCondition(page, async () => {
+  const activityOpened = await waitForCondition(page, async () => {
     return await page.evaluate(() => {
-      if (document.querySelector('[data-shell-view="cards"]') === null) {
-        return false;
-      }
-      const modal = document.querySelector('[data-detail-modal="card"]');
+      const modal = document.querySelector('[data-detail-modal="activity"]');
       if (modal === null) {
         return false;
       }
-      const title = modal.querySelector("h2[data-card-title]");
+      const title = modal.querySelector("h2[data-activity-modal-title]");
       return (
         title !== null &&
-        (title.textContent ?? "").trim().length > 0
+        (title.textContent ?? "").trim().length > 0 &&
+        document.querySelector('[data-shell-view="activity"]') !== null
       );
     });
   });
   checker.check(
-    `${label}: Activity row pointer click navigates to Cards and opens Card modal`,
-    pointerNavigated === true,
+    `${label}: Activity row pointer click opens Activity modal without leaving Activity`,
+    activityOpened === true,
   );
-  const modalClosed = await closeCardModal(page);
-  checker.check(
-    `${label}: Card modal closes after Activity navigation`,
-    modalClosed,
-  );
-  if (!modalClosed) {
+  if (activityOpened !== true) {
     return;
+  }
+  const openCard = page
+    .locator(
+      '[data-detail-modal="activity"] [data-activity-open-target^="card:"]',
+    )
+    .first();
+  if ((await openCard.count()) === 0 || !(await openCard.isVisible())) {
+    checker.check(
+      `${label}: Activity Open Card action present`,
+      false,
+      "selector missing or hidden",
+    );
+    await page.keyboard.press("Escape");
+    await waitForNoSelector(
+      page,
+      '[data-detail-modal="activity"]',
+      WAIT_TIMEOUT_MS,
+    );
+  } else {
+    await openCard.click();
+    const nestedCard = await waitForCondition(page, async () => {
+      return await page.evaluate(() => {
+        const activity = document.querySelector(
+          '[data-detail-modal="activity"]',
+        );
+        const card = document.querySelector('[data-detail-modal="card"]');
+        const title =
+          card === null ? null : card.querySelector("h2[data-card-title]");
+        return (
+          activity !== null &&
+          card !== null &&
+          title !== null &&
+          (title.textContent ?? "").trim().length > 0 &&
+          document.querySelector('[data-shell-view="activity"]') !== null
+        );
+      });
+    });
+    checker.check(
+      `${label}: Activity Open Card opens nested Card modal above Activity modal`,
+      nestedCard === true,
+    );
+    if (nestedCard === true) {
+      await page.keyboard.press("Escape");
+      const nestedClosed = await waitForCondition(page, async () => {
+        return await page.evaluate(() => {
+          return (
+            document.querySelector('[data-detail-modal="card"]') === null &&
+            document.querySelector('[data-detail-modal="activity"]') !==
+              null &&
+            document.querySelector('[data-shell-view="activity"]') !== null
+          );
+        });
+      });
+      checker.check(
+        `${label}: Escape closes nested Card modal while Activity modal stays open`,
+        nestedClosed === true,
+      );
+    }
+    await page.keyboard.press("Escape");
+    const activityClosed = await waitForNoSelector(
+      page,
+      '[data-detail-modal="activity"]',
+      WAIT_TIMEOUT_MS,
+    );
+    checker.check(
+      `${label}: Escape closes Activity modal after nested Card flow`,
+      activityClosed,
+    );
+    if (!activityClosed) {
+      return;
+    }
   }
 
-  const backToActivity = await navigateTo(page, "activity");
-  checker.check(
-    `${label}: Activity reopens for keyboard activation`,
-    backToActivity,
-  );
-  if (!backToActivity) {
-    return;
-  }
   const taskRowSelector =
-    'button.activity-line[data-activity-target^="task:"]';
+    'button[data-activity-line][data-activity-target^="task:"]';
   const taskRowVisible = await waitForVisible(
     page,
     taskRowSelector,
@@ -1763,27 +1823,92 @@ async function runActivityActivation(
   const taskRow = page.locator(taskRowSelector).first();
   await taskRow.focus();
   await page.keyboard.press("Enter");
-  const keyboardNavigated = await waitForCondition(page, async () => {
+  const taskActivityOpened = await waitForCondition(page, async () => {
     return await page.evaluate(() => {
-      const modal = document.querySelector('[data-detail-modal="task"]');
+      const modal = document.querySelector('[data-detail-modal="activity"]');
+      if (modal === null) {
+        return false;
+      }
+      const title = modal.querySelector("h2[data-activity-modal-title]");
       return (
-        document.querySelector('[data-shell-view="tasks"]') !== null &&
-        modal !== null &&
-        modal.querySelector("[data-task-detail]") !== null
+        title !== null &&
+        (title.textContent ?? "").trim().length > 0 &&
+        document.querySelector('[data-shell-view="activity"]') !== null
       );
     });
   });
   checker.check(
-    `${label}: Activity row keyboard Enter navigates to Tasks and opens Task modal`,
-    keyboardNavigated === true,
+    `${label}: Activity row keyboard Enter opens Activity modal without leaving Activity`,
+    taskActivityOpened === true,
   );
-  if (keyboardNavigated === true) {
-    const modalClosed = await closeTaskModal(page);
+  if (taskActivityOpened !== true) {
+    return;
+  }
+  const openTask = page
+    .locator(
+      '[data-detail-modal="activity"] [data-activity-open-target^="task:"]',
+    )
+    .first();
+  if ((await openTask.count()) === 0) {
     checker.check(
-      `${label}: Task modal closes after Activity navigation`,
-      modalClosed,
+      `${label}: Activity Open Task action present`,
+      false,
+      "selector missing",
+    );
+    await page.keyboard.press("Escape");
+    await waitForNoSelector(
+      page,
+      '[data-detail-modal="activity"]',
+      WAIT_TIMEOUT_MS,
+    );
+    return;
+  }
+  await openTask.focus();
+  await page.keyboard.press("Enter");
+  const nestedTask = await waitForCondition(page, async () => {
+    return await page.evaluate(() => {
+      const activity = document.querySelector(
+        '[data-detail-modal="activity"]',
+      );
+      const task = document.querySelector('[data-detail-modal="task"]');
+      return (
+        activity !== null &&
+        task !== null &&
+        task.querySelector("[data-task-detail]") !== null &&
+        document.querySelector('[data-shell-view="activity"]') !== null
+      );
+    });
+  });
+  checker.check(
+    `${label}: keyboard Enter on Open Task opens nested Task modal above Activity modal`,
+    nestedTask === true,
+  );
+  if (nestedTask === true) {
+    await page.keyboard.press("Escape");
+    const nestedClosed = await waitForCondition(page, async () => {
+      return await page.evaluate(() => {
+        return (
+          document.querySelector('[data-detail-modal="task"]') === null &&
+          document.querySelector('[data-detail-modal="activity"]') !== null &&
+          document.querySelector('[data-shell-view="activity"]') !== null
+        );
+      });
+    });
+    checker.check(
+      `${label}: Escape closes nested Task modal while Activity modal stays open`,
+      nestedClosed === true,
     );
   }
+  await page.keyboard.press("Escape");
+  const activityClosed = await waitForNoSelector(
+    page,
+    '[data-detail-modal="activity"]',
+    WAIT_TIMEOUT_MS,
+  );
+  checker.check(
+    `${label}: Escape closes Activity modal after keyboard target flow`,
+    activityClosed,
+  );
 }
 
 async function runSettingsActivation(

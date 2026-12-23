@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { parseActivityEvent } from "../activity/activityModel";
+import type { ActivityEventRecord } from "../activity/activityWire";
 import {
   CardAuthor,
   CardStatus,
@@ -68,6 +70,31 @@ function makeTask(
     settledAt: null,
     ...overrides,
   };
+}
+
+function makeActivityEvent(input: {
+  seq: number;
+  projectId: string | null;
+  taskId: string | null;
+}): ActivityEventRecord {
+  const outcome = parseActivityEvent({
+    seq: input.seq,
+    type: "task_created",
+    actor: { kind: "host" },
+    createdAt: "2026-12-20T12:00:00.000Z",
+    refs: {
+      projectId: input.projectId,
+      taskId: input.taskId,
+      droneId: null,
+      cardId: null,
+      sessionId: null,
+    },
+    payload: {},
+  });
+  if (outcome.kind !== "ok") {
+    throw new Error(`expected ok, got ${outcome.reason}`);
+  }
+  return outcome.event;
 }
 
 function keyInput(overrides: Partial<ShellKeyInput> = {}): ShellKeyInput {
@@ -453,6 +480,26 @@ describe("reduceShellState", () => {
     ).toBe(next);
   });
 
+  test("patchActivityView updates the activity slice and is reference stable on no-op", () => {
+    const state = createShellState();
+    const next = reduceShellState(state, {
+      type: "patchActivityView",
+      patch: { selectedEventId: "activity-seq-1" },
+    });
+    expect(next.viewState.activity).toEqual({ selectedEventId: "activity-seq-1" });
+    expect(next.viewState.cards).toBe(state.viewState.cards);
+    expect(next.viewState.tasks).toBe(state.viewState.tasks);
+    expect(
+      reduceShellState(next, {
+        type: "patchActivityView",
+        patch: { selectedEventId: "activity-seq-1" },
+      }),
+    ).toBe(next);
+    expect(
+      reduceShellState(next, { type: "patchActivityView", patch: {} }),
+    ).toBe(next);
+  });
+
   test("patchConversationView updates the conversation slice and is reference stable on no-op", () => {
     const state = createShellState();
     const next = reduceShellState(state, {
@@ -488,6 +535,7 @@ describe("reduceShellState", () => {
 
     const unchanged = reduceShellState(state, {
       type: "reconcileViewState",
+      events: [],
       cards,
       tasks,
       drones,
@@ -500,6 +548,7 @@ describe("reduceShellState", () => {
     });
     const reconciled = reduceShellState(focused, {
       type: "reconcileViewState",
+      events: [],
       cards,
       tasks,
       drones,
@@ -514,9 +563,53 @@ describe("reduceShellState", () => {
     expect(
       reduceShellState(reconciled, {
         type: "reconcileViewState",
+        events: [],
         cards,
         tasks,
         drones,
+      }),
+    ).toBe(reconciled);
+  });
+
+  test("reconcileViewState clears an out-of-scope selected activity event", () => {
+    const events = [
+      makeActivityEvent({ seq: 1, projectId: "p1", taskId: "t1" }),
+    ];
+    let state = createShellState({ projectFocus: "p1" });
+    state = reduceShellState(state, {
+      type: "patchActivityView",
+      patch: { selectedEventId: "activity-seq-1" },
+    });
+
+    const unchanged = reduceShellState(state, {
+      type: "reconcileViewState",
+      events,
+      cards: [],
+      tasks: [],
+      drones: [],
+    });
+    expect(unchanged).toBe(state);
+
+    const focused = reduceShellState(state, {
+      type: "setProjectFocus",
+      projectId: "p2",
+    });
+    const reconciled = reduceShellState(focused, {
+      type: "reconcileViewState",
+      events,
+      cards: [],
+      tasks: [],
+      drones: [],
+    });
+    expect(reconciled.viewState.activity).toEqual({ selectedEventId: null });
+    expect(reconciled.viewState.cards).toBe(focused.viewState.cards);
+    expect(
+      reduceShellState(reconciled, {
+        type: "reconcileViewState",
+        events,
+        cards: [],
+        tasks: [],
+        drones: [],
       }),
     ).toBe(reconciled);
   });
@@ -531,6 +624,7 @@ describe("reduceShellState", () => {
     const state = createShellState();
     const next = reduceShellState(state, {
       type: "reconcileViewState",
+      events: [],
       cards,
       tasks: [],
       drones: [],

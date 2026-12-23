@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { parseActivityEvent } from "../activity/activityModel";
+import type { ActivityEventRecord } from "../activity/activityWire";
 import {
   CardAuthor,
   CardStatus,
@@ -10,18 +12,22 @@ import {
   applyCardNavigationToViewState,
   applyTaskNavigationToViewState,
   createShellViewState,
+  DEFAULT_ACTIVITY_VIEW_STATE,
   DEFAULT_CARDS_VIEW_STATE,
   DEFAULT_CONVERSATION_VIEW_STATE,
   DEFAULT_SETTINGS_VIEW_STATE,
   DEFAULT_SHELL_VIEW_STATE,
   DEFAULT_TASKS_VIEW_STATE,
+  patchActivityViewState,
   patchCardsViewState,
   patchConversationViewState,
   patchSettingsViewState,
   patchTasksViewState,
+  reconcileActivityViewState,
   reconcileCardsViewState,
   reconcileShellViewState,
   reconcileTasksViewState,
+  type ActivityViewState,
   type CardsViewState,
   type TasksViewState,
 } from "./viewState";
@@ -81,6 +87,32 @@ function makeDrone(
   };
 }
 
+function makeActivityEvent(input: {
+  seq: number;
+  type?: string;
+  projectId?: string | null;
+  taskId?: string | null;
+}): ActivityEventRecord {
+  const outcome = parseActivityEvent({
+    seq: input.seq,
+    type: input.type ?? "task_created",
+    actor: { kind: "host" },
+    createdAt: "2026-12-20T12:00:00.000Z",
+    refs: {
+      projectId: input.projectId ?? null,
+      taskId: input.taskId ?? null,
+      droneId: null,
+      cardId: null,
+      sessionId: null,
+    },
+    payload: {},
+  });
+  if (outcome.kind !== "ok") {
+    throw new Error(`expected ok, got ${outcome.reason}`);
+  }
+  return outcome.event;
+}
+
 describe("view state defaults", () => {
   test("exports documented default slices", () => {
     expect(DEFAULT_CARDS_VIEW_STATE).toEqual({
@@ -96,6 +128,7 @@ describe("view state defaults", () => {
       selectedTaskId: null,
       activeTab: "overview",
     });
+    expect(DEFAULT_ACTIVITY_VIEW_STATE).toEqual({ selectedEventId: null });
     expect(DEFAULT_CONVERSATION_VIEW_STATE).toEqual({
       scrollTop: 0,
       pinnedToBottom: true,
@@ -104,6 +137,7 @@ describe("view state defaults", () => {
     expect(DEFAULT_SHELL_VIEW_STATE).toEqual({
       cards: DEFAULT_CARDS_VIEW_STATE,
       tasks: DEFAULT_TASKS_VIEW_STATE,
+      activity: DEFAULT_ACTIVITY_VIEW_STATE,
       conversation: DEFAULT_CONVERSATION_VIEW_STATE,
       settings: DEFAULT_SETTINGS_VIEW_STATE,
     });
@@ -116,6 +150,7 @@ describe("view state defaults", () => {
     expect(first).not.toBe(second);
     expect(first.cards).not.toBe(second.cards);
     expect(first.tasks).not.toBe(second.tasks);
+    expect(first.activity).not.toBe(second.activity);
     expect(first.conversation).not.toBe(second.conversation);
     expect(first.settings).not.toBe(second.settings);
     expect(first.cards).not.toBe(DEFAULT_CARDS_VIEW_STATE);
@@ -223,6 +258,27 @@ describe("patchTasksViewState", () => {
       }),
     ).toEqual(next);
     expect(patchTasksViewState(next, { selectedTaskId: "   " }).selectedTaskId).toBeNull();
+  });
+});
+
+describe("patchActivityViewState", () => {
+  test("sanitizes selection with reference stability", () => {
+    const state = { ...DEFAULT_ACTIVITY_VIEW_STATE };
+    expect(patchActivityViewState(state, {})).toBe(state);
+    expect(patchActivityViewState(state, { selectedEventId: null })).toBe(state);
+    expect(patchActivityViewState(state, { selectedEventId: "   " })).toBe(state);
+
+    const next = patchActivityViewState(state, {
+      selectedEventId: "  activity-seq-1  ",
+    });
+    expect(next).toEqual({ selectedEventId: "activity-seq-1" });
+    expect(
+      patchActivityViewState(next, { selectedEventId: "activity-seq-1" }),
+    ).toBe(next);
+
+    const cleared = patchActivityViewState(next, { selectedEventId: null });
+    expect(cleared).toEqual({ selectedEventId: null });
+    expect(cleared).not.toBe(next);
   });
 });
 
@@ -403,11 +459,65 @@ describe("reconcileTasksViewState", () => {
   });
 });
 
+describe("reconcileActivityViewState", () => {
+  const events = [
+    makeActivityEvent({ seq: 1, projectId: "p1", taskId: "t1" }),
+    makeActivityEvent({ seq: 2, projectId: "p2", taskId: "t2" }),
+  ];
+  const baseContext = {
+    events,
+    cards: [] as CardSnapshot[],
+    tasks: [] as TaskRecord[],
+    drones: [] as DroneRecord[],
+  };
+
+  test("keeps a selected event present in the feed with reference stability", () => {
+    const state: ActivityViewState = { selectedEventId: "activity-seq-1" };
+    expect(
+      reconcileActivityViewState(state, { ...baseContext, projectFocus: null }),
+    ).toBe(state);
+    expect(
+      reconcileActivityViewState(state, { ...baseContext, projectFocus: "p1" }),
+    ).toBe(state);
+  });
+
+  test("clears a selected event excluded by project focus", () => {
+    const state: ActivityViewState = { selectedEventId: "activity-seq-1" };
+    const next = reconcileActivityViewState(state, {
+      ...baseContext,
+      projectFocus: "p2",
+    });
+    expect(next).toEqual({ selectedEventId: null });
+  });
+
+  test("clears a selected event that disappeared from the events", () => {
+    const state: ActivityViewState = { selectedEventId: "activity-seq-1" };
+    const next = reconcileActivityViewState(state, {
+      ...baseContext,
+      events: [events[1]!],
+      projectFocus: null,
+    });
+    expect(next).toEqual({ selectedEventId: null });
+  });
+
+  test("leaves null selection stable even when the feed is empty", () => {
+    const state: ActivityViewState = { selectedEventId: null };
+    expect(
+      reconcileActivityViewState(state, {
+        ...baseContext,
+        events: [],
+        projectFocus: null,
+      }),
+    ).toBe(state);
+  });
+});
+
 describe("reconcileShellViewState", () => {
   test("returns the same shell reference when neither slice changes", () => {
     const view = createShellViewState();
     expect(
       reconcileShellViewState(view, {
+        events: [],
         cards: [],
         tasks: [],
         drones: [],
@@ -428,6 +538,7 @@ describe("reconcileShellViewState", () => {
     const card = makeCard({ id: "open-a" });
     const task = makeTask({ id: "t1", projectId: "p1" });
     const next = reconcileShellViewState(view, {
+      events: [],
       cards: [card],
       tasks: [task],
       drones: [],
@@ -439,8 +550,27 @@ describe("reconcileShellViewState", () => {
     expect(next.tasks).not.toBe(view.tasks);
     expect(next.tasks.selectedTaskId).toBeNull();
     expect(next.tasks.activeTab).toBe("overview");
+    expect(next.activity).toBe(view.activity);
     expect(next.conversation).toBe(view.conversation);
     expect(next.settings).toBe(view.settings);
+  });
+
+  test("reconciles activity selection against project focus", () => {
+    const events = [makeActivityEvent({ seq: 1, projectId: "p1", taskId: "t1" })];
+    const view = {
+      ...createShellViewState(),
+      activity: { selectedEventId: "activity-seq-1" },
+    };
+    const next = reconcileShellViewState(view, {
+      events,
+      cards: [],
+      tasks: [],
+      drones: [],
+      projectFocus: "p2",
+    });
+    expect(next.activity).toEqual({ selectedEventId: null });
+    expect(next.cards).toBe(view.cards);
+    expect(next.tasks).toBe(view.tasks);
   });
 });
 

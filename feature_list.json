@@ -1270,15 +1270,21 @@
       "area": "activity",
       "title": "Make every Activity row open an Activity event modal with nested Task and Card targets",
       "user_visible_behavior": "Opening Activity renders the existing day-grouped list in the narrow rail with each item as a shared row showing the plain-language event label and event category. Every row, including rows without a target, opens an auto-height Activity modal showing the plain-language event label, exact timestamp, actor, project, and target reference, never raw payloads or internal identifiers. Events targeting a Task or Card offer an Open Task or Open Card action that opens the target detail modal above the Activity modal without switching destination; non-targeted events show the summary without an Open action. Project focus filtering follows existing rules and reconciliation clears the selected event when it leaves the filtered feed.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Add controlled-selection and reconciliation tests for Activity view state and component tests for the shared rows inside day grouping showing plain-language label and category, modal fields with no raw payload or internal IDs, and omission of Open action for non-targeted events.",
         "Update the activity-affordance browser suite so every Activity row opens the Activity modal, targeted events open a nested Task or Card detail modal above it without switching destination, and nested actions work inside the opened target detail.",
         "Verify Activity modal fields (label, exact timestamp, actor, project, target reference), Project focus reconciliation clearing selection when the event leaves scope, Escape and focus return to the row, and accessibility names for rows and modal.",
         "Run ./init.sh with drift checks, strict TypeScript, Bun tests, and the built-UI browser suite passing with clean axe scans and zero console or page errors."
       ],
-      "evidence": [],
-      "notes": "Blocked by: fe-055 (Make the Cards rail a docked list with a shared Card detail modal) and fe-057 (Make the Tasks rail a list and open Task detail in the shared modal). Source: spec/2026-12-23-docked-content-rail-and-detail-modal.md (Activity list and modal)."
+      "evidence": [
+        "[2026-12-23T17:29:49Z] cd desktop/ui && bun run verify:drift: tokens/messages up to date, bridge 6222f5067de66bfbf75117968d11268efe50c261b20075cac8795fad2f654b95, contract mirror 80 files",
+        "[2026-12-23T17:29:49Z] cd desktop/ui && bun run typecheck: strict tsc exit 0",
+        "[2026-12-23T17:29:49Z] cd desktop/ui && bun test: 1470 pass / 0 fail across 69 files (364798 expect calls)",
+        "[2026-12-23T17:29:49Z] cd desktop/ui && bun run test:browser: 3687/3687 checks across 20 suites, activity-affordance 128/128 with clean axe scans on Activity rail, Activity modal, nested Task modal, and nested Card modal",
+        "[2026-12-23T17:29:49Z] ./init.sh: drift gates green, strict tsc exit 0, 1470 Bun tests pass / 0 fail, built-UI browser suite 3687/3687 checks across 20 suites, verify-state all checks passed"
+      ],
+      "notes": "Blocked by: fe-055 (Make the Cards rail a docked list with a shared Card detail modal) and fe-057 (Make the Tasks rail a list and open Task detail in the shared modal). Source: spec/2026-12-23-docked-content-rail-and-detail-modal.md (Activity list and modal).\n[2026-12-23T17:16:11Z] Session 070: implement Activity rail shared rows and Activity event modal with nested Task and Card targets.\n[2026-12-23T17:29:49Z] Session 070: implemented Activity shared-row day list, auto-height Activity modal with plain-language fields, nested Task/Card target modals with focus/Escape ordering, controlled Activity selection reconciliation, and updated tests/browser suites."
     },
     {
       "id": "fe-059",

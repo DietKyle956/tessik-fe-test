@@ -9,7 +9,6 @@ import type { CardSnapshot } from "../contract/generated";
 import { deriveCardKind } from "../cards/cardModel";
 import CardDetailModal from "../cards/CardDetailModal";
 import type {
-  ArtifactPayload,
   CardCheckStatus,
   CardDataSource,
   CardEffectIntent,
@@ -37,15 +36,13 @@ import {
   getTaskParentChildren,
   getTaskScopedCards,
   orderDronesForTask,
-  planCancelDrone,
-  planSettleTask,
-  planSteerDrone,
 } from "./taskModel";
-import { TASK_FILTERS, TASK_TABS, TaskCommandError } from "./taskWire";
+import { TASK_FILTERS, TASK_TABS } from "./taskWire";
+import type { DroneTranscriptState } from "./taskDetailController";
+import { useTaskDetailController } from "./taskDetailController";
 import type {
   DroneRecord,
   DroneStatus,
-  DroneTranscriptEntry,
   TaskDataSource,
   TaskFilter,
   TaskLinkView,
@@ -123,13 +120,7 @@ const TIMELINE_KIND_MESSAGES: Record<string, MessageId> = {
   drone_cancelled: "tasks.timeline.kind.drone_cancelled",
 };
 
-export interface DroneTranscriptState {
-  open: boolean;
-  loading: boolean;
-  error: boolean;
-  entries: readonly DroneTranscriptEntry[];
-  loaded?: boolean;
-}
+export type { DroneTranscriptState } from "./taskDetailController";
 
 export interface TaskDetailChromeProps {
   task: TaskRecord;
@@ -255,61 +246,6 @@ function cardStatusLabel(card: CardSnapshot): string {
     return getMessage("cards.status.withdrawn");
   }
   return getMessage("cards.status.open");
-}
-
-function createObjectUrlFromPayload(payload: ArtifactPayload): string | null {
-  if (
-    typeof URL === "undefined" ||
-    typeof URL.createObjectURL !== "function" ||
-    typeof Blob === "undefined"
-  ) {
-    return null;
-  }
-  try {
-    const bytes = new Uint8Array(payload.bytes);
-    const blob = new Blob([bytes], { type: payload.contentType });
-    return URL.createObjectURL(blob);
-  } catch {
-    return null;
-  }
-}
-
-function revokeObjectUrl(url: string | null): void {
-  if (url === null) {
-    return;
-  }
-  if (
-    typeof URL === "undefined" ||
-    typeof URL.revokeObjectURL !== "function"
-  ) {
-    return;
-  }
-  try {
-    URL.revokeObjectURL(url);
-  } catch {
-    // Ignore revoke failures.
-  }
-}
-
-function collectDroneArtifactIds(
-  taskId: string,
-  drones: readonly DroneRecord[],
-): string[] {
-  const ids = new Set<string>();
-  for (const drone of drones) {
-    if (drone.taskId !== taskId || drone.evidence === null) {
-      continue;
-    }
-    for (const picture of [
-      ...drone.evidence.pictures.before,
-      ...drone.evidence.pictures.after,
-    ]) {
-      if (picture.artifactId.length > 0) {
-        ids.add(picture.artifactId);
-      }
-    }
-  }
-  return Array.from(ids);
 }
 
 interface EvidencePictureListProps {
@@ -1765,46 +1701,8 @@ export default function TasksStage({
     },
     [controlledView, onViewStateChange],
   );
-  const [cardsHistoryOpen, setCardsHistoryOpen] = useState(
-    initialCardsHistoryOpen,
-  );
-  const [dropConfirmOpen, setDropConfirmOpen] = useState(
-    initialDropConfirmOpen,
-  );
-  const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
-  const cardModalReturnFocusRef = useRef<HTMLElement | null>(null);
   const taskModalReturnFocusRef = useRef<HTMLElement | null>(null);
   const rowRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
-  const [timelineEntries, setTimelineEntries] = useState<
-    readonly TaskTimelineEntry[]
-  >([]);
-  const [timelineLoading, setTimelineLoading] = useState(false);
-  const [timelineError, setTimelineError] = useState(false);
-  const [timelineRetryToken, setTimelineRetryToken] = useState(0);
-  const [transcripts, setTranscripts] = useState<
-    Readonly<Record<string, DroneTranscriptState>>
-  >({});
-  const [artifactUrls, setArtifactUrls] = useState<
-    Readonly<Record<string, string>>
-  >({});
-  const [actionPending, setActionPending] = useState(false);
-  const actionPendingRef = useRef(false);
-  const [actionError, setActionError] = useState<TaskRefusalReason | null>(
-    null,
-  );
-  const [settleSummary, setSettleSummary] = useState("");
-  const [dropReason, setDropReason] = useState("");
-  const [steerMessage, setSteerMessage] = useState("");
-  const mountedRef = useRef(true);
-  const timelineRequestRef = useRef(0);
-  const transcriptTokensRef = useRef<Record<string, number>>({});
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
 
   const filterCounts = useMemo(() => {
     const counts: Record<TaskFilter, number> = {
@@ -1845,35 +1743,25 @@ export default function TasksStage({
     [visibleTasks, selectedTaskId],
   );
 
+  const detail = useTaskDetailController({
+    task: selectedTask,
+    allTasks: tasks,
+    drones,
+    dataSource,
+    activeTab,
+    initialCardsHistoryOpen,
+    initialDropConfirmOpen,
+    onAnnounce,
+  });
+  const { clearSelectionState } = detail;
+
   const selectedCard = useMemo(
     () =>
-      selectedCardId === null
+      detail.selectedCardId === null
         ? null
-        : cards.find((card) => card.id === selectedCardId) ?? null,
-    [cards, selectedCardId],
+        : cards.find((card) => card.id === detail.selectedCardId) ?? null,
+    [cards, detail.selectedCardId],
   );
-
-  const selectedSettleGate = useMemo(
-    () =>
-      selectedTask === null
-        ? null
-        : deriveSettleGate(deriveTaskReadiness(selectedTask, tasks, drones)),
-    [selectedTask, tasks, drones],
-  );
-
-  const clearSelectionState = useCallback(() => {
-    timelineRequestRef.current += 1;
-    setSelectedCardId(null);
-    setActionError(null);
-    setSettleSummary("");
-    setDropReason("");
-    setSteerMessage("");
-    setDropConfirmOpen(false);
-    setTimelineEntries([]);
-    setTimelineLoading(false);
-    setTimelineError(false);
-    setTranscripts({});
-  }, []);
 
   useEffect(() => {
     const reconciled = reconcileTaskViewSelection(
@@ -1933,10 +1821,6 @@ export default function TasksStage({
     ],
   );
 
-  useEffect(() => {
-    setSelectedCardId(null);
-  }, [selectedTaskId]);
-
   const handleSelectTask = useCallback(
     (taskId: string) => {
       if (!tasks.some((task) => task.id === taskId)) {
@@ -1960,497 +1844,6 @@ export default function TasksStage({
     clearSelectionState();
     applyViewPatch({ selectedTaskId: null, activeTab: "overview" });
   }, [clearSelectionState, applyViewPatch]);
-
-  const handleOpenCard = useCallback(
-    (cardId: string, trigger: HTMLElement | null) => {
-      cardModalReturnFocusRef.current = trigger;
-      setSelectedCardId(cardId);
-    },
-    [],
-  );
-
-  const handleCloseCardModal = useCallback(() => {
-    setSelectedCardId(null);
-  }, []);
-
-  const handleCardActionComplete = useCallback(() => {
-    setSelectedCardId(null);
-  }, []);
-
-  useEffect(() => {
-    if (selectedTaskId === null || activeTab !== "timeline") {
-      return;
-    }
-    if (dataSource === null) {
-      setTimelineEntries([]);
-      setTimelineLoading(false);
-      setTimelineError(true);
-      return;
-    }
-    let cancelled = false;
-    const requestId = timelineRequestRef.current + 1;
-    timelineRequestRef.current = requestId;
-    setTimelineLoading(true);
-    setTimelineError(false);
-    void (async () => {
-      try {
-        const entries = await dataSource.fetchTaskTimeline(selectedTaskId);
-        if (cancelled || timelineRequestRef.current !== requestId) {
-          return;
-        }
-        setTimelineEntries(entries);
-        setTimelineLoading(false);
-      } catch {
-        if (cancelled || timelineRequestRef.current !== requestId) {
-          return;
-        }
-        setTimelineEntries([]);
-        setTimelineError(true);
-        setTimelineLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedTaskId, activeTab, dataSource, timelineRetryToken]);
-
-  useEffect(() => {
-    if (selectedTaskId === null || dataSource === null) {
-      setArtifactUrls({});
-      return;
-    }
-    const artifactIds = collectDroneArtifactIds(selectedTaskId, drones);
-    if (artifactIds.length === 0) {
-      setArtifactUrls({});
-      return;
-    }
-    let cancelled = false;
-    const createdUrls: string[] = [];
-    setArtifactUrls({});
-    void (async () => {
-      const nextUrls: Record<string, string> = {};
-      await Promise.all(
-        artifactIds.map(async (artifactId) => {
-          try {
-            const payload = await dataSource.fetchArtifact(artifactId);
-            if (cancelled) {
-              return;
-            }
-            const url = createObjectUrlFromPayload(payload);
-            if (url === null) {
-              return;
-            }
-            if (cancelled) {
-              revokeObjectUrl(url);
-              return;
-            }
-            createdUrls.push(url);
-            nextUrls[artifactId] = url;
-          } catch {
-            // Ignore artifact failures; pictures remain unavailable.
-          }
-        }),
-      );
-      if (cancelled) {
-        return;
-      }
-      setArtifactUrls(nextUrls);
-    })();
-    return () => {
-      cancelled = true;
-      for (const url of createdUrls) {
-        revokeObjectUrl(url);
-      }
-    };
-  }, [selectedTaskId, drones, dataSource]);
-
-  const fetchDroneTranscript = useCallback(
-    (droneId: string) => {
-      const source = dataSource;
-      if (source === null) {
-        setTranscripts((previous) => {
-          const current = previous[droneId];
-          return {
-            ...previous,
-            [droneId]: {
-              open: true,
-              loading: false,
-              error: true,
-              entries: current?.entries ?? [],
-              loaded: false,
-            },
-          };
-        });
-        return;
-      }
-      const token = (transcriptTokensRef.current[droneId] ?? 0) + 1;
-      transcriptTokensRef.current[droneId] = token;
-      setTranscripts((previous) => {
-        const current = previous[droneId];
-        return {
-          ...previous,
-          [droneId]: {
-            open: true,
-            loading: true,
-            error: false,
-            entries: current?.entries ?? [],
-            loaded: current?.loaded ?? false,
-          },
-        };
-      });
-      void (async () => {
-        try {
-          const entries = await source.fetchDroneTranscript(droneId);
-          if (
-            !mountedRef.current ||
-            transcriptTokensRef.current[droneId] !== token
-          ) {
-            return;
-          }
-          setTranscripts((previous) => ({
-            ...previous,
-            [droneId]: {
-              open: previous[droneId]?.open ?? true,
-              loading: false,
-              error: false,
-              entries,
-              loaded: true,
-            },
-          }));
-        } catch {
-          if (
-            !mountedRef.current ||
-            transcriptTokensRef.current[droneId] !== token
-          ) {
-            return;
-          }
-          setTranscripts((previous) => ({
-            ...previous,
-            [droneId]: {
-              open: previous[droneId]?.open ?? true,
-              loading: false,
-              error: true,
-              entries: previous[droneId]?.entries ?? [],
-              loaded: false,
-            },
-          }));
-        }
-      })();
-    },
-    [dataSource],
-  );
-
-  const handleTranscriptToggle = useCallback(
-    (droneId: string) => {
-      const current = transcripts[droneId];
-      if (current?.open === true) {
-        setTranscripts((previous) => {
-          const state = previous[droneId] ?? current;
-          return {
-            ...previous,
-            [droneId]: {
-              ...state,
-              open: false,
-            },
-          };
-        });
-        return;
-      }
-      if (current?.loaded === true) {
-        setTranscripts((previous) => {
-          const state = previous[droneId] ?? current;
-          return {
-            ...previous,
-            [droneId]: {
-              ...state,
-              open: true,
-              error: false,
-              loading: false,
-            },
-          };
-        });
-        return;
-      }
-      fetchDroneTranscript(droneId);
-    },
-    [transcripts, fetchDroneTranscript],
-  );
-
-  const handleTranscriptRetry = useCallback(
-    (droneId: string) => {
-      fetchDroneTranscript(droneId);
-    },
-    [fetchDroneTranscript],
-  );
-
-  const handleTimelineRetry = useCallback(() => {
-    setTimelineRetryToken((value) => value + 1);
-  }, []);
-
-  const handleToggleCardsHistory = useCallback(() => {
-    setCardsHistoryOpen((open) => !open);
-  }, []);
-
-  const finishActionSuccess = useCallback(() => {
-    if (!mountedRef.current) {
-      return;
-    }
-    setActionError(null);
-    setSettleSummary("");
-    setDropReason("");
-    setSteerMessage("");
-    setDropConfirmOpen(false);
-  }, []);
-
-  const handleSettleDone = useCallback(() => {
-    if (
-      actionPendingRef.current ||
-      selectedTask === null ||
-      selectedSettleGate === null ||
-      !selectedSettleGate.allowed
-    ) {
-      return;
-    }
-    const title = selectedTask.title;
-    const plan = planSettleTask({
-      task: selectedTask,
-      outcome: "done",
-      summary: settleSummary,
-    });
-    if (plan.kind === "refused") {
-      setActionError(plan.reason);
-      return;
-    }
-    const command = plan.command;
-    if (command.type !== "settle_task") {
-      setActionError("generic");
-      return;
-    }
-    const source = dataSource;
-    if (source === null) {
-      setActionError("generic");
-      return;
-    }
-    actionPendingRef.current = true;
-    setActionPending(true);
-    setActionError(null);
-    void (async () => {
-      try {
-        await source.settleTask(command);
-        finishActionSuccess();
-        if (mountedRef.current) {
-          onAnnounce?.(
-            formatMessage("tasks.announce.settledDone", { title }),
-          );
-        }
-      } catch (error) {
-        if (mountedRef.current) {
-          setActionError(
-            error instanceof TaskCommandError ? error.reason : "generic",
-          );
-        }
-      } finally {
-        actionPendingRef.current = false;
-        if (mountedRef.current) {
-          setActionPending(false);
-        }
-      }
-    })();
-  }, [
-    selectedTask,
-    selectedSettleGate,
-    settleSummary,
-    dataSource,
-    finishActionSuccess,
-    onAnnounce,
-  ]);
-
-  const handleSettleDropped = useCallback(() => {
-    if (
-      actionPendingRef.current ||
-      selectedSettleGate === null ||
-      !selectedSettleGate.allowed
-    ) {
-      return;
-    }
-    setActionError(null);
-    setDropConfirmOpen(true);
-  }, [selectedSettleGate]);
-
-  const handleDropCancel = useCallback(() => {
-    if (actionPendingRef.current) {
-      return;
-    }
-    setDropConfirmOpen(false);
-  }, []);
-
-  const handleDropConfirm = useCallback(() => {
-    if (actionPendingRef.current || selectedTask === null) {
-      return;
-    }
-    if (selectedSettleGate === null || !selectedSettleGate.allowed) {
-      setDropConfirmOpen(false);
-      return;
-    }
-    const title = selectedTask.title;
-    const plan = planSettleTask({
-      task: selectedTask,
-      outcome: "dropped",
-      summary: dropReason,
-    });
-    if (plan.kind === "refused") {
-      setDropConfirmOpen(false);
-      setActionError(plan.reason);
-      return;
-    }
-    const command = plan.command;
-    if (command.type !== "settle_task") {
-      setDropConfirmOpen(false);
-      setActionError("generic");
-      return;
-    }
-    const source = dataSource;
-    if (source === null) {
-      setDropConfirmOpen(false);
-      setActionError("generic");
-      return;
-    }
-    actionPendingRef.current = true;
-    setActionPending(true);
-    setActionError(null);
-    void (async () => {
-      try {
-        await source.settleTask(command);
-        finishActionSuccess();
-        if (mountedRef.current) {
-          onAnnounce?.(
-            formatMessage("tasks.announce.settledDropped", { title }),
-          );
-        }
-      } catch (error) {
-        if (mountedRef.current) {
-          setDropConfirmOpen(false);
-          setActionError(
-            error instanceof TaskCommandError ? error.reason : "generic",
-          );
-        }
-      } finally {
-        actionPendingRef.current = false;
-        if (mountedRef.current) {
-          setActionPending(false);
-        }
-      }
-    })();
-  }, [
-    selectedTask,
-    selectedSettleGate,
-    dropReason,
-    dataSource,
-    finishActionSuccess,
-    onAnnounce,
-  ]);
-
-  const activeDrone =
-    selectedTask === null
-      ? null
-      : getActiveDroneForTask(selectedTask.id, drones);
-
-  const handleSteerSubmit = useCallback(() => {
-    if (actionPendingRef.current) {
-      return;
-    }
-    const title = selectedTask?.title ?? "";
-    const plan = planSteerDrone({
-      drone: activeDrone,
-      message: steerMessage,
-    });
-    if (plan.kind === "refused") {
-      setActionError(plan.reason);
-      return;
-    }
-    const command = plan.command;
-    if (command.type !== "steer_drone") {
-      setActionError("generic");
-      return;
-    }
-    const source = dataSource;
-    if (source === null) {
-      setActionError("generic");
-      return;
-    }
-    actionPendingRef.current = true;
-    setActionPending(true);
-    setActionError(null);
-    void (async () => {
-      try {
-        await source.steerDrone(command);
-        finishActionSuccess();
-        if (mountedRef.current) {
-          onAnnounce?.(
-            formatMessage("tasks.announce.droneSteered", { title }),
-          );
-        }
-      } catch (error) {
-        if (mountedRef.current) {
-          setActionError(
-            error instanceof TaskCommandError ? error.reason : "generic",
-          );
-        }
-      } finally {
-        actionPendingRef.current = false;
-        if (mountedRef.current) {
-          setActionPending(false);
-        }
-      }
-    })();
-  }, [activeDrone, selectedTask, steerMessage, dataSource, finishActionSuccess, onAnnounce]);
-
-  const handleCancelDrone = useCallback(() => {
-    if (actionPendingRef.current) {
-      return;
-    }
-    const title = selectedTask?.title ?? "";
-    const plan = planCancelDrone({ drone: activeDrone });
-    if (plan.kind === "refused") {
-      setActionError(plan.reason);
-      return;
-    }
-    const command = plan.command;
-    if (command.type !== "cancel_drone") {
-      setActionError("generic");
-      return;
-    }
-    const source = dataSource;
-    if (source === null) {
-      setActionError("generic");
-      return;
-    }
-    actionPendingRef.current = true;
-    setActionPending(true);
-    setActionError(null);
-    void (async () => {
-      try {
-        await source.cancelDrone(command);
-        finishActionSuccess();
-        if (mountedRef.current) {
-          onAnnounce?.(
-            formatMessage("tasks.announce.droneCancelled", { title }),
-          );
-        }
-      } catch (error) {
-        if (mountedRef.current) {
-          setActionError(
-            error instanceof TaskCommandError ? error.reason : "generic",
-          );
-        }
-      } finally {
-        actionPendingRef.current = false;
-        if (mountedRef.current) {
-          setActionPending(false);
-        }
-      }
-    })();
-  }, [activeDrone, selectedTask, dataSource, finishActionSuccess, onAnnounce]);
 
   if (error) {
     return (
@@ -2583,36 +1976,36 @@ export default function TasksStage({
           cards={cards}
           projects={projects}
           activeTab={activeTab}
-          timeline={timelineEntries}
-          timelineLoading={timelineLoading}
-          timelineError={timelineError}
-          cardsHistoryOpen={cardsHistoryOpen}
-          transcripts={transcripts}
-          artifactUrls={artifactUrls}
-          actionPending={actionPending}
-          actionError={actionError}
-          settleSummary={settleSummary}
-          dropReason={dropReason}
-          steerMessage={steerMessage}
-          dropConfirmOpen={dropConfirmOpen}
+          timeline={detail.timelineEntries}
+          timelineLoading={detail.timelineLoading}
+          timelineError={detail.timelineError}
+          cardsHistoryOpen={detail.cardsHistoryOpen}
+          transcripts={detail.transcripts}
+          artifactUrls={detail.artifactUrls}
+          actionPending={detail.actionPending}
+          actionError={detail.actionError}
+          settleSummary={detail.settleSummary}
+          dropReason={detail.dropReason}
+          steerMessage={detail.steerMessage}
+          dropConfirmOpen={detail.dropConfirmOpen}
           onClose={handleCloseTask}
           returnFocusRef={taskModalReturnFocusRef}
           onTabChange={handleTabChange}
-          onOpenCard={handleOpenCard}
+          onOpenCard={detail.handleOpenCard}
           onSelectTask={handleSelectTask}
-          onTimelineRetry={handleTimelineRetry}
-          onToggleCardsHistory={handleToggleCardsHistory}
-          onTranscriptToggle={handleTranscriptToggle}
-          onTranscriptRetry={handleTranscriptRetry}
-          onSettleSummaryChange={setSettleSummary}
-          onDropReasonChange={setDropReason}
-          onSteerMessageChange={setSteerMessage}
-          onSettleDone={handleSettleDone}
-          onSettleDropped={handleSettleDropped}
-          onDropCancel={handleDropCancel}
-          onDropConfirm={handleDropConfirm}
-          onSteerSubmit={handleSteerSubmit}
-          onCancelDrone={handleCancelDrone}
+          onTimelineRetry={detail.handleTimelineRetry}
+          onToggleCardsHistory={detail.handleToggleCardsHistory}
+          onTranscriptToggle={detail.handleTranscriptToggle}
+          onTranscriptRetry={detail.handleTranscriptRetry}
+          onSettleSummaryChange={detail.setSettleSummary}
+          onDropReasonChange={detail.setDropReason}
+          onSteerMessageChange={detail.setSteerMessage}
+          onSettleDone={detail.handleSettleDone}
+          onSettleDropped={detail.handleSettleDropped}
+          onDropCancel={detail.handleDropCancel}
+          onDropConfirm={detail.handleDropConfirm}
+          onSteerSubmit={detail.handleSteerSubmit}
+          onCancelDrone={detail.handleCancelDrone}
         />
       ) : null}
       {selectedTask !== null && selectedCard !== null ? (
@@ -2623,8 +2016,8 @@ export default function TasksStage({
           tasks={tasks}
           drones={drones}
           dataSource={cardDataSource}
-          onClose={handleCloseCardModal}
-          returnFocusRef={cardModalReturnFocusRef}
+          onClose={detail.handleCloseCardModal}
+          returnFocusRef={detail.cardModalReturnFocusRef}
           onCardDetail={onCardDetail}
           onCardEffect={onCardEffect}
           onInsertDraft={onInsertDraft}
@@ -2633,7 +2026,7 @@ export default function TasksStage({
           onOpenProject={onOpenProject}
           onOpenTask={onOpenTask}
           onOpenDrone={onOpenDrone}
-          onActionComplete={handleCardActionComplete}
+          onActionComplete={detail.handleCardActionComplete}
         />
       ) : null}
     </>
