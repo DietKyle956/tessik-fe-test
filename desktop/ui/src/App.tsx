@@ -516,8 +516,8 @@ export default function App({
             cardsRef.current,
             resolved.cardId,
           );
-          dispatchShell({ type: "patchCardsView", patch: nextCards });
           dispatchShellWithRail({ type: "navigate", destination: "cards" });
+          dispatchShell({ type: "patchCardsView", patch: nextCards });
           break;
         }
         case "conversation": {

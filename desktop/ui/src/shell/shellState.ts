@@ -4,6 +4,7 @@ import type { CardSnapshot } from "../contract/generated";
 import type { MessageId } from "../generated/messages";
 import type { DroneRecord, TaskRecord } from "../tasks/taskWire";
 import {
+  clearModalSelections,
   createShellViewState,
   patchActivityViewState,
   patchCardsViewState,
@@ -157,15 +158,19 @@ export function reduceShellState(state: ShellState, action: ShellAction): ShellS
       ) {
         return state;
       }
+      const baseViewState =
+        state.view === action.destination
+          ? state.viewState
+          : clearModalSelections(state.viewState);
       return {
         ...state,
         view: action.destination,
         returnDestination: action.destination,
         settingsSection: settings.section,
         viewState:
-          settings === state.viewState.settings
-            ? state.viewState
-            : { ...state.viewState, settings },
+          settings === baseViewState.settings
+            ? baseViewState
+            : { ...baseViewState, settings },
         paletteOpen: false,
       };
     }
@@ -177,6 +182,7 @@ export function reduceShellState(state: ShellState, action: ShellAction): ShellS
         ...state,
         returnDestination: state.view,
         view: "conversation",
+        viewState: clearModalSelections(state.viewState),
         paletteOpen: false,
       };
     }
@@ -191,7 +197,13 @@ export function reduceShellState(state: ShellState, action: ShellAction): ShellS
       if (state.projectFocus === projectFocus) {
         return state;
       }
-      return { ...state, projectFocus };
+      const cleared = clearModalSelections(state.viewState);
+      const tasks = patchTasksViewState(cleared.tasks, {
+        activeTab: "overview",
+      });
+      const viewState =
+        tasks === cleared.tasks ? cleared : { ...cleared, tasks };
+      return { ...state, projectFocus, viewState };
     }
     case "openPalette": {
       if (state.paletteOpen) {

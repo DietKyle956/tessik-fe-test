@@ -121,6 +121,36 @@ class MemoryStorage {
   }
 }
 
+function seedViewSelections(state: ShellState): ShellState {
+  let next = reduceShellState(state, {
+    type: "patchCardsView",
+    patch: {
+      historyMode: true,
+      openSelectedId: "card-open",
+      historySelectedId: "card-history",
+      findOpen: true,
+      findQuery: "needle",
+      findIndex: 2,
+    },
+  });
+  next = reduceShellState(next, {
+    type: "patchTasksView",
+    patch: {
+      filter: "active",
+      selectedTaskId: "task-1",
+      activeTab: "timeline",
+    },
+  });
+  next = reduceShellState(next, {
+    type: "patchActivityView",
+    patch: { selectedEventId: "activity-seq-1" },
+  });
+  return reduceShellState(next, {
+    type: "patchConversationView",
+    patch: { scrollTop: 240, pinnedToBottom: false },
+  });
+}
+
 describe("createShellState", () => {
   test("returns the documented defaults", () => {
     expect(createShellState()).toEqual({
@@ -308,6 +338,61 @@ describe("reduceShellState", () => {
     expect(next.returnDestination).toBe("settings");
   });
 
+  test("openConversation clears modal selections when leaving another view", () => {
+    const state = seedViewSelections(
+      createShellState({ view: "tasks", settingsSection: "providers" }),
+    );
+    const before = state.viewState;
+
+    const next = reduceShellState(state, { type: "openConversation" });
+
+    expect(next.view).toBe("conversation");
+    expect(next.returnDestination).toBe("tasks");
+    expect(next.paletteOpen).toBe(false);
+    expect(next.settingsSection).toBe("providers");
+    expect(next.viewState.cards).toEqual({
+      historyMode: true,
+      openSelectedId: null,
+      historySelectedId: null,
+      findOpen: true,
+      findQuery: "needle",
+      findIndex: 2,
+    });
+    expect(next.viewState.tasks).toEqual({
+      filter: "active",
+      selectedTaskId: null,
+      activeTab: "timeline",
+    });
+    expect(next.viewState.activity).toEqual({ selectedEventId: null });
+    expect(next.viewState.conversation).toBe(before.conversation);
+    expect(next.viewState.settings).toBe(before.settings);
+  });
+
+  test("openConversation keeps modal selections when already in conversation", () => {
+    const inConversation = seedViewSelections(
+      reduceShellState(createShellState({ view: "tasks" }), {
+        type: "openConversation",
+      }),
+    );
+    expect(
+      reduceShellState(inConversation, { type: "openConversation" }),
+    ).toBe(inConversation);
+
+    const paletteOpen = reduceShellState(inConversation, {
+      type: "openPalette",
+    });
+    const closed = reduceShellState(paletteOpen, {
+      type: "openConversation",
+    });
+
+    expect(closed.paletteOpen).toBe(false);
+    expect(closed.viewState).toBe(paletteOpen.viewState);
+    expect(closed.viewState.cards.openSelectedId).toBe("card-open");
+    expect(closed.viewState.cards.historySelectedId).toBe("card-history");
+    expect(closed.viewState.tasks.selectedTaskId).toBe("task-1");
+    expect(closed.viewState.activity.selectedEventId).toBe("activity-seq-1");
+  });
+
   test("closeConversation restores returnDestination", () => {
     const state: ShellState = {
       view: "conversation",
@@ -345,8 +430,89 @@ describe("reduceShellState", () => {
   });
 
   test("setProjectFocus is a no-op reference when normalized focus is unchanged", () => {
-    const state = createShellState({ projectFocus: "Alpha" });
-    expect(reduceShellState(state, { type: "setProjectFocus", projectId: " Alpha " })).toBe(state);
+    const state = seedViewSelections(createShellState({ projectFocus: "Alpha" }));
+    const next = reduceShellState(state, {
+      type: "setProjectFocus",
+      projectId: " Alpha ",
+    });
+    expect(next).toBe(state);
+    expect(next.viewState.cards.openSelectedId).toBe("card-open");
+    expect(next.viewState.cards.historySelectedId).toBe("card-history");
+    expect(next.viewState.tasks.selectedTaskId).toBe("task-1");
+    expect(next.viewState.activity.selectedEventId).toBe("activity-seq-1");
+  });
+
+  test("setProjectFocus clears modal selections and resets the task tab while preserving view preferences", () => {
+    const state = seedViewSelections(
+      createShellState({
+        view: "tasks",
+        projectFocus: "p1",
+        settingsSection: "providers",
+      }),
+    );
+    const before = state.viewState;
+
+    const focused = reduceShellState(state, {
+      type: "setProjectFocus",
+      projectId: "  p2  ",
+    });
+
+    expect(focused.projectFocus).toBe("p2");
+    expect(focused.settingsSection).toBe("providers");
+    expect(focused.viewState.cards).toEqual({
+      historyMode: true,
+      openSelectedId: null,
+      historySelectedId: null,
+      findOpen: true,
+      findQuery: "needle",
+      findIndex: 2,
+    });
+    expect(focused.viewState.tasks).toEqual({
+      filter: "active",
+      selectedTaskId: null,
+      activeTab: "overview",
+    });
+    expect(focused.viewState.activity).toEqual({ selectedEventId: null });
+    expect(focused.viewState.conversation).toBe(before.conversation);
+    expect(focused.viewState.settings).toBe(before.settings);
+  });
+
+  test("clearing project focus clears modal selections with the same reconciliation", () => {
+    const state = seedViewSelections(
+      createShellState({ view: "tasks", projectFocus: "p1" }),
+    );
+
+    const cleared = reduceShellState(state, {
+      type: "setProjectFocus",
+      projectId: null,
+    });
+
+    expect(cleared.projectFocus).toBeNull();
+    expect(cleared.viewState.cards.openSelectedId).toBeNull();
+    expect(cleared.viewState.cards.historySelectedId).toBeNull();
+    expect(cleared.viewState.cards.historyMode).toBe(true);
+    expect(cleared.viewState.tasks).toEqual({
+      filter: "active",
+      selectedTaskId: null,
+      activeTab: "overview",
+    });
+    expect(cleared.viewState.activity.selectedEventId).toBeNull();
+  });
+
+  test("setProjectFocus preserves slice references when no selection needs clearing", () => {
+    const state = createShellState({ view: "tasks", projectFocus: "p1" });
+
+    const focused = reduceShellState(state, {
+      type: "setProjectFocus",
+      projectId: "p2",
+    });
+
+    expect(focused.projectFocus).toBe("p2");
+    expect(focused.viewState.cards).toBe(state.viewState.cards);
+    expect(focused.viewState.tasks).toBe(state.viewState.tasks);
+    expect(focused.viewState.activity).toBe(state.viewState.activity);
+    expect(focused.viewState.conversation).toBe(state.viewState.conversation);
+    expect(focused.viewState.settings).toBe(state.viewState.settings);
   });
 
   test("openPalette, closePalette and togglePalette transition palette state", () => {
@@ -638,88 +804,173 @@ describe("reduceShellState", () => {
     expect(next).toBe(state);
   });
 
-  test("preserves per-destination view state slices across destination switches", () => {
-    let state = createShellState();
-    state = reduceShellState(state, {
-      type: "patchCardsView",
-      patch: {
-        historyMode: true,
-        openSelectedId: "card-open",
-        historySelectedId: "card-history",
-        findOpen: true,
-        findQuery: "needle",
-        findIndex: 2,
-      },
-    });
-    state = reduceShellState(state, {
-      type: "patchTasksView",
-      patch: {
-        filter: "active",
-        selectedTaskId: "task-1",
-        activeTab: "timeline",
-      },
-    });
-    state = reduceShellState(state, {
-      type: "patchConversationView",
-      patch: { scrollTop: 240, pinnedToBottom: false },
-    });
+  test("destination switches clear modal selections while preserving view preferences", () => {
+    const seeded = seedViewSelections(
+      createShellState({ settingsSection: "providers" }),
+    );
+    const conversation = seeded.viewState.conversation;
+    const settings = seeded.viewState.settings;
 
-    const viewStateBeforeNavigate = state.viewState;
-
-    for (const destination of ["cards", "tasks", "activity"] as const) {
-      state = reduceShellState(state, { type: "navigate", destination });
-      expect(state.view).toBe(destination);
-      expect(state.viewState.cards).toBe(viewStateBeforeNavigate.cards);
-      expect(state.viewState.tasks).toBe(viewStateBeforeNavigate.tasks);
-      expect(state.viewState.conversation).toBe(
-        viewStateBeforeNavigate.conversation,
-      );
-    }
-
-    state = reduceShellState(state, {
+    const tasks = reduceShellState(seeded, {
       type: "navigate",
-      destination: "settings",
-      settingsSection: "providers",
+      destination: "tasks",
     });
-    expect(state.view).toBe("settings");
-    expect(state.settingsSection).toBe("providers");
-    expect(state.viewState.settings).toEqual({ section: "providers" });
-    expect(state.viewState.cards).toBe(viewStateBeforeNavigate.cards);
-    expect(state.viewState.tasks).toBe(viewStateBeforeNavigate.tasks);
-    expect(state.viewState.conversation).toBe(
-      viewStateBeforeNavigate.conversation,
-    );
-
-    state = reduceShellState(state, { type: "openConversation" });
-    expect(state.view).toBe("conversation");
-    expect(state.returnDestination).toBe("settings");
-    expect(state.viewState.cards).toBe(viewStateBeforeNavigate.cards);
-    expect(state.viewState.tasks).toBe(viewStateBeforeNavigate.tasks);
-    expect(state.viewState.conversation).toBe(
-      viewStateBeforeNavigate.conversation,
-    );
-
-    state = reduceShellState(state, { type: "navigate", destination: "cards" });
-    expect(state.view).toBe("cards");
-    expect(state.settingsSection).toBe("providers");
-    expect(state.viewState.settings).toEqual({ section: "providers" });
-    expect(state.viewState.cards).toEqual({
+    expect(tasks.view).toBe("tasks");
+    expect(tasks.returnDestination).toBe("tasks");
+    expect(tasks.settingsSection).toBe("providers");
+    expect(tasks.viewState.cards).toEqual({
       historyMode: true,
-      openSelectedId: "card-open",
-      historySelectedId: "card-history",
+      openSelectedId: null,
+      historySelectedId: null,
       findOpen: true,
       findQuery: "needle",
       findIndex: 2,
     });
-    expect(state.viewState.tasks).toEqual({
+    expect(tasks.viewState.tasks).toEqual({
       filter: "active",
-      selectedTaskId: "task-1",
+      selectedTaskId: null,
       activeTab: "timeline",
     });
-    expect(state.viewState.conversation).toEqual({
-      scrollTop: 240,
-      pinnedToBottom: false,
+    expect(tasks.viewState.activity).toEqual({ selectedEventId: null });
+    expect(tasks.viewState.conversation).toBe(conversation);
+    expect(tasks.viewState.settings).toBe(settings);
+
+    const activity = reduceShellState(seedViewSelections(tasks), {
+      type: "navigate",
+      destination: "activity",
     });
+    expect(activity.view).toBe("activity");
+    expect(activity.viewState.cards.openSelectedId).toBeNull();
+    expect(activity.viewState.cards.historySelectedId).toBeNull();
+    expect(activity.viewState.cards.historyMode).toBe(true);
+    expect(activity.viewState.cards.findOpen).toBe(true);
+    expect(activity.viewState.cards.findQuery).toBe("needle");
+    expect(activity.viewState.cards.findIndex).toBe(2);
+    expect(activity.viewState.tasks).toEqual({
+      filter: "active",
+      selectedTaskId: null,
+      activeTab: "timeline",
+    });
+    expect(activity.viewState.activity).toEqual({ selectedEventId: null });
+    expect(activity.viewState.conversation).toBe(conversation);
+    expect(activity.viewState.settings).toBe(settings);
+
+    const settingsView = reduceShellState(seedViewSelections(activity), {
+      type: "navigate",
+      destination: "settings",
+    });
+    expect(settingsView.view).toBe("settings");
+    expect(settingsView.settingsSection).toBe("providers");
+    expect(settingsView.viewState.cards.openSelectedId).toBeNull();
+    expect(settingsView.viewState.cards.historySelectedId).toBeNull();
+    expect(settingsView.viewState.tasks.selectedTaskId).toBeNull();
+    expect(settingsView.viewState.activity.selectedEventId).toBeNull();
+    expect(settingsView.viewState.conversation).toBe(conversation);
+    expect(settingsView.viewState.settings).toBe(settings);
+
+    const cards = reduceShellState(seedViewSelections(settingsView), {
+      type: "navigate",
+      destination: "cards",
+    });
+    expect(cards.view).toBe("cards");
+    expect(cards.settingsSection).toBe("providers");
+    expect(cards.viewState.cards).toEqual({
+      historyMode: true,
+      openSelectedId: null,
+      historySelectedId: null,
+      findOpen: true,
+      findQuery: "needle",
+      findIndex: 2,
+    });
+    expect(cards.viewState.tasks).toEqual({
+      filter: "active",
+      selectedTaskId: null,
+      activeTab: "timeline",
+    });
+    expect(cards.viewState.activity).toEqual({ selectedEventId: null });
+    expect(cards.viewState.conversation).toBe(conversation);
+    expect(cards.viewState.settings).toBe(settings);
+  });
+
+  test("navigate to settings with a new section clears modal selections", () => {
+    const state = seedViewSelections(createShellState());
+
+    const next = reduceShellState(state, {
+      type: "navigate",
+      destination: "settings",
+      settingsSection: "providers",
+    });
+
+    expect(next.view).toBe("settings");
+    expect(next.settingsSection).toBe("providers");
+    expect(next.viewState.settings).toEqual({ section: "providers" });
+    expect(next.viewState.cards.openSelectedId).toBeNull();
+    expect(next.viewState.cards.historySelectedId).toBeNull();
+    expect(next.viewState.cards.findQuery).toBe("needle");
+    expect(next.viewState.tasks).toEqual({
+      filter: "active",
+      selectedTaskId: null,
+      activeTab: "timeline",
+    });
+    expect(next.viewState.activity).toEqual({ selectedEventId: null });
+  });
+
+  test("same-destination navigate keeps modal selections and reference stability", () => {
+    const state = seedViewSelections(createShellState({ view: "tasks" }));
+
+    expect(
+      reduceShellState(state, { type: "navigate", destination: "tasks" }),
+    ).toBe(state);
+    expect(state.viewState.cards.openSelectedId).toBe("card-open");
+    expect(state.viewState.cards.historySelectedId).toBe("card-history");
+    expect(state.viewState.tasks.selectedTaskId).toBe("task-1");
+    expect(state.viewState.activity.selectedEventId).toBe("activity-seq-1");
+  });
+
+  test("same-destination navigate closes an open palette without clearing selections", () => {
+    const state = seedViewSelections(createShellState({ view: "tasks" }));
+    const paletteOpen = reduceShellState(state, { type: "openPalette" });
+
+    const next = reduceShellState(paletteOpen, {
+      type: "navigate",
+      destination: "tasks",
+    });
+
+    expect(next).not.toBe(paletteOpen);
+    expect(next.paletteOpen).toBe(false);
+    expect(next.viewState).toBe(paletteOpen.viewState);
+    expect(next.viewState.cards.openSelectedId).toBe("card-open");
+    expect(next.viewState.tasks.selectedTaskId).toBe("task-1");
+    expect(next.viewState.activity.selectedEventId).toBe("activity-seq-1");
+  });
+
+  test("settings section changes on the settings destination keep modal selections", () => {
+    const settingsState = seedViewSelections(
+      reduceShellState(createShellState(), {
+        type: "navigate",
+        destination: "settings",
+        settingsSection: "providers",
+      }),
+    );
+    const before = settingsState.viewState;
+
+    const next = reduceShellState(settingsState, {
+      type: "navigate",
+      destination: "settings",
+      settingsSection: "devices",
+    });
+
+    expect(next.view).toBe("settings");
+    expect(next.settingsSection).toBe("devices");
+    expect(next.viewState.settings).toEqual({ section: "devices" });
+    expect(next.viewState.cards).toBe(before.cards);
+    expect(next.viewState.tasks).toBe(before.tasks);
+    expect(next.viewState.activity).toBe(before.activity);
+    expect(next.viewState.conversation).toBe(before.conversation);
+    expect(next.viewState.cards.openSelectedId).toBe("card-open");
+    expect(next.viewState.cards.historySelectedId).toBe("card-history");
+    expect(next.viewState.tasks.selectedTaskId).toBe("task-1");
+    expect(next.viewState.activity.selectedEventId).toBe("activity-seq-1");
   });
 
   test("does not mutate the input state", () => {

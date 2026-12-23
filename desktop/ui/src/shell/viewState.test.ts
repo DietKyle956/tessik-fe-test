@@ -357,6 +357,87 @@ describe("reconcileCardsViewState", () => {
     expect(next).toBe(state);
   });
 
+  test("keeps null selections null in history mode when cards are present", () => {
+    const open = makeCard({
+      id: "open-a",
+      createdAt: "2026-12-16T00:00:00.000Z",
+    });
+    const history = makeCard({
+      id: "hist-a",
+      status: CardStatus.Answered,
+      answeredAt: "2026-12-16T00:00:00.000Z",
+    });
+    const state: CardsViewState = {
+      ...DEFAULT_CARDS_VIEW_STATE,
+      historyMode: true,
+    };
+
+    const next = reconcileCardsViewState(state, [open, history]);
+
+    expect(next.historyMode).toBe(true);
+    expect(next.openSelectedId).toBeNull();
+    expect(next.historySelectedId).toBeNull();
+    expect(next).toBe(state);
+  });
+
+  test("preserves a valid history selection when a new open card arrives", () => {
+    const history = makeCard({
+      id: "hist-a",
+      status: CardStatus.Answered,
+      answeredAt: "2026-12-16T00:00:00.000Z",
+    });
+    const newlyArrivedOpen = makeCard({
+      id: "open-new",
+      createdAt: "2026-12-17T00:00:00.000Z",
+    });
+    const state: CardsViewState = {
+      ...DEFAULT_CARDS_VIEW_STATE,
+      historyMode: true,
+      historySelectedId: "hist-a",
+    };
+
+    const next = reconcileCardsViewState(state, [
+      newlyArrivedOpen,
+      history,
+    ]);
+
+    expect(next).toBe(state);
+    expect(next.historyMode).toBe(true);
+    expect(next.historySelectedId).toBe("hist-a");
+    expect(next.openSelectedId).toBeNull();
+  });
+
+  test("reconciles a removed selected history card to the first remaining card or null", () => {
+    const histNew = makeCard({
+      id: "hist-new",
+      status: CardStatus.Answered,
+      answeredAt: "2026-12-16T00:00:00.000Z",
+    });
+    const histOld = makeCard({
+      id: "hist-old",
+      status: CardStatus.Answered,
+      answeredAt: "2026-12-15T00:00:00.000Z",
+    });
+    const state: CardsViewState = {
+      ...DEFAULT_CARDS_VIEW_STATE,
+      historyMode: true,
+      historySelectedId: "hist-old",
+    };
+
+    const present = reconcileCardsViewState(state, [histNew, histOld]);
+    expect(present).toBe(state);
+    expect(present.historySelectedId).toBe("hist-old");
+
+    const removed = reconcileCardsViewState(state, [histNew]);
+    expect(removed.historyMode).toBe(true);
+    expect(removed.historySelectedId).toBe("hist-new");
+    expect(removed.openSelectedId).toBeNull();
+
+    const emptied = reconcileCardsViewState(state, []);
+    expect(emptied.historySelectedId).toBeNull();
+    expect(emptied.openSelectedId).toBeNull();
+  });
+
   test("falls back to the first id of a queue and clears ids for empty queues", () => {
     const openA = makeCard({
       id: "open-a",
@@ -572,6 +653,107 @@ describe("reconcileShellViewState", () => {
     expect(next.cards).toBe(view.cards);
     expect(next.tasks).toBe(view.tasks);
   });
+
+  test("project focus clears out-of-scope task and activity selections while keeping global card selections", () => {
+    const tasks = [
+      makeTask({ id: "t1", projectId: "p1" }),
+      makeTask({ id: "t2", projectId: "p2" }),
+    ];
+    const events = [
+      makeActivityEvent({ seq: 1, projectId: "p1", taskId: "t1" }),
+      makeActivityEvent({ seq: 2, projectId: "p2", taskId: "t2" }),
+    ];
+    const openCard = makeCard({ id: "open-a" });
+    const view = {
+      ...createShellViewState(),
+      cards: {
+        ...DEFAULT_CARDS_VIEW_STATE,
+        historyMode: true,
+        openSelectedId: "open-a",
+        findOpen: true,
+        findQuery: "needle",
+        findIndex: 2,
+      },
+      tasks: {
+        filter: "active" as const,
+        selectedTaskId: "t2",
+        activeTab: "timeline" as const,
+      },
+      activity: { selectedEventId: "activity-seq-2" },
+    };
+
+    const next = reconcileShellViewState(view, {
+      events,
+      cards: [openCard],
+      tasks,
+      drones: [],
+      projectFocus: "p1",
+    });
+
+    expect(next.tasks).toEqual({
+      filter: "active",
+      selectedTaskId: null,
+      activeTab: "overview",
+    });
+    expect(next.activity).toEqual({ selectedEventId: null });
+    expect(next.cards).toBe(view.cards);
+    expect(next.cards.openSelectedId).toBe("open-a");
+    expect(next.cards.historyMode).toBe(true);
+    expect(next.cards.findOpen).toBe(true);
+    expect(next.cards.findQuery).toBe("needle");
+    expect(next.cards.findIndex).toBe(2);
+    expect(next.conversation).toBe(view.conversation);
+    expect(next.settings).toBe(view.settings);
+  });
+
+  test("reconciles card selections that are no longer in their queue", () => {
+    const openA = makeCard({
+      id: "open-a",
+      createdAt: "2026-12-16T00:00:00.000Z",
+    });
+    const openB = makeCard({
+      id: "open-b",
+      createdAt: "2026-12-15T00:00:00.000Z",
+    });
+    const view = {
+      ...createShellViewState(),
+      cards: {
+        ...DEFAULT_CARDS_VIEW_STATE,
+        openSelectedId: "missing",
+      },
+    };
+
+    const next = reconcileShellViewState(view, {
+      events: [],
+      cards: [openA, openB],
+      tasks: [],
+      drones: [],
+      projectFocus: null,
+    });
+    expect(next.cards.openSelectedId).toBe("open-b");
+
+    const selectedA = {
+      ...view,
+      cards: { ...DEFAULT_CARDS_VIEW_STATE, openSelectedId: "open-a" },
+    };
+    const withoutA = reconcileShellViewState(selectedA, {
+      events: [],
+      cards: [openB],
+      tasks: [],
+      drones: [],
+      projectFocus: null,
+    });
+    expect(withoutA.cards.openSelectedId).toBe("open-b");
+
+    const empty = reconcileShellViewState(selectedA, {
+      events: [],
+      cards: [],
+      tasks: [],
+      drones: [],
+      projectFocus: null,
+    });
+    expect(empty.cards.openSelectedId).toBeNull();
+  });
 });
 
 describe("applyCardNavigationToViewState", () => {
@@ -583,7 +765,7 @@ describe("applyCardNavigationToViewState", () => {
   });
   const cards = [open, history];
 
-  test("selects an open card and leaves find state intact", () => {
+  test("selects an open card, clears history selection and leaves find state intact", () => {
     const view: CardsViewState = {
       ...DEFAULT_CARDS_VIEW_STATE,
       historyMode: true,
@@ -595,26 +777,55 @@ describe("applyCardNavigationToViewState", () => {
     const next = applyCardNavigationToViewState(view, cards, "open-1");
     expect(next.historyMode).toBe(false);
     expect(next.openSelectedId).toBe("open-1");
+    expect(next.historySelectedId).toBeNull();
     expect(next.findOpen).toBe(true);
     expect(next.findQuery).toBe("query");
     expect(next.findIndex).toBe(3);
   });
 
-  test("selects a history card", () => {
-    const next = applyCardNavigationToViewState(
-      { ...DEFAULT_CARDS_VIEW_STATE },
-      cards,
-      "hist-1",
-    );
+  test("selects a history card, clears open selection and leaves find state intact", () => {
+    const view: CardsViewState = {
+      ...DEFAULT_CARDS_VIEW_STATE,
+      openSelectedId: "open-1",
+      findOpen: true,
+      findQuery: "query",
+      findIndex: 1,
+    };
+    const next = applyCardNavigationToViewState(view, cards, "hist-1");
     expect(next.historyMode).toBe(true);
     expect(next.historySelectedId).toBe("hist-1");
+    expect(next.openSelectedId).toBeNull();
+    expect(next.findOpen).toBe(true);
+    expect(next.findQuery).toBe("query");
+    expect(next.findIndex).toBe(1);
   });
 
   test("returns the same reference for unknown cards or no-op navigation", () => {
     const view = { ...DEFAULT_CARDS_VIEW_STATE };
     expect(applyCardNavigationToViewState(view, cards, "missing")).toBe(view);
+
+    const populated: CardsViewState = {
+      ...DEFAULT_CARDS_VIEW_STATE,
+      historyMode: true,
+      openSelectedId: "open-1",
+      historySelectedId: "hist-1",
+    };
+    expect(applyCardNavigationToViewState(populated, cards, "missing")).toBe(
+      populated,
+    );
+
     const openView = applyCardNavigationToViewState(view, cards, "open-1");
-    expect(applyCardNavigationToViewState(openView, cards, "open-1")).toBe(openView);
+    expect(applyCardNavigationToViewState(openView, cards, "open-1")).toBe(
+      openView,
+    );
+    const historyView = applyCardNavigationToViewState(
+      view,
+      cards,
+      "hist-1",
+    );
+    expect(applyCardNavigationToViewState(historyView, cards, "hist-1")).toBe(
+      historyView,
+    );
   });
 });
 

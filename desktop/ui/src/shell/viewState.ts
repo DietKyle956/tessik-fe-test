@@ -418,6 +418,31 @@ export function reconcileShellViewState(
   };
 }
 
+export function clearModalSelections(view: ShellViewState): ShellViewState {
+  const cards = patchCardsViewState(view.cards, {
+    openSelectedId: null,
+    historySelectedId: null,
+  });
+  const tasks = patchTasksViewState(view.tasks, { selectedTaskId: null });
+  const activity = patchActivityViewState(view.activity, {
+    selectedEventId: null,
+  });
+  if (
+    cards === view.cards &&
+    tasks === view.tasks &&
+    activity === view.activity
+  ) {
+    return view;
+  }
+  return {
+    cards,
+    tasks,
+    activity,
+    conversation: view.conversation,
+    settings: view.settings,
+  };
+}
+
 export function applyCardNavigationToViewState(
   view: CardsViewState,
   cards: readonly CardSnapshot[],
@@ -427,12 +452,14 @@ export function applyCardNavigationToViewState(
     return patchCardsViewState(view, {
       historyMode: false,
       openSelectedId: cardId,
+      historySelectedId: null,
     });
   }
   if (orderHistoryCards(cards).some((card) => card.id === cardId)) {
     return patchCardsViewState(view, {
       historyMode: true,
       historySelectedId: cardId,
+      openSelectedId: null,
     });
   }
   return view;

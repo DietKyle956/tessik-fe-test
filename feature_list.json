@@ -1292,15 +1292,18 @@
       "area": "shell",
       "title": "Close detail modals and reconcile selection on destination and Project focus changes",
       "user_visible_behavior": "Switching away from Cards, Tasks, or Activity closes any open detail modal and clears its selection, while each destination keeps its history mode, Find query, task filter, and active tab when the Citizen returns, so a stale modal never reopens. Changing Project focus while a Card, Task, or Activity modal is open closes the modal and reconciles selection when the selected item leaves scope, and history-mode Card selection stays valid as Cards arrive. The global all-Projects Cards cue and existing scope rules are unchanged.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Add pure shell and view-state reducer tests for destination-change modal clearing with per-destination view state preserved, Project focus reconciliation closing modals for out-of-scope Card, Task, and Activity selections, and history-mode Card arrival reconciliation keeping modal visibility aligned with valid selection.",
         "Update navigation browser coverage to switch destinations while a Card, Task, or Activity modal is open and assert the modal closes, selection clears, per-destination history, Find, filter, and tab state persist, and returning does not reopen a stale modal.",
         "Verify changing Project focus while each modal kind is open closes the modal and reconciles the selection against the new scope while Cards stay global with the existing all-Projects cue.",
         "Run ./init.sh with drift checks, strict TypeScript, Bun tests, and the built-UI browser suite passing with clean axe scans and zero console or page errors."
       ],
-      "evidence": [],
-      "notes": "Blocked by: fe-055 (Make the Cards rail a docked list with a shared Card detail modal), fe-057 (Make the Tasks rail a list and open Task detail in the shared modal), and fe-058 (Make every Activity row open an Activity event modal with nested Task and Card targets). Source: spec/2026-12-23-docked-content-rail-and-detail-modal.md (shared detail modal visibility and reconciliation)."
+      "evidence": [
+        "[2026-12-23T17:41:14Z] drift checks green (tokens/messages/bridge 6222f5067de66bfbf75117968d11268efe50c261b20075cac8795fad2f654b95/contract mirror 80 files); strict tsc --noEmit exit 0; 1484 Bun tests pass / 0 fail across 69 files (364907 expect calls); built-UI browser suite 3762/3762 checks across 20 suites with clean axe scans and zero console/page errors; navigation suite 309/309.",
+        "[2026-12-23T17:41:14Z] Destination switches (navigate/openConversation) clear Cards open/history, Task, and Activity modal selections while preserving cards historyMode/find query/index, task filter/activeTab, conversation, and settings; setProjectFocus clears all modal selections, resets task activeTab, and preserves other view state; reconcileViewState keeps Cards global while clearing out-of-scope Tasks/Activity; history-mode Card arrival preserves valid selection and keeps null selections closed; navigateToTarget card deep links navigate before patching selection and card chip deep links still open target modals."
+      ],
+      "notes": "Blocked by: fe-055 (Make the Cards rail a docked list with a shared Card detail modal), fe-057 (Make the Tasks rail a list and open Task detail in the shared modal), and fe-058 (Make every Activity row open an Activity event modal with nested Task and Card targets). Source: spec/2026-12-23-docked-content-rail-and-detail-modal.md (shared detail modal visibility and reconciliation).\n[2026-12-23T17:34:53Z] Starting fe-059: destination/Project-focus modal clearing and reconciliation."
     },
     {
       "id": "fe-060",
