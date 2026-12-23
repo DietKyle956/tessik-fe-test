@@ -1596,7 +1596,7 @@ export const navigationSuite: BrowserSuite = {
         await page.locator("[data-card-find-input]").first().fill("again");
         checker.check(
           "preferences-load: find query produces match",
-          await waitForText(page, "[data-find-count]", "1 of 1"),
+          await waitForText(page, "[data-find-count]", "1 of 2"),
         );
         await page
           .locator('button[data-shell-destination="tasks"]')

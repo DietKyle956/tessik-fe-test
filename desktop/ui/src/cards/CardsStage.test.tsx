@@ -11,8 +11,8 @@ import { formatMessage, getMessage } from "../generated/messages";
 import type { ProjectOption } from "../shell/shellData";
 import type { DroneRecord, TaskRecord } from "../tasks/taskWire";
 import type { CardEvidence, CardMessage } from "./cardWire";
+import { buildCardFindModel } from "./cardFind";
 import {
-  findTextRanges,
   planCardAction,
   planCardWithdraw,
 } from "./cardModel";
@@ -906,7 +906,13 @@ describe("CardHostChrome find and expand display", () => {
   test("keeps host find counts and renders inline and expanded bodies in frames", () => {
     const card = makeCard({ id: "dec-1", title: "Searchable card" });
     const body = "alpha beta gamma beta";
-    const ranges = findTextRanges(body, "beta");
+    const matches = buildCardFindModel({
+      card,
+      body,
+      evidence: null,
+      messages: [],
+      query: "beta",
+    }).matches;
     const html = renderToStaticMarkup(
       <CardHostChrome
         card={card}
@@ -914,7 +920,7 @@ describe("CardHostChrome find and expand display", () => {
         find={{
           open: true,
           query: "beta",
-          ranges,
+          matches,
           currentIndex: 1,
         }}
         expanded={true}
@@ -930,10 +936,11 @@ describe("CardHostChrome find and expand display", () => {
       `aria-label="${getMessage("cards.find.label")}"`,
     );
     expect(html).toContain('data-card-find-input=""');
+    expect(matches).toHaveLength(2);
     expect(html).toContain(
       formatMessage("cards.find.count", {
         current: 2,
-        total: ranges.length,
+        total: matches.length,
       }),
     );
     expect(html).toContain('data-find-count=""');
@@ -963,6 +970,196 @@ describe("CardHostChrome find and expand display", () => {
     expect(expandedOverlay).toContain('data-frame-vehicle="srcdoc"');
     expect(expandedOverlay).toContain(getMessage("cards.expanded.title"));
     expect(expandedOverlay).not.toContain(body);
+  });
+
+  test("highlights evidence, checks, and replies with the current match marked", () => {
+    const card = makeCard({ id: "dec-1", title: "Searchable card" });
+    const evidence: CardEvidence = {
+      ...makeEvidence(),
+      whatChanged: "Beta changed the parser",
+      checks: [
+        { name: "beta check", status: "passed", summary: "beta summary" },
+        { name: "lint", status: "failed" },
+      ],
+    };
+    const messages: readonly CardMessage[] = [
+      {
+        id: "m1",
+        cardId: "dec-1",
+        author: CardAuthor.Mind,
+        body: "beta reply body",
+        createdAt: "2026-12-16T11:00:00.000Z",
+      },
+    ];
+    const query = "beta";
+    const matches = buildCardFindModel({
+      card,
+      body: "Body without the term",
+      evidence,
+      messages,
+      query,
+    }).matches;
+    expect(matches.map((match) => match.fieldKey)).toEqual([
+      "evidence:whatChanged:value",
+      "checks:0:name",
+      "checks:0:summary",
+      "replies:0:body",
+    ]);
+    const html = renderToStaticMarkup(
+      <CardHostChrome
+        card={card}
+        evidence={evidence}
+        revision={makeRevision({ body: "Body without the term" })}
+        messages={messages}
+        find={{
+          open: true,
+          query,
+          matches,
+          currentIndex: 2,
+        }}
+      />,
+    );
+
+    expect(html).toContain(
+      formatMessage("cards.find.count", {
+        current: 3,
+        total: matches.length,
+      }),
+    );
+    expect(html).not.toContain(getMessage("cards.find.none"));
+    expect(html).toContain(
+      '<mark class="card-find-match" data-find-region="evidence" data-find-match-index="0">Beta</mark>',
+    );
+    expect(html).toContain(
+      '<mark class="card-find-match" data-find-region="checks" data-find-match-index="1">beta</mark>',
+    );
+    expect(html).toContain(
+      '<mark class="card-find-match" data-find-region="checks" data-find-match-index="2" data-find-current="">beta</mark>',
+    );
+    expect(html).toContain(
+      '<mark class="card-find-match" data-find-region="replies" data-find-match-index="3">beta</mark>',
+    );
+    expect(html.match(/data-find-current=""/g) ?? []).toHaveLength(1);
+  });
+
+  test("highlights title and metadata matches", () => {
+    const card = makeCard({
+      id: "dec-1",
+      title: "Alpha parser decision",
+      projectId: "p1",
+      taskId: "t1",
+      droneId: "d1",
+      sessionId: "sess-1",
+    });
+    const tasks: readonly TaskRecord[] = [makeTask({ id: "t1" })];
+    const drones: readonly DroneRecord[] = [
+      makeDrone({ id: "d1", taskId: "t1" }),
+    ];
+    const messages: readonly CardMessage[] = [];
+    const query = "alpha";
+    const matches = buildCardFindModel({
+      card,
+      body: "",
+      evidence: null,
+      messages,
+      projects: PROJECTS,
+      tasks,
+      drones,
+      query,
+    }).matches;
+    expect(matches.map((match) => match.fieldKey)).toEqual([
+      "title",
+      "meta:project",
+    ]);
+    const html = renderToStaticMarkup(
+      <CardHostChrome
+        card={card}
+        projects={PROJECTS}
+        tasks={tasks}
+        drones={drones}
+        messages={messages}
+        revision={makeRevision({ body: "" })}
+        find={{
+          open: true,
+          query,
+          matches,
+          currentIndex: 0,
+        }}
+      />,
+    );
+
+    expect(html).toContain(
+      '<mark class="card-find-match" data-find-region="title" data-find-match-index="0" data-find-current="">Alpha</mark>',
+    );
+    expect(html).toContain(
+      '<mark class="card-find-match" data-find-region="meta" data-find-match-index="1">Alpha</mark>',
+    );
+    expect(html.match(/data-find-current=""/g) ?? []).toHaveLength(1);
+  });
+
+  test("shows the no-match copy for a non-empty query without matches", () => {
+    const card = makeCard({ id: "dec-1", title: "Parser decision" });
+    const matches = buildCardFindModel({
+      card,
+      body: "",
+      evidence: null,
+      messages: [],
+      query: "zzz",
+    }).matches;
+    const html = renderToStaticMarkup(
+      <CardHostChrome
+        card={card}
+        revision={makeRevision({ body: "" })}
+        find={{
+          open: true,
+          query: "zzz",
+          matches,
+          currentIndex: 0,
+        }}
+      />,
+    );
+
+    expect(matches).toEqual([]);
+    expect(html).toContain(getMessage("cards.find.none"));
+    expect(html).not.toContain('class="card-find-match"');
+    expect(html).not.toContain('data-find-current=""');
+  });
+
+  test("clamps the current find index to the available matches", () => {
+    const card = makeCard({ id: "dec-1", title: "Beta card" });
+    const query = "beta";
+    const matches = buildCardFindModel({
+      card,
+      body: "No hits here",
+      evidence: null,
+      messages: [],
+      query,
+    }).matches;
+    expect(matches).toHaveLength(1);
+    const html = renderToStaticMarkup(
+      <CardHostChrome
+        card={card}
+        revision={makeRevision({ body: "No hits here" })}
+        find={{
+          open: true,
+          query,
+          matches,
+          currentIndex: 9,
+        }}
+      />,
+    );
+
+    expect(html).toContain(
+      formatMessage("cards.find.count", {
+        current: 1,
+        total: matches.length,
+      }),
+    );
+    expect(html).toContain(
+      '<mark class="card-find-match" data-find-region="title" data-find-match-index="0" data-find-current="">Beta</mark>',
+    );
+    expect(html).not.toContain('data-find-region="body"');
+    expect(html.match(/data-find-current=""/g) ?? []).toHaveLength(1);
   });
 
   test("does not render the withdraw confirmation dialog by default", () => {

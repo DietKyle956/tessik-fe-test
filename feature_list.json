@@ -1,6 +1,6 @@
 {
   "project": "tessik-fe-test",
-  "last_updated": "2026-12-22",
+  "last_updated": "2026-12-23",
   "rules": {
     "single_active_feature": true,
     "passing_requires_evidence": true,
@@ -1115,15 +1115,20 @@
       "area": "cards",
       "title": "Make Card Find cover visible Card artifacts or state its scope explicitly",
       "user_visible_behavior": "Find in a Card matches text the Citizen can see in the Card's host-rendered title, metadata, Evidence, Checks, and Replies as well as the sandboxed body text, and shows match counts/navigation consistently; no-match copy accurately reflects what was searched.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Seed a Card with words visible in Evidence, Checks, and Replies but absent from the body; open Find, query one of each, and verify matches are counted and navigated without reporting No matches.",
         "Verify body-text Find still works for data-only and scripted Card frames, existing body find marks remain bounded by CSP/bridge rules, and match counts/next/previous/close behavior and focus restoration remain intact.",
         "If any visible region must remain outside Find scope for containment or security reasons, label the search scope in the UI and explain the exclusion instead of returning a misleading No matches state.",
         "Run ./init.sh and verify drift checks, strict TypeScript, Bun tests, and the built-UI browser suite pass with zero failures, zero axe violations on covered surfaces, and zero console or page errors."
       ],
-      "evidence": [],
-      "notes": "Blocked by: none (can start immediately). Source: 2026-12-22 post-remediation design review priority issue 3 (Find returns No matches for text visibly rendered in the same Card's Evidence/Checks/Replies). Do not alter frame CSP, sandbox, or bridge containment rules."
+      "evidence": [
+        "[2026-12-23T13:20:18Z] Implemented cardFind model indexing title, meta, body, Evidence labels/values, Checks name/status/summary, and Replies author/body; CardsStage/CardHostChrome render host marks with data-find-region/data-find-current, reveal collapsed Evidence/Checks/Replies for the current match, scroll it into view, and keep body iframe find/count/prev/next/close/focus-restoration behavior intact.",
+        "[2026-12-23T13:20:18Z] Drift gates green (tokens/messages up to date, bridge 6222f5067de66bfbf75117968d11268efe50c261b20075cac8795fad2f654b95, contract mirror 80 files); strict tsc --noEmit exit 0; targeted cardFind/CardsStage tests 57/57 pass.",
+        "[2026-12-23T13:20:18Z] Targeted card-find-scope browser suite 94/94 checks; full ./init.sh browser suite 2748/2748 checks across 17 suites with zero axe violations and zero console/page errors; full Bun suite 1414 pass / 0 fail across 66 files (364013 expect calls); verify-state all checks passed.",
+        "[2026-12-23T13:20:18Z] Browser suite proves seeded Card words visible in Evidence (credentials, Risk), Checks (passed, provider), Replies (waiting, DeepSeek) and title/meta are counted and navigated without No matches, while body-only matches (ready) still count and have no host mark; containment-bridge and accessibility suites confirm body bridge marks stay bounded and focus restoration remains intact."
+      ],
+      "notes": "Blocked by: none (can start immediately). Source: 2026-12-22 post-remediation design review priority issue 3 (Find returns No matches for text visibly rendered in the same Card's Evidence/Checks/Replies). Do not alter frame CSP, sandbox, or bridge containment rules.\n[2026-12-23T13:11:46Z] Session 062: implementing Card Find coverage for host-rendered Card artifacts (title, meta, Evidence, Checks, Replies) plus sandboxed body text."
     },
     {
       "id": "fe-052",

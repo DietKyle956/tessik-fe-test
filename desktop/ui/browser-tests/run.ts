@@ -26,6 +26,7 @@ import { controlBoundarySuite } from "./suites/borderContrast";
 import { targetSizesSuite } from "./suites/targetSizes";
 import { activityAffordanceSuite } from "./suites/activityAffordance";
 import { cardConversationMetadataSuite } from "./suites/cardConversationMetadata";
+import { cardFindScopeSuite } from "./suites/cardFindScope";
 import { chromeStatusSuite } from "./suites/chromeStatus";
 import { narrowModalStackSuite } from "./suites/narrowModalStack";
 
@@ -167,6 +168,7 @@ async function main(): Promise<number> {
       targetSizesSuite,
       activityAffordanceSuite,
       cardConversationMetadataSuite,
+      cardFindScopeSuite,
       chromeStatusSuite,
       narrowModalStackSuite,
     ];
