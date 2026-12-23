@@ -1855,6 +1855,10 @@ body {
   max-height: calc(100% - (2 * var(--space-4)));
 }
 
+.card-overlay-panel[data-expanded-body] {
+  overflow: hidden;
+}
+
 .card-overlay-header {
   display: flex;
   flex-wrap: wrap;
@@ -1885,6 +1889,14 @@ body {
   flex: 1 1 auto;
   min-height: 0;
   height: 100%;
+}
+
+.card-expanded-footer {
+  flex: 0 0 auto;
+  min-height: 0;
+  max-height: 50%;
+  overflow-y: auto;
+  background: var(--surface-panel);
 }
 
 .card-file-text {

@@ -972,6 +972,184 @@ describe("CardHostChrome find and expand display", () => {
     expect(expandedOverlay).not.toContain(body);
   });
 
+  test("pins the inline decision footer into the expanded overlay", () => {
+    const card = makeCard({
+      id: "dec-1",
+      title: "Footer card",
+      actions: [
+        { id: "act-approve", label: "Approve", default: true },
+        {
+          id: "act-retry",
+          label: "Retry turn",
+          danger: true,
+          effect: { type: "retry_turn" },
+        },
+      ],
+    });
+    const html = renderToStaticMarkup(
+      <CardHostChrome
+        card={card}
+        revision={makeRevision()}
+        expanded={true}
+        onAction={() => {}}
+        onWithdraw={() => {}}
+      />,
+    );
+
+    const inlineStart = html.indexOf('<footer class="card-footer">');
+    expect(inlineStart).toBeGreaterThan(-1);
+    const inlineInner = html.slice(
+      html.indexOf(">", inlineStart) + 1,
+      html.indexOf("</footer>", inlineStart),
+    );
+    const expandedStart = html.indexOf('data-expanded-footer=""');
+    expect(expandedStart).toBeGreaterThan(-1);
+    const bodyStart = html.indexOf('class="card-expanded-body"');
+    expect(bodyStart).toBeGreaterThan(-1);
+    expect(expandedStart).toBeGreaterThan(bodyStart);
+    expect(html).toContain(
+      '<footer class="card-footer card-expanded-footer" data-expanded-footer="">',
+    );
+
+    const expandedFooterStart = html.lastIndexOf("<footer", expandedStart);
+    expect(expandedFooterStart).toBeGreaterThan(bodyStart);
+    const expandedInner = html.slice(
+      html.indexOf(">", expandedFooterStart) + 1,
+      html.indexOf("</footer>", expandedFooterStart),
+    );
+    expect(expandedInner).toBe(inlineInner);
+    expect(expandedInner).toContain('data-card-action="act-approve"');
+    expect(expandedInner).toContain('data-action-effect="reply"');
+    expect(expandedInner).toContain("Approve");
+    expect(expandedInner).toContain('data-card-action="act-retry"');
+    expect(expandedInner).toContain('data-action-effect="retry_turn"');
+    expect(expandedInner).toContain("Retry turn");
+    expect(expandedInner).toContain('data-card-withdraw=""');
+    expect(expandedInner).toContain(getMessage("cards.action.withdraw"));
+  });
+
+  test("mirrors refusal and action errors in the expanded footer", () => {
+    const card = makeCard({
+      id: "dec-1",
+      title: "Refused card",
+      actions: [{ id: "act-ok", label: "Approve" }],
+    });
+
+    const staleHtml = renderToStaticMarkup(
+      <CardHostChrome
+        card={card}
+        revision={makeRevision()}
+        expanded={true}
+        refusalReason="stale_revision"
+      />,
+    );
+    const staleStart = staleHtml.indexOf('data-expanded-footer=""');
+    expect(staleStart).toBeGreaterThan(-1);
+    const staleFooter = staleHtml.slice(
+      staleHtml.lastIndexOf("<footer", staleStart),
+      staleHtml.indexOf("</footer>", staleStart),
+    );
+    expect(staleFooter).toContain('role="alert"');
+    expect(staleFooter).toContain('data-action-refusal="stale_revision"');
+    expect(staleFooter).toContain(getMessage("cards.action.stale"));
+
+    const genericRefusalHtml = renderToStaticMarkup(
+      <CardHostChrome
+        card={card}
+        revision={makeRevision()}
+        expanded={true}
+        refusalReason="action_missing"
+      />,
+    );
+    const genericStart = genericRefusalHtml.indexOf(
+      'data-expanded-footer=""',
+    );
+    const genericFooter = genericRefusalHtml.slice(
+      genericRefusalHtml.lastIndexOf("<footer", genericStart),
+      genericRefusalHtml.indexOf("</footer>", genericStart),
+    );
+    expect(genericFooter).toContain(
+      'data-action-refusal="action_missing"',
+    );
+    expect(genericFooter).toContain(getMessage("cards.action.error"));
+
+    const errorHtml = renderToStaticMarkup(
+      <CardHostChrome
+        card={card}
+        revision={makeRevision()}
+        expanded={true}
+        actionError="Action failed"
+      />,
+    );
+    const errorStart = errorHtml.indexOf('data-expanded-footer=""');
+    const errorFooter = errorHtml.slice(
+      errorHtml.lastIndexOf("<footer", errorStart),
+      errorHtml.indexOf("</footer>", errorStart),
+    );
+    expect(errorFooter).toContain('role="alert"');
+    expect(errorFooter).toContain('data-action-error=""');
+    expect(errorFooter).toContain("Action failed");
+    expect(errorFooter).not.toContain("data-action-refusal");
+  });
+
+  test("omits the pinned footer in the expanded view for non-open cards", () => {
+    const scenarios = [
+      {
+        card: makeCard({
+          id: "answered-1",
+          title: "Answered card",
+          status: CardStatus.Answered,
+          answeredAt: "2026-12-16T12:00:00.000Z",
+          actions: [{ id: "archived-act", label: "Archived action" }],
+        }),
+        historyMode: false,
+      },
+      {
+        card: makeCard({
+          id: "withdrawn-1",
+          title: "Withdrawn card",
+          status: CardStatus.Withdrawn,
+          withdrawnAt: "2026-12-16T13:00:00.000Z",
+          actions: [{ id: "archived-act", label: "Archived action" }],
+        }),
+        historyMode: false,
+      },
+      {
+        card: makeCard({
+          id: "history-open-1",
+          title: "History open card",
+          status: CardStatus.Open,
+          actions: [{ id: "archived-act", label: "Archived action" }],
+        }),
+        historyMode: true,
+      },
+    ];
+
+    for (const { card, historyMode } of scenarios) {
+      const html = renderToStaticMarkup(
+        <CardHostChrome
+          card={card}
+          revision={makeRevision({ cardId: card.id })}
+          expanded={true}
+          historyMode={historyMode}
+        />,
+      );
+
+      expect(html).toContain('data-expanded-body=""');
+      expect(html).not.toContain('data-expanded-footer=""');
+      const expandedOverlay = html.slice(
+        html.indexOf('data-expanded-body=""'),
+      );
+      expect(expandedOverlay).not.toContain("data-card-action");
+      expect(expandedOverlay).not.toContain("data-card-withdraw");
+      expect(expandedOverlay).not.toContain(
+        getMessage("cards.action.withdraw"),
+      );
+      expect(html).not.toContain("data-card-action");
+      expect(html).not.toContain("data-card-withdraw");
+    }
+  });
+
   test("highlights evidence, checks, and replies with the current match marked", () => {
     const card = makeCard({ id: "dec-1", title: "Searchable card" });
     const evidence: CardEvidence = {
