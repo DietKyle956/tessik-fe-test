@@ -809,13 +809,21 @@ export const controlBoundarySuite: BrowserSuite = {
           tokens.strong,
           "border-strong",
         );
-        await checkSelectorBorder(
-          page,
-          checker,
-          "[data-task-back]",
-          "[data-task-back]",
-          tokens.strong,
-          "border-strong",
+        const desktopBackHidden = await page.evaluate(() => {
+          const back = document.querySelector("[data-task-back]");
+          if (!(back instanceof HTMLElement)) {
+            return false;
+          }
+          const style = window.getComputedStyle(back);
+          const rect = back.getBoundingClientRect();
+          return (
+            style.display === "none" ||
+            (rect.width === 0 && rect.height === 0)
+          );
+        });
+        checker.check(
+          "control-boundary: desktop [data-task-back] hidden in two-pane layout",
+          desktopBackHidden,
         );
         await checkSelectorBorder(
           page,
@@ -1261,6 +1269,69 @@ export const controlBoundarySuite: BrowserSuite = {
           "[data-content-toggle]",
           tokens,
         );
+      },
+    );
+
+    // 7. Narrow 1024x768 stacked Tasks detail keeps the visible back border.
+    await withApp(
+      context,
+      checker,
+      "narrow-tasks-back",
+      { viewport: NARROW_VIEWPORT },
+      async ({ page }) => {
+        const initialSheetClose = page.locator("[data-sheet-close]").first();
+        if (
+          (await initialSheetClose.count()) > 0 &&
+          (await initialSheetClose.isVisible())
+        ) {
+          await initialSheetClose.click();
+          await waitForCondition(
+            page,
+            async () =>
+              (await page.locator("[data-sheet-close]").count()) === 0,
+          );
+        }
+
+        await page
+          .locator('button[data-shell-destination="tasks"]')
+          .first()
+          .click();
+        checker.check(
+          "control-boundary: narrow tasks view visible",
+          await waitForShellView(page, "tasks"),
+        );
+        checker.check(
+          "control-boundary: narrow task detail opens",
+          await openTaskDetail(page),
+        );
+        const tokens = await resolveTokens(page, checker);
+        checker.check(
+          "control-boundary: narrow [data-task-back] visible in stacked layout",
+          await isVisible(page, "[data-task-back]"),
+        );
+        await checkSelectorBorder(
+          page,
+          checker,
+          "[data-task-back]",
+          "[data-task-back]",
+          tokens.strong,
+          "border-strong",
+        );
+
+        await page.locator("[data-task-back]").first().click();
+        checker.check(
+          "control-boundary: narrow tasks back clears detail",
+          await waitForVisible(page, "[data-task-select-hint]"),
+        );
+        const sheetClose = page.locator("[data-sheet-close]").first();
+        if ((await sheetClose.count()) > 0 && (await sheetClose.isVisible())) {
+          await sheetClose.click();
+          await waitForCondition(
+            page,
+            async () =>
+              (await page.locator("[data-sheet-close]").count()) === 0,
+          );
+        }
       },
     );
 
