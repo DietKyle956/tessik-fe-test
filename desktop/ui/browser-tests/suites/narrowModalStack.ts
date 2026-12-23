@@ -1,6 +1,7 @@
 import type { Locator, Page } from "playwright";
 
 import { createChecker } from "../lib/checks";
+import { SEED_IDS, SEED_TEXT } from "../lib/seed";
 import type {
   AppPageHandle,
   AppPageOptions,
@@ -12,7 +13,7 @@ import type {
 
 type NarrowView = "cards" | "tasks";
 
-const VIEWPORT = { width: 1024, height: 768 };
+const VIEWPORT = { width: 820, height: 768 };
 const WAIT_TIMEOUT_MS = 5000;
 const STAGE_TIMEOUT_MS = 10000;
 const FOCUS_TIMEOUT_MS = 3000;
@@ -57,6 +58,32 @@ interface WithdrawSnapshot extends DialogSnapshot {
   topmost: boolean;
 }
 
+interface TaskModalSnapshot extends DialogSnapshot {
+  inert: boolean;
+  ariaLabelledby: string | null;
+  titleId: string | null;
+  titleText: string | null;
+  closeFound: boolean;
+  closeLabel: string | null;
+  detailFound: boolean;
+  topmost: boolean;
+}
+
+type StackHitSurface =
+  | "detail-modal-panel"
+  | "detail-modal-backdrop"
+  | "withdraw-dialog"
+  | "withdraw-backdrop"
+  | "sheet"
+  | "other"
+  | "none";
+
+interface StackHitSnapshot {
+  surface: StackHitSurface;
+  isModalSurface: boolean;
+  inSheet: boolean;
+}
+
 interface CardsListSnapshot {
   listFound: boolean;
   rowCount: number;
@@ -78,9 +105,12 @@ interface FocusSnapshot {
   atSheetClose: boolean;
   isToggle: boolean;
   insideCardModal: boolean;
+  insideTaskModal: boolean;
   insideWithdraw: boolean;
   atCardRow: boolean;
   cardRowId: string | null;
+  atTaskRow: boolean;
+  taskRowId: string | null;
   atWithdrawTrigger: boolean;
   sheetTarget: "heading" | "close" | "other" | null;
 }
@@ -98,14 +128,22 @@ interface NarrowModalSnapshot {
     inert: boolean;
   };
   cardModal: CardModalSnapshot;
+  taskModal: TaskModalSnapshot;
   withdraw: WithdrawSnapshot;
   cardsList: CardsListSnapshot;
   focus: FocusSnapshot;
+  stackHits: {
+    close: StackHitSnapshot;
+    row: StackHitSnapshot;
+  };
+  visibleModalDialogs: number;
   inert: {
     header: boolean;
     rail: boolean;
     stage: boolean;
     cardsHost: boolean;
+    tasksHost: boolean;
+    sheetClose: boolean;
   };
 }
 
@@ -304,6 +342,7 @@ async function readNarrowModalSnapshot(
     const rail = document.querySelector("nav.shell-rail");
     const stage = document.querySelector(".shell-stage");
     const cardsHost = document.querySelector("[data-cards-stage]");
+    const tasksHost = document.querySelector("[data-tasks-stage]");
     const heading = document.getElementById("shell-stage-heading");
     const sheetClose =
       sheet === null ? null : sheet.querySelector("[data-sheet-close]");
@@ -337,6 +376,19 @@ async function readNarrowModalSnapshot(
         : cardModalEl.querySelector(
             "footer.card-footer[data-card-footer] [data-card-withdraw]",
           );
+    const taskModalEl = document.querySelector('[data-detail-modal="task"]');
+    const taskTitle =
+      taskModalEl === null
+        ? null
+        : taskModalEl.querySelector('h2[id^="task-title-"]');
+    const taskClose =
+      taskModalEl === null
+        ? null
+        : taskModalEl.querySelector("[data-detail-modal-close]");
+    const taskDetail =
+      taskModalEl === null
+        ? null
+        : taskModalEl.querySelector("[data-task-detail]");
     const cardsList = document.querySelector("[data-cards-list]");
     const cardRows = Array.from(
       document.querySelectorAll(
@@ -374,12 +426,84 @@ async function readNarrowModalSnapshot(
           : null;
     const insideCardModal =
       cardModalEl !== null && active !== null && cardModalEl.contains(active);
+    const insideTaskModal =
+      taskModalEl !== null && active !== null && taskModalEl.contains(active);
     const insideWithdraw =
       withdrawEl !== null && active !== null && withdrawEl.contains(active);
     const activeCardRow =
       active instanceof HTMLElement
         ? active.closest("button[data-card-row]")
         : null;
+    const activeTaskRow =
+      active instanceof HTMLElement && sheetContainsActive
+        ? active.closest("button[data-task-id]")
+        : null;
+    const classifyHit = (el: Element | null): StackHitSnapshot => {
+      if (el === null) {
+        return { surface: "none", isModalSurface: false, inSheet: false };
+      }
+      const inSheet = sheet !== null && sheet.contains(el);
+      if (el.closest("[data-withdraw-confirm-dialog]") !== null) {
+        return {
+          surface: "withdraw-dialog",
+          isModalSurface: true,
+          inSheet: false,
+        };
+      }
+      if (withdrawEl !== null && withdrawEl.parentElement === el) {
+        return {
+          surface: "withdraw-backdrop",
+          isModalSurface: true,
+          inSheet: false,
+        };
+      }
+      if (el.closest("[data-detail-modal]") !== null) {
+        return {
+          surface: "detail-modal-panel",
+          isModalSurface: true,
+          inSheet: false,
+        };
+      }
+      if (el.closest("[data-detail-modal-backdrop]") !== null) {
+        return {
+          surface: "detail-modal-backdrop",
+          isModalSurface: true,
+          inSheet: false,
+        };
+      }
+      if (inSheet) {
+        return { surface: "sheet", isModalSurface: false, inSheet: true };
+      }
+      return { surface: "other", isModalSurface: false, inSheet: false };
+    };
+    const hitAtCenterOf = (el: Element | null): StackHitSnapshot => {
+      if (!(el instanceof HTMLElement)) {
+        return { surface: "none", isModalSurface: false, inSheet: false };
+      }
+      const bounds = el.getBoundingClientRect();
+      if (bounds.width <= 0 || bounds.height <= 0) {
+        return { surface: "none", isModalSurface: false, inSheet: false };
+      }
+      return classifyHit(
+        document.elementFromPoint(
+          bounds.left + bounds.width / 2,
+          bounds.top + bounds.height / 2,
+        ),
+      );
+    };
+    const sheetRowCandidates = Array.from(
+      document.querySelectorAll(
+        "#shell-content-rail [data-cards-list] button[data-card-row], #shell-content-rail [data-tasks-list] button[data-task-id]",
+      ),
+    );
+    const sheetRowProbe =
+      sheetRowCandidates.find((candidate) => {
+        const bounds = candidate.getBoundingClientRect();
+        return bounds.width > 0 && bounds.height > 0;
+      }) ?? null;
+    const visibleModalDialogs = Array.from(
+      document.querySelectorAll('[role="dialog"][aria-modal="true"]'),
+    ).filter(isVisible).length;
 
     return {
       contentRailOpen: app?.getAttribute("data-content-rail") ?? null,
@@ -413,6 +537,17 @@ async function readNarrowModalSnapshot(
         withdrawFound: modalWithdraw !== null,
         topmost: isTopmostAtCenter(cardModalEl),
       },
+      taskModal: {
+        ...describeDialog('[data-detail-modal="task"]'),
+        inert: isInert(taskModalEl),
+        ariaLabelledby: taskModalEl?.getAttribute("aria-labelledby") ?? null,
+        titleId: taskTitle?.id || null,
+        titleText: taskTitle?.textContent?.trim() ?? null,
+        closeFound: taskClose !== null,
+        closeLabel: taskClose?.textContent?.trim() ?? null,
+        detailFound: taskDetail !== null,
+        topmost: isTopmostAtCenter(taskModalEl),
+      },
       withdraw: {
         ...describeDialog("[data-withdraw-confirm-dialog]"),
         inert: isInert(withdrawEl),
@@ -433,6 +568,11 @@ async function readNarrowModalSnapshot(
           ) !== null,
         pagerFound: document.querySelector("[data-card-pager]") !== null,
       },
+      stackHits: {
+        close: hitAtCenterOf(sheetClose),
+        row: hitAtCenterOf(sheetRowProbe),
+      },
+      visibleModalDialogs,
       focus: {
         tag:
           active === null
@@ -447,9 +587,12 @@ async function readNarrowModalSnapshot(
         atSheetClose,
         isToggle: toggle !== null && active === toggle,
         insideCardModal,
+        insideTaskModal,
         insideWithdraw,
         atCardRow: activeCardRow !== null,
         cardRowId: activeCardRow?.getAttribute("data-card-id") ?? null,
+        atTaskRow: activeTaskRow !== null,
+        taskRowId: activeTaskRow?.getAttribute("data-task-id") ?? null,
         atWithdrawTrigger:
           active instanceof HTMLElement &&
           active.matches("[data-card-withdraw]"),
@@ -460,6 +603,8 @@ async function readNarrowModalSnapshot(
         rail: isInert(rail),
         stage: isInert(stage),
         cardsHost: isInert(cardsHost),
+        tasksHost: isInert(tasksHost),
+        sheetClose: isInert(sheetClose),
       },
     };
   });
@@ -488,7 +633,9 @@ function isSheetClosedWithToggleFocus(
     !snapshot.inert.header &&
     !snapshot.inert.rail &&
     !snapshot.inert.stage &&
-    !snapshot.inert.cardsHost
+    !snapshot.inert.cardsHost &&
+    !snapshot.inert.tasksHost &&
+    !snapshot.inert.sheetClose
   );
 }
 
@@ -769,7 +916,13 @@ async function runNarrowModalStackChecks(
       snapshot.cardModal.topmost &&
       snapshot.focus.insideCardModal &&
       snapshot.contentRailOpen === "open" &&
-      snapshot.sheet.role === "dialog"
+      snapshot.sheet.role === "dialog" &&
+      snapshot.sheet.ariaModal === "true" &&
+      snapshot.visibleModalDialogs === 2 &&
+      snapshot.stackHits.close.isModalSurface &&
+      !snapshot.stackHits.close.inSheet &&
+      snapshot.stackHits.row.isModalSurface &&
+      !snapshot.stackHits.row.inSheet
       ? snapshot
       : null;
   }, FOCUS_TIMEOUT_MS);
@@ -816,6 +969,23 @@ async function runNarrowModalStackChecks(
     }),
   );
   checker.check(
+    `${label} card: modal surface covers sheet row and close control with correct dialog count`,
+    cardOpenedSnapshot.visibleModalDialogs === 2 &&
+      cardOpenedSnapshot.stackHits.close.isModalSurface &&
+      !cardOpenedSnapshot.stackHits.close.inSheet &&
+      cardOpenedSnapshot.stackHits.row.isModalSurface &&
+      !cardOpenedSnapshot.stackHits.row.inSheet &&
+      cardOpenedSnapshot.contentRailOpen === "open" &&
+      cardOpenedSnapshot.sheet.role === "dialog" &&
+      cardOpenedSnapshot.sheet.ariaModal === "true",
+    JSON.stringify({
+      visibleModalDialogs: cardOpenedSnapshot.visibleModalDialogs,
+      stackHits: cardOpenedSnapshot.stackHits,
+      contentRailOpen: cardOpenedSnapshot.contentRailOpen,
+      sheet: cardOpenedSnapshot.sheet,
+    }),
+  );
+  checker.check(
     `${label} card: focus moves inside modal and background is inert`,
     cardOpenedSnapshot.focus.insideCardModal &&
       !cardOpenedSnapshot.focus.isBody &&
@@ -823,7 +993,8 @@ async function runNarrowModalStackChecks(
       cardOpenedSnapshot.inert.header &&
       cardOpenedSnapshot.inert.rail &&
       cardOpenedSnapshot.inert.stage &&
-      cardOpenedSnapshot.inert.cardsHost,
+      cardOpenedSnapshot.inert.cardsHost &&
+      cardOpenedSnapshot.inert.sheetClose,
     JSON.stringify({
       focus: cardOpenedSnapshot.focus,
       inert: cardOpenedSnapshot.inert,
@@ -861,7 +1032,9 @@ async function runNarrowModalStackChecks(
       snapshot.focus.cardRowId === decisionRowId &&
       snapshot.focus.insideSheet &&
       !snapshot.focus.isBody &&
-      !snapshot.inert.cardsHost
+      !snapshot.inert.cardsHost &&
+      !snapshot.inert.sheetClose &&
+      snapshot.visibleModalDialogs === 1
       ? snapshot
       : null;
   }, FOCUS_TIMEOUT_MS);
@@ -887,10 +1060,15 @@ async function runNarrowModalStackChecks(
   checker.check(
     `${label} card: closing Card modal releases card host inert while sheet stays open`,
     !cardClosedSnapshot.inert.cardsHost &&
+      !cardClosedSnapshot.inert.sheetClose &&
+      cardClosedSnapshot.visibleModalDialogs === 1 &&
       cardClosedSnapshot.inert.header &&
       cardClosedSnapshot.inert.rail &&
       cardClosedSnapshot.inert.stage,
-    JSON.stringify({ inert: cardClosedSnapshot.inert }),
+    JSON.stringify({
+      inert: cardClosedSnapshot.inert,
+      visibleModalDialogs: cardClosedSnapshot.visibleModalDialogs,
+    }),
   );
 
   await page.keyboard.press("Escape");
@@ -1027,7 +1205,13 @@ async function runNarrowModalStackChecks(
       snapshot.cardModal.inert &&
       snapshot.focus.insideWithdraw &&
       snapshot.contentRailOpen === "open" &&
-      snapshot.sheet.role === "dialog"
+      snapshot.sheet.role === "dialog" &&
+      snapshot.sheet.ariaModal === "true" &&
+      snapshot.visibleModalDialogs === 3 &&
+      snapshot.stackHits.close.isModalSurface &&
+      !snapshot.stackHits.close.inSheet &&
+      snapshot.stackHits.row.isModalSurface &&
+      !snapshot.stackHits.row.inSheet
       ? snapshot
       : null;
   }, FOCUS_TIMEOUT_MS);
@@ -1066,13 +1250,31 @@ async function runNarrowModalStackChecks(
     }),
   );
   checker.check(
+    `${label} withdraw: confirm dialog surface covers sheet controls with three visible modal dialogs`,
+    withdrawOpenSnapshot.visibleModalDialogs === 3 &&
+      withdrawOpenSnapshot.stackHits.close.isModalSurface &&
+      !withdrawOpenSnapshot.stackHits.close.inSheet &&
+      withdrawOpenSnapshot.stackHits.row.isModalSurface &&
+      !withdrawOpenSnapshot.stackHits.row.inSheet &&
+      withdrawOpenSnapshot.contentRailOpen === "open" &&
+      withdrawOpenSnapshot.sheet.role === "dialog" &&
+      withdrawOpenSnapshot.sheet.ariaModal === "true",
+    JSON.stringify({
+      visibleModalDialogs: withdrawOpenSnapshot.visibleModalDialogs,
+      stackHits: withdrawOpenSnapshot.stackHits,
+      contentRailOpen: withdrawOpenSnapshot.contentRailOpen,
+      sheet: withdrawOpenSnapshot.sheet,
+    }),
+  );
+  checker.check(
     `${label} withdraw: Card modal and workspace stay inert beneath confirm dialog`,
     !withdrawOpenSnapshot.withdraw.inert &&
       withdrawOpenSnapshot.cardModal.inert &&
       withdrawOpenSnapshot.inert.header &&
       withdrawOpenSnapshot.inert.rail &&
       withdrawOpenSnapshot.inert.stage &&
-      withdrawOpenSnapshot.inert.cardsHost,
+      withdrawOpenSnapshot.inert.cardsHost &&
+      withdrawOpenSnapshot.inert.sheetClose,
     JSON.stringify({
       withdraw: withdrawOpenSnapshot.withdraw,
       cardModal: withdrawOpenSnapshot.cardModal,
@@ -1108,6 +1310,7 @@ async function runNarrowModalStackChecks(
       snapshot.cardModal.inert ||
       snapshot.contentRailOpen !== "open" ||
       snapshot.sheet.role !== "dialog" ||
+      snapshot.visibleModalDialogs !== 2 ||
       !snapshot.focus.insideCardModal ||
       snapshot.focus.isBody
     ) {
@@ -1174,7 +1377,9 @@ async function runNarrowModalStackChecks(
       snapshot.focus.cardRowId === decisionRowId &&
       snapshot.focus.insideSheet &&
       !snapshot.focus.isBody &&
-      !snapshot.inert.cardsHost
+      !snapshot.inert.cardsHost &&
+      !snapshot.inert.sheetClose &&
+      snapshot.visibleModalDialogs === 1
       ? snapshot
       : null;
   }, FOCUS_TIMEOUT_MS);
@@ -1200,10 +1405,15 @@ async function runNarrowModalStackChecks(
   checker.check(
     `${label} card: Close Card control releases card host inert while sheet stays open`,
     !cardClosedByControlSnapshot.inert.cardsHost &&
+      !cardClosedByControlSnapshot.inert.sheetClose &&
+      cardClosedByControlSnapshot.visibleModalDialogs === 1 &&
       cardClosedByControlSnapshot.inert.header &&
       cardClosedByControlSnapshot.inert.rail &&
       cardClosedByControlSnapshot.inert.stage,
-    JSON.stringify({ inert: cardClosedByControlSnapshot.inert }),
+    JSON.stringify({
+      inert: cardClosedByControlSnapshot.inert,
+      visibleModalDialogs: cardClosedByControlSnapshot.visibleModalDialogs,
+    }),
   );
 
   await page.keyboard.press("Escape");
@@ -1233,8 +1443,422 @@ async function runNarrowModalStackChecks(
     !closedAfterWithdrawSnapshot.inert.header &&
       !closedAfterWithdrawSnapshot.inert.rail &&
       !closedAfterWithdrawSnapshot.inert.stage &&
-      !closedAfterWithdrawSnapshot.inert.cardsHost,
+      !closedAfterWithdrawSnapshot.inert.cardsHost &&
+      !closedAfterWithdrawSnapshot.inert.tasksHost &&
+      !closedAfterWithdrawSnapshot.inert.sheetClose,
     JSON.stringify({ inert: closedAfterWithdrawSnapshot.inert }),
+  );
+
+  // Task detail modal above the open drawer sheet.
+  await page
+    .locator('button[data-shell-destination="tasks"]')
+    .first()
+    .click();
+  const tasksForModalReady = await waitForStageReady(page, "tasks");
+  const tasksSheetForModal = await waitForCondition(page, async () => {
+    const snapshot = await readNarrowModalSnapshot(page);
+    return snapshot.contentRailOpen === "open" &&
+      snapshot.activeDestination === "tasks" &&
+      snapshot.sheet.role === "dialog" &&
+      snapshot.sheet.ariaModal === "true" &&
+      snapshot.focus.insideSheet &&
+      !snapshot.focus.isBody &&
+      (snapshot.focus.sheetTarget === "heading" ||
+        snapshot.focus.sheetTarget === "close") &&
+      snapshot.visibleModalDialogs === 1 &&
+      snapshot.inert.header &&
+      snapshot.inert.rail &&
+      snapshot.inert.stage &&
+      !snapshot.inert.tasksHost &&
+      !snapshot.inert.sheetClose
+      ? snapshot
+      : null;
+  }, FOCUS_TIMEOUT_MS);
+  const tasksSheetForModalSnapshot =
+    tasksSheetForModal ?? (await readNarrowModalSnapshot(page));
+  checker.check(
+    `${label} task: Tasks destination opens sheet with focus inside before Task modal checks`,
+    tasksForModalReady &&
+      tasksSheetForModal !== null &&
+      tasksSheetForModalSnapshot.contentRailOpen === "open" &&
+      tasksSheetForModalSnapshot.activeDestination === "tasks" &&
+      tasksSheetForModalSnapshot.sheet.role === "dialog" &&
+      tasksSheetForModalSnapshot.sheet.ariaModal === "true" &&
+      tasksSheetForModalSnapshot.focus.insideSheet &&
+      !tasksSheetForModalSnapshot.focus.isBody,
+    JSON.stringify({
+      tasksForModalReady,
+      contentRailOpen: tasksSheetForModalSnapshot.contentRailOpen,
+      activeDestination: tasksSheetForModalSnapshot.activeDestination,
+      sheet: tasksSheetForModalSnapshot.sheet,
+      focus: tasksSheetForModalSnapshot.focus,
+    }),
+  );
+  if (!tasksForModalReady || tasksSheetForModal === null) {
+    return;
+  }
+
+  const taskRowSelector = `#shell-content-rail [data-tasks-list] button[data-task-id="${SEED_IDS.taskBuild}"]`;
+  const taskRow = page.locator(taskRowSelector).first();
+  const taskRowReady = await waitForCondition(page, async () => {
+    const ready = await page.evaluate((selector) => {
+      const row = document.querySelector(selector);
+      if (!(row instanceof HTMLButtonElement) || row.disabled) {
+        return false;
+      }
+      const bounds = row.getBoundingClientRect();
+      return bounds.width > 0 && bounds.height > 0;
+    }, taskRowSelector);
+    return ready ? true : null;
+  }, WAIT_TIMEOUT_MS);
+  checker.check(
+    `${label} task: ready task rail row is available in drawer sheet`,
+    taskRowReady === true,
+    JSON.stringify({
+      taskRowReady,
+      taskId: SEED_IDS.taskBuild,
+      taskTitle: SEED_TEXT.taskBuildTitle,
+    }),
+  );
+  if (taskRowReady !== true) {
+    return;
+  }
+  await taskRow.scrollIntoViewIfNeeded();
+  await taskRow.click();
+  const taskModalOpen = await waitForCondition(page, async () => {
+    const snapshot = await readNarrowModalSnapshot(page);
+    return snapshot.taskModal.found &&
+      snapshot.taskModal.visible &&
+      snapshot.taskModal.role === "dialog" &&
+      snapshot.taskModal.ariaModal === "true" &&
+      snapshot.taskModal.topmost &&
+      snapshot.focus.insideTaskModal &&
+      !snapshot.focus.isBody &&
+      snapshot.contentRailOpen === "open" &&
+      snapshot.sheet.role === "dialog" &&
+      snapshot.sheet.ariaModal === "true" &&
+      snapshot.visibleModalDialogs === 2 &&
+      snapshot.stackHits.close.isModalSurface &&
+      !snapshot.stackHits.close.inSheet &&
+      snapshot.stackHits.row.isModalSurface &&
+      !snapshot.stackHits.row.inSheet
+      ? snapshot
+      : null;
+  }, FOCUS_TIMEOUT_MS);
+  const taskOpenedSnapshot =
+    taskModalOpen ?? (await readNarrowModalSnapshot(page));
+  checker.check(
+    `${label} task: rail row opens Task modal dialog with heading semantics`,
+    taskOpenedSnapshot.taskModal.found &&
+      taskOpenedSnapshot.taskModal.visible &&
+      taskOpenedSnapshot.taskModal.role === "dialog" &&
+      taskOpenedSnapshot.taskModal.ariaModal === "true" &&
+      taskOpenedSnapshot.taskModal.ariaLabelledby !== null &&
+      taskOpenedSnapshot.taskModal.ariaLabelledby ===
+        taskOpenedSnapshot.taskModal.titleId &&
+      taskOpenedSnapshot.taskModal.titleId ===
+        `task-title-${SEED_IDS.taskBuild}` &&
+      taskOpenedSnapshot.taskModal.titleText !== null &&
+      taskOpenedSnapshot.taskModal.titleText.includes(
+        SEED_TEXT.taskBuildTitle,
+      ) &&
+      taskOpenedSnapshot.taskModal.closeFound &&
+      taskOpenedSnapshot.taskModal.closeLabel === "Close Task" &&
+      taskOpenedSnapshot.taskModal.detailFound,
+    JSON.stringify({ taskModal: taskOpenedSnapshot.taskModal }),
+  );
+  checker.check(
+    `${label} task: Task modal stacks above open drawer sheet with overlay covering sheet controls`,
+    taskOpenedSnapshot.taskModal.topmost &&
+      taskOpenedSnapshot.contentRailOpen === "open" &&
+      taskOpenedSnapshot.sheet.visible &&
+      taskOpenedSnapshot.sheet.role === "dialog" &&
+      taskOpenedSnapshot.sheet.ariaModal === "true" &&
+      taskOpenedSnapshot.visibleModalDialogs === 2 &&
+      taskOpenedSnapshot.stackHits.close.isModalSurface &&
+      !taskOpenedSnapshot.stackHits.close.inSheet &&
+      taskOpenedSnapshot.stackHits.row.isModalSurface &&
+      !taskOpenedSnapshot.stackHits.row.inSheet,
+    JSON.stringify({
+      taskModal: taskOpenedSnapshot.taskModal,
+      contentRailOpen: taskOpenedSnapshot.contentRailOpen,
+      sheet: taskOpenedSnapshot.sheet,
+      visibleModalDialogs: taskOpenedSnapshot.visibleModalDialogs,
+      stackHits: taskOpenedSnapshot.stackHits,
+    }),
+  );
+  checker.check(
+    `${label} task: focus moves inside Task modal and sheet background is inert`,
+    taskOpenedSnapshot.focus.insideTaskModal &&
+      !taskOpenedSnapshot.focus.isBody &&
+      !taskOpenedSnapshot.taskModal.inert &&
+      taskOpenedSnapshot.inert.header &&
+      taskOpenedSnapshot.inert.rail &&
+      taskOpenedSnapshot.inert.stage &&
+      taskOpenedSnapshot.inert.tasksHost &&
+      taskOpenedSnapshot.inert.sheetClose,
+    JSON.stringify({
+      focus: taskOpenedSnapshot.focus,
+      inert: taskOpenedSnapshot.inert,
+      taskModal: taskOpenedSnapshot.taskModal,
+    }),
+  );
+
+  await page.keyboard.press("Escape");
+  const taskClosed = await waitForCondition(page, async () => {
+    const snapshot = await readNarrowModalSnapshot(page);
+    return !snapshot.taskModal.found &&
+      snapshot.contentRailOpen === "open" &&
+      snapshot.sheet.role === "dialog" &&
+      snapshot.sheet.ariaModal === "true" &&
+      snapshot.focus.atTaskRow &&
+      snapshot.focus.taskRowId === SEED_IDS.taskBuild &&
+      snapshot.focus.insideSheet &&
+      !snapshot.focus.isBody &&
+      !snapshot.inert.tasksHost &&
+      !snapshot.inert.sheetClose &&
+      snapshot.visibleModalDialogs === 1
+      ? snapshot
+      : null;
+  }, FOCUS_TIMEOUT_MS);
+  const taskClosedSnapshot =
+    taskClosed ?? (await readNarrowModalSnapshot(page));
+  checker.check(
+    `${label} task: Escape closes only Task modal and returns focus to originating task row`,
+    !taskClosedSnapshot.taskModal.found &&
+      taskClosedSnapshot.contentRailOpen === "open" &&
+      taskClosedSnapshot.sheet.role === "dialog" &&
+      taskClosedSnapshot.sheet.ariaModal === "true" &&
+      taskClosedSnapshot.focus.atTaskRow &&
+      taskClosedSnapshot.focus.taskRowId === SEED_IDS.taskBuild &&
+      taskClosedSnapshot.focus.insideSheet &&
+      !taskClosedSnapshot.focus.isBody &&
+      taskClosedSnapshot.visibleModalDialogs === 1,
+    JSON.stringify({
+      taskModal: taskClosedSnapshot.taskModal,
+      focus: taskClosedSnapshot.focus,
+      contentRailOpen: taskClosedSnapshot.contentRailOpen,
+      sheet: taskClosedSnapshot.sheet,
+      visibleModalDialogs: taskClosedSnapshot.visibleModalDialogs,
+    }),
+  );
+  checker.check(
+    `${label} task: closing Task modal releases sheet background inert while sheet stays open`,
+    !taskClosedSnapshot.inert.tasksHost &&
+      !taskClosedSnapshot.inert.sheetClose &&
+      taskClosedSnapshot.inert.header &&
+      taskClosedSnapshot.inert.rail &&
+      taskClosedSnapshot.inert.stage,
+    JSON.stringify({ inert: taskClosedSnapshot.inert }),
+  );
+
+  await page.keyboard.press("Escape");
+  const taskSheetClosed = await waitForCondition(page, async () => {
+    const snapshot = await readNarrowModalSnapshot(page);
+    return isSheetClosedWithToggleFocus(snapshot) &&
+      !snapshot.taskModal.found &&
+      snapshot.visibleModalDialogs === 0
+      ? snapshot
+      : null;
+  }, FOCUS_TIMEOUT_MS);
+  const taskSheetClosedSnapshot =
+    taskSheetClosed ?? (await readNarrowModalSnapshot(page));
+  checker.check(
+    `${label} task: second Escape closes drawer and restores focus to toggle`,
+    taskSheetClosedSnapshot.contentRailOpen === "closed" &&
+      taskSheetClosedSnapshot.sheet.role === null &&
+      taskSheetClosedSnapshot.sheet.ariaModal === null &&
+      taskSheetClosedSnapshot.toggle.ariaExpanded === "false" &&
+      taskSheetClosedSnapshot.focus.isToggle &&
+      !taskSheetClosedSnapshot.taskModal.found &&
+      taskSheetClosedSnapshot.visibleModalDialogs === 0,
+    JSON.stringify(taskSheetClosedSnapshot),
+  );
+  checker.check(
+    `${label} task: closing drawer removes inert from workspace`,
+    !taskSheetClosedSnapshot.inert.header &&
+      !taskSheetClosedSnapshot.inert.rail &&
+      !taskSheetClosedSnapshot.inert.stage &&
+      !taskSheetClosedSnapshot.inert.tasksHost &&
+      !taskSheetClosedSnapshot.inert.sheetClose,
+    JSON.stringify({ inert: taskSheetClosedSnapshot.inert }),
+  );
+
+  // Backdrop click closes only the topmost Task modal and leaves the sheet open.
+  await page.locator("[data-content-toggle]").first().click();
+  const reopenForBackdrop = await waitForCondition(page, async () => {
+    const snapshot = await readNarrowModalSnapshot(page);
+    return hasOpenSheetWithFocus(snapshot) &&
+      snapshot.activeDestination === "tasks" &&
+      snapshot.visibleModalDialogs === 1
+      ? snapshot
+      : null;
+  }, FOCUS_TIMEOUT_MS);
+  checker.check(
+    `${label} backdrop: toggle reopens tasks drawer before backdrop click checks`,
+    reopenForBackdrop !== null,
+    JSON.stringify(
+      reopenForBackdrop ?? (await readNarrowModalSnapshot(page)),
+    ),
+  );
+  if (reopenForBackdrop === null) {
+    return;
+  }
+  const taskRowAgainReady = await waitForCondition(page, async () => {
+    const ready = await page.evaluate((selector) => {
+      const row = document.querySelector(selector);
+      if (!(row instanceof HTMLButtonElement) || row.disabled) {
+        return false;
+      }
+      const bounds = row.getBoundingClientRect();
+      return bounds.width > 0 && bounds.height > 0;
+    }, taskRowSelector);
+    return ready ? true : null;
+  }, WAIT_TIMEOUT_MS);
+  if (taskRowAgainReady !== true) {
+    checker.fail(
+      `${label} backdrop: task rail row available after drawer reopen`,
+      JSON.stringify({ taskRowAgainReady }),
+    );
+    return;
+  }
+  await taskRow.scrollIntoViewIfNeeded();
+  await taskRow.click();
+  const taskModalForBackdrop = await waitForCondition(page, async () => {
+    const snapshot = await readNarrowModalSnapshot(page);
+    return snapshot.taskModal.found &&
+      snapshot.taskModal.visible &&
+      snapshot.taskModal.role === "dialog" &&
+      snapshot.taskModal.ariaModal === "true" &&
+      snapshot.taskModal.topmost &&
+      snapshot.focus.insideTaskModal &&
+      snapshot.contentRailOpen === "open" &&
+      snapshot.sheet.role === "dialog" &&
+      snapshot.visibleModalDialogs === 2
+      ? snapshot
+      : null;
+  }, FOCUS_TIMEOUT_MS);
+  checker.check(
+    `${label} backdrop: Task modal reopens above sheet before backdrop click`,
+    taskModalForBackdrop !== null,
+    JSON.stringify(
+      taskModalForBackdrop ?? (await readNarrowModalSnapshot(page)),
+    ),
+  );
+  if (taskModalForBackdrop === null) {
+    return;
+  }
+  const backdropPoint = await page.evaluate(() => {
+    const panel = document.querySelector('[data-detail-modal="task"]');
+    if (!(panel instanceof HTMLElement)) {
+      return null;
+    }
+    const backdrop = panel.parentElement;
+    if (
+      !(backdrop instanceof HTMLElement) ||
+      !backdrop.hasAttribute("data-detail-modal-backdrop")
+    ) {
+      return null;
+    }
+    const bounds = panel.getBoundingClientRect();
+    const candidates = [
+      { x: 4, y: 4 },
+      {
+        x: Math.max(2, bounds.left - 8),
+        y: Math.max(2, bounds.top + bounds.height / 2),
+      },
+      {
+        x: Math.min(window.innerWidth - 2, bounds.right + 8),
+        y: Math.max(
+          2,
+          Math.min(window.innerHeight - 2, bounds.top + bounds.height / 2),
+        ),
+      },
+    ];
+    for (const candidate of candidates) {
+      if (document.elementFromPoint(candidate.x, candidate.y) === backdrop) {
+        return candidate;
+      }
+    }
+    return null;
+  });
+  checker.check(
+    `${label} backdrop: Task modal backdrop hit point is available above sheet`,
+    backdropPoint !== null,
+    JSON.stringify({ backdropPoint }),
+  );
+  if (backdropPoint === null) {
+    return;
+  }
+  await page.mouse.click(backdropPoint.x, backdropPoint.y);
+  const taskClosedByBackdrop = await waitForCondition(page, async () => {
+    const snapshot = await readNarrowModalSnapshot(page);
+    return !snapshot.taskModal.found &&
+      snapshot.contentRailOpen === "open" &&
+      snapshot.sheet.role === "dialog" &&
+      snapshot.sheet.ariaModal === "true" &&
+      snapshot.focus.atTaskRow &&
+      snapshot.focus.taskRowId === SEED_IDS.taskBuild &&
+      snapshot.focus.insideSheet &&
+      !snapshot.focus.isBody &&
+      !snapshot.inert.tasksHost &&
+      !snapshot.inert.sheetClose &&
+      snapshot.visibleModalDialogs === 1
+      ? snapshot
+      : null;
+  }, FOCUS_TIMEOUT_MS);
+  const taskClosedByBackdropSnapshot =
+    taskClosedByBackdrop ?? (await readNarrowModalSnapshot(page));
+  checker.check(
+    `${label} backdrop: backdrop click closes only Task modal and leaves sheet open`,
+    !taskClosedByBackdropSnapshot.taskModal.found &&
+      taskClosedByBackdropSnapshot.contentRailOpen === "open" &&
+      taskClosedByBackdropSnapshot.sheet.role === "dialog" &&
+      taskClosedByBackdropSnapshot.sheet.ariaModal === "true" &&
+      taskClosedByBackdropSnapshot.focus.atTaskRow &&
+      taskClosedByBackdropSnapshot.focus.taskRowId === SEED_IDS.taskBuild &&
+      taskClosedByBackdropSnapshot.focus.insideSheet &&
+      !taskClosedByBackdropSnapshot.focus.isBody &&
+      taskClosedByBackdropSnapshot.visibleModalDialogs === 1,
+    JSON.stringify({
+      taskModal: taskClosedByBackdropSnapshot.taskModal,
+      focus: taskClosedByBackdropSnapshot.focus,
+      contentRailOpen: taskClosedByBackdropSnapshot.contentRailOpen,
+      sheet: taskClosedByBackdropSnapshot.sheet,
+      visibleModalDialogs: taskClosedByBackdropSnapshot.visibleModalDialogs,
+    }),
+  );
+  checker.check(
+    `${label} backdrop: closing Task modal releases sheet background inert while sheet stays open`,
+    !taskClosedByBackdropSnapshot.inert.tasksHost &&
+      !taskClosedByBackdropSnapshot.inert.sheetClose &&
+      taskClosedByBackdropSnapshot.inert.header &&
+      taskClosedByBackdropSnapshot.inert.rail &&
+      taskClosedByBackdropSnapshot.inert.stage,
+    JSON.stringify({ inert: taskClosedByBackdropSnapshot.inert }),
+  );
+
+  await page.keyboard.press("Escape");
+  const closedAfterBackdrop = await waitForCondition(page, async () => {
+    const snapshot = await readNarrowModalSnapshot(page);
+    return isSheetClosedWithToggleFocus(snapshot) &&
+      !snapshot.taskModal.found &&
+      snapshot.visibleModalDialogs === 0
+      ? snapshot
+      : null;
+  }, FOCUS_TIMEOUT_MS);
+  const closedAfterBackdropSnapshot =
+    closedAfterBackdrop ?? (await readNarrowModalSnapshot(page));
+  checker.check(
+    `${label} backdrop: Escape closes sheet and restores focus to toggle after backdrop close`,
+    closedAfterBackdropSnapshot.contentRailOpen === "closed" &&
+      closedAfterBackdropSnapshot.sheet.role === null &&
+      closedAfterBackdropSnapshot.sheet.ariaModal === null &&
+      closedAfterBackdropSnapshot.toggle.ariaExpanded === "false" &&
+      closedAfterBackdropSnapshot.focus.isToggle &&
+      !closedAfterBackdropSnapshot.taskModal.found &&
+      closedAfterBackdropSnapshot.visibleModalDialogs === 0,
+    JSON.stringify(closedAfterBackdropSnapshot),
   );
 }
 

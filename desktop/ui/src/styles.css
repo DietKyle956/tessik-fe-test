@@ -63,19 +63,16 @@ body {
   line-height: var(--line-height-body);
 }
 
-.app[data-active-destination="cards"] {
-  --shell-destination-panel-width: clamp(480px, 46vw, 720px);
-}
-
-.app[data-active-destination="tasks"] {
-  --shell-destination-panel-width: clamp(560px, 48vw, 760px);
+.app[data-active-destination="cards"],
+.app[data-active-destination="tasks"],
+.app[data-active-destination="activity"] {
+  --shell-destination-panel-width: calc(var(--shell-rail-width) * 2);
 }
 
 .app[data-active-destination="settings"] {
   --shell-destination-panel-width: clamp(520px, 48vw, 720px);
 }
 
-.app[data-active-destination="activity"],
 .app[data-active-destination="conversation"] {
   --shell-destination-panel-width: clamp(440px, 40vw, 640px);
 }
@@ -4097,7 +4094,7 @@ body {
 
 /* Narrow content rail drawer */
 
-@media (max-width: 1180px) {
+@media (max-width: 860px) {
   .app {
     grid-template-columns: var(--shell-rail-width) minmax(0, 1fr);
     grid-template-areas:

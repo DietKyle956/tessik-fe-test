@@ -102,7 +102,7 @@ import {
 
 const EMPTY_ACTIVITY: readonly ShellActivityItem[] = [];
 
-const CONTENT_RAIL_MEDIA_QUERY = "(max-width: 1180px)";
+const CONTENT_RAIL_MEDIA_QUERY = "(max-width: 860px)";
 
 function isNarrowContentRail(): boolean {
   return (

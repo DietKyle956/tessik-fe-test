@@ -1330,15 +1330,20 @@
       "area": "shell",
       "title": "Dock Cards, Tasks, and Activity rails at 352px and lower the sheet fallback to 860px",
       "user_visible_behavior": "At 1024x768 and wider, Cards, Tasks, and Activity use a fixed 352px content rail (twice the 176px left rail) so the dock stays visible at the 1024x768 minimum and the particle field keeps its 320px minimum with no horizontal or vertical overflow at 1024x768, 1280x800, 1440x900, and 1600x900. Below 860px the existing modal-sheet fallback takes over unchanged (default-open sheet on first load, labeled toggle with count, scrim, inert background, trapped focus, Escape and backdrop close, session dismissal), with detail modals stacking correctly above and below the sheet. Conversation and Settings keep their existing destination-aware widths and content.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Update the layout browser suite to measure the 352px rail for Cards, Tasks, and Activity at 1280x800, 1440x900, and 1600x900, confirm the docked rail at 1024x768 instead of a sheet, and verify no horizontal or vertical overflow and the 320px particle field minimum at all supported widths.",
         "Verify the content-sheet fallback triggers below 860px with the existing default-open, toggle count, scrim, inert background, trapped focus, Escape and backdrop close, and session dismissal behavior, and update narrow-modal-stack to run sub-860 with detail modals stacking above and below the sheet.",
         "Confirm Conversation and Settings keep their current wider rails and content unchanged, and retire the old 1180px breakpoint and two-pane layout assertions.",
         "Run ./init.sh with drift checks, strict TypeScript, Bun tests, and the built-UI browser suite passing with clean axe scans and zero console or page errors."
       ],
-      "evidence": [],
-      "notes": "Blocked by: fe-055 (Make the Cards rail a docked list with a shared Card detail modal), fe-056 (Keep Cards history, Find filtering, and bracket stepping working in rail list mode), fe-057 (Make the Tasks rail a list and open Task detail in the shared modal), and fe-058 (Make every Activity row open an Activity event modal with nested Task and Card targets). Source: spec/2026-12-23-docked-content-rail-and-detail-modal.md (layout and responsive shell). The 352px Tasks rail is safe only after the two-pane detail is retired."
+      "evidence": [
+        "[2026-12-23T18:29:08Z] cd desktop/ui && bun run verify:drift: tokens up to date, messages up to date, bridge 6222f5067de66bfbf75117968d11268efe50c261b20075cac8795fad2f654b95, contract mirror 80 files; strict tsc --noEmit exit 0",
+        "[2026-12-23T18:29:08Z] bun test: 1493 pass / 0 fail across 69 files (364944 expect calls)",
+        "[2026-12-23T18:29:08Z] ./init.sh: verify-state all checks passed; built-UI browser suite 4310/4310 checks across 20 suites with clean axe scans and zero console/page errors; layout 731/731, narrow-modal-stack 56/56, settings 142/142, accessibility 196/196, control-boundary 337/337, target-sizes 1129/1129, task-detail-layout 310/310",
+        "[2026-12-23T18:29:08Z] Layout browser checks measure Cards/Tasks/Activity rails at 352px at 1024/1280/1440/1600, docked rail with no sheet/dialog at 1024x768, >=320px field at supported widths, no horizontal/vertical overflow; sheet fallback verified below 860px at 820x768 including detail card/task/withdraw stacking, focus, inert, Escape/backdrop and session dismissal; Conversation/Settings clamps unchanged; no 1180px or two-pane assertions remain."
+      ],
+      "notes": "Blocked by: fe-055 (Make the Cards rail a docked list with a shared Card detail modal), fe-056 (Keep Cards history, Find filtering, and bracket stepping working in rail list mode), fe-057 (Make the Tasks rail a list and open Task detail in the shared modal), and fe-058 (Make every Activity row open an Activity event modal with nested Task and Card targets). Source: spec/2026-12-23-docked-content-rail-and-detail-modal.md (layout and responsive shell). The 352px Tasks rail is safe only after the two-pane detail is retired.\n[2026-12-23T18:14:43Z] Session 073: implementing 352px docked rails and 860px sheet fallback.\n[2026-12-23T18:29:08Z] Session 073: docked 352px Cards/Tasks/Activity rails and 860px sheet fallback verified."
     },
     {
       "id": "fe-062",

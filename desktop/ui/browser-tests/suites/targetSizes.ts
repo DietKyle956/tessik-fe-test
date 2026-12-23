@@ -118,7 +118,7 @@ type SizeMode = "desktop" | "narrow-open" | "narrow-closed";
 
 const POLL_INTERVAL_MS = 40;
 const WAIT_TIMEOUT_MS = 5000;
-const NARROW_MAX_WIDTH = 1180;
+const NARROW_MAX_WIDTH = 860;
 const FLOOR_MIN = 24;
 const PREFERRED_MIN_HEIGHT = 32;
 const PREFERRED_MAX_HEIGHT = 44;
@@ -143,6 +143,7 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 ];
 
 const VIEWPORTS: readonly ViewportSize[] = [
+  { width: 820, height: 768 },
   { width: 1024, height: 768 },
   { width: 1280, height: 800 },
   { width: 1440, height: 900 },

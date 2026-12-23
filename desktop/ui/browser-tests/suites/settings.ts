@@ -37,6 +37,16 @@ interface FieldSnapshot {
   rect: Rect | null;
 }
 
+interface DockedRailSnapshot {
+  contentRailState: string | null;
+  railFound: boolean;
+  railRole: string | null;
+  railAriaModal: string | null;
+  sheetClosePresent: boolean;
+  contentToggleVisible: boolean;
+  panelVisible: boolean;
+}
+
 interface SettingsSnapshot {
   stageRect: Rect | null;
   stageContentWidth: number;
@@ -67,6 +77,7 @@ interface SettingsSnapshot {
   providerDisabled: boolean;
   thinkingFieldPresent: boolean;
   saveButtonPresent: boolean;
+  docked: DockedRailSnapshot;
 }
 
 type ViewportSize = { width: number; height: number };
@@ -79,12 +90,13 @@ const MODEL_ROLES = [
 ] as const;
 
 const DESKTOP_VIEWPORTS: readonly ViewportSize[] = [
+  { width: 1024, height: 768 },
   { width: 1280, height: 800 },
   { width: 1440, height: 900 },
   { width: 1600, height: 900 },
 ];
 
-const NARROW_VIEWPORT: ViewportSize = { width: 1024, height: 768 };
+const NARROW_VIEWPORT: ViewportSize = { width: 820, height: 768 };
 
 const WAIT_TIMEOUT_MS = 5000;
 const GEOMETRY_TOLERANCE = 2;
@@ -145,7 +157,7 @@ async function waitForNoSelector(
 
 async function closeNarrowSheetIfOpen(page: Page): Promise<void> {
   const size = page.viewportSize();
-  if (size === null || size.width > 1180) {
+  if (size === null || size.width > 860) {
     return;
   }
   const open = await page.evaluate(
@@ -181,7 +193,7 @@ async function ensureSettingsOpen(
   page: Page,
   viewport: ViewportSize,
 ): Promise<boolean> {
-  if (viewport.width <= 1180) {
+  if (viewport.width <= 860) {
     await closeNarrowSheetIfOpen(page);
   }
   await page
@@ -192,7 +204,7 @@ async function ensureSettingsOpen(
   if (!stageVisible) {
     return false;
   }
-  if (viewport.width <= 1180) {
+  if (viewport.width <= 860) {
     const drawerOpen = await waitForCondition(
       page,
       async () =>
@@ -329,6 +341,11 @@ async function measureSettings(page: Page): Promise<SettingsSnapshot> {
         [],
     ).map((field) => ({ rect: toRect(field) }));
 
+    const app = document.querySelector(".app");
+    const rail = document.querySelector(".shell-content-rail");
+    const contentToggle = document.querySelector("[data-content-toggle]");
+    const sheetClose = document.querySelector("[data-sheet-close]");
+
     return {
       stageRect: toRect(stage),
       stageContentWidth,
@@ -368,6 +385,15 @@ async function measureSettings(page: Page): Promise<SettingsSnapshot> {
       saveButtonPresent:
         editor !== null &&
         editor.querySelector("[data-settings-model-save]") !== null,
+      docked: {
+        contentRailState: app?.getAttribute("data-content-rail") ?? null,
+        railFound: rail !== null,
+        railRole: rail?.getAttribute("role") ?? null,
+        railAriaModal: rail?.getAttribute("aria-modal") ?? null,
+        sheetClosePresent: sheetClose !== null,
+        contentToggleVisible: isVisible(contentToggle),
+        panelVisible: isVisible(panel),
+      },
     };
   });
 }
@@ -674,6 +700,33 @@ function checkFieldStackedLayout(
   );
 }
 
+function checkDockedRail(
+  checker: Checker,
+  label: string,
+  snapshot: SettingsSnapshot,
+): void {
+  const docked = snapshot.docked;
+  checker.check(
+    `${label}: content rail is docked, not an open sheet`,
+    docked.contentRailState !== "open" &&
+      docked.railFound &&
+      docked.railRole !== "dialog" &&
+      docked.railAriaModal === null &&
+      !docked.sheetClosePresent,
+    JSON.stringify(docked),
+  );
+  checker.check(
+    `${label}: content toggle is hidden in docked layout`,
+    !docked.contentToggleVisible,
+    JSON.stringify({ contentToggleVisible: docked.contentToggleVisible }),
+  );
+  checker.check(
+    `${label}: settings panel is visible`,
+    docked.panelVisible,
+    JSON.stringify({ panelVisible: docked.panelVisible }),
+  );
+}
+
 function isToleratedSandboxError(message: string): boolean {
   return (
     /SecurityError/i.test(message) &&
@@ -774,9 +827,14 @@ async function runDesktopViewportChecks(
       }
 
       const snapshot = await measureSettings(page);
+      checkDockedRail(checker, label, snapshot);
       checkSubnavLayout(checker, label, snapshot);
       checkModelRoleRows(checker, label, snapshot);
-      checkFieldRowLayout(checker, label, snapshot);
+      if (viewport.width <= DESKTOP_VIEWPORTS[0].width) {
+        checkFieldStackedLayout(checker, label, snapshot);
+      } else {
+        checkFieldRowLayout(checker, label, snapshot);
+      }
       checker.check(
         `${label}: single model role editor renders`,
         snapshot.editorCount === 1,

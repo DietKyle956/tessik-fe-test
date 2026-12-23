@@ -1156,7 +1156,7 @@ async function runNarrowDrawerAxeChecks(
   checker: Checker,
 ): Promise<void> {
   const handle = await context.openApp({
-    viewport: { width: 1024, height: 768 },
+    viewport: { width: 820, height: 768 },
     reducedMotion: "reduce",
   });
   const { page } = handle;

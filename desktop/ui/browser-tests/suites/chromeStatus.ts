@@ -10,7 +10,7 @@ import type {
 } from "../lib/types";
 
 const DEFAULT_VIEWPORT = { width: 1280, height: 800 };
-const NARROW_VIEWPORT = { width: 1024, height: 768 };
+const NARROW_VIEWPORT = { width: 820, height: 768 };
 const WAIT_TIMEOUT_MS = 5000;
 const RECONNECTING_TIMEOUT_MS = 3000;
 const POLL_INTERVAL_MS = 40;

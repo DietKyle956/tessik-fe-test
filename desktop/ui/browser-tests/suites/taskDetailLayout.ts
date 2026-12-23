@@ -55,6 +55,7 @@ interface ViewportSize {
 }
 
 const VIEWPORTS: readonly ViewportSize[] = [
+  { width: 820, height: 768 },
   { width: 1024, height: 768 },
   { width: 1280, height: 800 },
   { width: 1440, height: 900 },

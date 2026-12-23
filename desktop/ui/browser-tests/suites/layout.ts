@@ -42,25 +42,39 @@ const STAGE_LOADING_SELECTORS: Record<ViewName, readonly string[]> = {
   settings: ["[data-settings-loading]"],
 };
 
+const RAIL_WIDTH = 176;
+const FIXED_DESTINATION_RAIL_WIDTH = RAIL_WIDTH * 2;
+
 const DESTINATION_CLAMPS: Record<
   ViewName,
   { min: number; percent: number; max: number }
 > = {
-  cards: { min: 480, percent: 46, max: 720 },
-  tasks: { min: 560, percent: 48, max: 760 },
-  activity: { min: 440, percent: 40, max: 640 },
+  cards: {
+    min: FIXED_DESTINATION_RAIL_WIDTH,
+    percent: 0,
+    max: FIXED_DESTINATION_RAIL_WIDTH,
+  },
+  tasks: {
+    min: FIXED_DESTINATION_RAIL_WIDTH,
+    percent: 0,
+    max: FIXED_DESTINATION_RAIL_WIDTH,
+  },
+  activity: {
+    min: FIXED_DESTINATION_RAIL_WIDTH,
+    percent: 0,
+    max: FIXED_DESTINATION_RAIL_WIDTH,
+  },
   conversation: { min: 440, percent: 40, max: 640 },
   settings: { min: 520, percent: 48, max: 720 },
 };
 
 const PREFERENCES_KEY = "tessik.shell.preferences.v1";
-const RAIL_WIDTH = 176;
 const FIELD_MIN_WIDTH = 320;
 const PANEL_INSET_PADDING = 16;
 const RAIL_BORDER_WIDTH = 1;
 const GEOMETRY_TOLERANCE = 1.5;
-const NARROW_DRAWER_MAX_WIDTH = 1180;
-const NARROW_DRAWER_VIEWPORT: ViewportSize = { width: 1024, height: 768 };
+const NARROW_DRAWER_MAX_WIDTH = 860;
+const NARROW_DRAWER_VIEWPORT: ViewportSize = { width: 820, height: 768 };
 const SHEET_INSET = 16;
 const DEFAULT_OPEN_CARD_COUNT = 2;
 const CARD_MODAL_MAX_WIDTH = 768;
@@ -76,6 +90,7 @@ const CARD_ROW_STATUS_LABELS: Record<string, string> = {
 };
 
 const DESKTOP_VIEWPORTS: readonly ViewportSize[] = [
+  { width: 1024, height: 768 },
   { width: 1280, height: 800 },
   { width: 1440, height: 900 },
   { width: 1600, height: 900 },
@@ -139,7 +154,10 @@ interface LayoutSnapshot {
   };
   activeDestination: string | null;
   contentRailOpen: string | null;
+  railRole: string | null;
+  railAriaModal: string | null;
   rail: ElementInfo;
+  contentToggle: ElementInfo;
   railItemCurrent: string | null;
   stage: ElementInfo;
   canvas: ElementInfo & { count: number };
@@ -186,6 +204,8 @@ interface CardsRailRowSnapshot {
 interface CardsRailSnapshot {
   viewport: { width: number; height: number };
   contentRailOpen: string | null;
+  railRole: string | null;
+  railAriaModal: string | null;
   modalCount: number;
   historyToggleVisible: boolean;
   findOpenVisible: boolean;
@@ -523,6 +543,7 @@ async function measureLayout(
 
       const app = document.querySelector(".app");
       const rail = document.querySelector("main[data-shell-content-rail]");
+      const contentToggle = document.querySelector("[data-content-toggle]");
       const stage = document.querySelector(".shell-stage");
       const canvas = document.querySelector(".shell-stage canvas");
       const composerRegion = document.querySelector("[data-composer-region]");
@@ -579,7 +600,10 @@ async function measureLayout(
         },
         activeDestination: app?.getAttribute("data-active-destination") ?? null,
         contentRailOpen: app?.getAttribute("data-content-rail") ?? null,
+        railRole: rail?.getAttribute("role") ?? null,
+        railAriaModal: rail?.getAttribute("aria-modal") ?? null,
         rail: toInfo(rail),
+        contentToggle: toInfo(contentToggle),
         railItemCurrent:
           currentItem?.getAttribute("data-shell-destination") ?? null,
         stage: toInfo(stage),
@@ -631,10 +655,9 @@ function checkDesktopLayout(
   const maxRail = viewportWidth - RAIL_WIDTH - FIELD_MIN_WIDTH;
   const clamp = DESTINATION_CLAMPS[view];
   const clamped = clampValue(view, viewportWidth);
+  const clampInset = RAIL_BORDER_WIDTH + 2 * PANEL_INSET_PADDING;
   const expectedPanelWidth =
-    railRect === null
-      ? 0
-      : railRect.width - RAIL_BORDER_WIDTH - 2 * PANEL_INSET_PADDING;
+    railRect === null ? 0 : railRect.width - clampInset;
 
   checker.check(
     `${label}: data-active-destination matches`,
@@ -659,6 +682,38 @@ function checkDesktopLayout(
     }),
   );
 
+  if (view === "cards" || view === "tasks" || view === "activity") {
+    checker.check(
+      `${label}: ${view} content rail is fixed at 2 * RAIL_WIDTH (352px)`,
+      Math.abs(railWidth - FIXED_DESTINATION_RAIL_WIDTH) <=
+        GEOMETRY_TOLERANCE,
+      JSON.stringify({
+        view,
+        viewportWidth,
+        railWidth,
+        expectedRailWidth: FIXED_DESTINATION_RAIL_WIDTH,
+        railRect,
+      }),
+    );
+  }
+
+  if (viewportWidth > NARROW_DRAWER_MAX_WIDTH) {
+    checker.check(
+      `${label}: docked content rail is not an open sheet or modal dialog`,
+      snapshot.contentRailOpen !== "open" &&
+        snapshot.railRole !== "dialog" &&
+        snapshot.railAriaModal !== "true" &&
+        !snapshot.contentToggle.visible,
+      JSON.stringify({
+        viewportWidth,
+        contentRailOpen: snapshot.contentRailOpen,
+        railRole: snapshot.railRole,
+        railAriaModal: snapshot.railAriaModal,
+        contentToggle: snapshot.contentToggle,
+      }),
+    );
+  }
+
   checker.check(
     `${label}: destination panel visible with positive width`,
     snapshot.panel.visible && panelRect !== null && panelRect.width > 0,
@@ -680,14 +735,22 @@ function checkDesktopLayout(
   );
 
   checker.check(
-    `${label}: destination panel within destination clamp min/max`,
+    `${label}: destination panel within destination clamp min/max minus rail inset`,
     panelRect !== null &&
-      panelRect.width >= clamp.min - GEOMETRY_TOLERANCE &&
-      panelRect.width <= clamp.max + GEOMETRY_TOLERANCE &&
-      panelRect.width <= clamped + GEOMETRY_TOLERANCE,
+      panelRect.width >=
+        clamp.min - clampInset - GEOMETRY_TOLERANCE &&
+      panelRect.width <=
+        clamp.max - clampInset + GEOMETRY_TOLERANCE &&
+      panelRect.width <=
+        clamped - clampInset + GEOMETRY_TOLERANCE,
     JSON.stringify({
       view,
       panelWidth: panelRect?.width ?? null,
+      expectedPanelWidth,
+      clampInset,
+      clampMinPanel: clamp.min - clampInset,
+      clampMaxPanel: clamp.max - clampInset,
+      clampedPanel: clamped - clampInset,
       clampMin: clamp.min,
       clampMax: clamp.max,
       clamped,
@@ -708,6 +771,18 @@ function checkDesktopLayout(
     `${label}: particle stage visible with positive width`,
     snapshot.stage.visible && stageRect !== null && stageRect.width > 0,
     JSON.stringify({ stage: snapshot.stage }),
+  );
+
+  checker.check(
+    `${label}: stage keeps at least FIELD_MIN_WIDTH (320px)`,
+    stageRect !== null &&
+      stageRect.width >= FIELD_MIN_WIDTH - GEOMETRY_TOLERANCE,
+    JSON.stringify({
+      viewportWidth,
+      stageWidth: stageRect?.width ?? null,
+      fieldMinWidth: FIELD_MIN_WIDTH,
+      stageRect,
+    }),
   );
 
   checker.check(
@@ -851,7 +926,7 @@ function checkOverflow(
     detail,
   );
 
-  if (viewport.width <= 1180) {
+  if (viewport.width <= NARROW_DRAWER_MAX_WIDTH) {
     const expectedDrawerWidth = Math.min(
       clampValue(view, viewportWidth),
       viewportWidth - 2 * SHEET_INSET,
@@ -993,6 +1068,8 @@ async function readCardsRailSnapshot(
         },
         contentRailOpen:
           app?.getAttribute("data-content-rail") ?? null,
+        railRole: rail?.getAttribute("role") ?? null,
+        railAriaModal: rail?.getAttribute("aria-modal") ?? null,
         modalCount: document.querySelectorAll('[data-detail-modal="card"]')
           .length,
         historyToggleVisible: visible(
@@ -1604,11 +1681,14 @@ async function runCardsChecks(
           }),
         );
         checker.check(
-          `${label}: narrow Cards stays in content sheet`,
-          !narrow || rail.contentRailOpen === "open",
+          `${label}: Cards content rail is docked without an open sheet or dialog`,
+          rail.contentRailOpen !== "open" &&
+            rail.railRole !== "dialog" &&
+            rail.railAriaModal !== "true",
           JSON.stringify({
-            narrow,
             contentRailOpen: rail.contentRailOpen,
+            railRole: rail.railRole,
+            railAriaModal: rail.railAriaModal,
           }),
         );
         checker.check(
@@ -2162,6 +2242,7 @@ const TASKS_LAYOUT_VIEWPORTS: readonly ViewportSize[] = [
 ];
 
 const TASKS_LAYOUT_EMPTY_VIEWPORTS: readonly ViewportSize[] = [
+  { width: 820, height: 768 },
   { width: 1024, height: 768 },
   { width: 1280, height: 800 },
 ];
@@ -2274,6 +2355,9 @@ interface TasksLayoutSnapshot {
     clientHeight: number;
   };
   contentRailOpen: string | null;
+  railRole: string | null;
+  railAriaModal: string | null;
+  contentToggleVisible: boolean;
   containerWidth: number;
   stage: TasksLayoutRect | null;
   filters: TasksLayoutRect | null;
@@ -2303,10 +2387,10 @@ function createTasksLayoutSeedTasks(): readonly Record<string, unknown>[] {
   const baseTime = Date.parse("2026-12-20T12:00:00.000Z");
   const titles: readonly string[] = [
     TASKS_LAYOUT_LONG_TASK_TITLE,
-    "Verify split pane gutters",
+    "Verify Task modal scroll boundaries",
     "Check keyboard focus ring",
     "Audit filter count badges",
-    "Confirm drawer scroll lock",
+    "Confirm modal scroll lock",
     "Review empty filter copy",
     "Inspect row hit-test coverage",
     "Validate detail tab labels",
@@ -2315,7 +2399,7 @@ function createTasksLayoutSeedTasks(): readonly Record<string, unknown>[] {
     "Verify pointer wheel scroll",
     "Confirm minimum list height",
     "Inspect narrow layout stacking",
-    "Validate pane scroll stability",
+    "Validate modal scroll stability",
     "Check selected row styling",
     "Review description wrapping",
     "Confirm project focus filtering",
@@ -2324,7 +2408,7 @@ function createTasksLayoutSeedTasks(): readonly Record<string, unknown>[] {
   const descriptionParagraphs = Array.from(
     { length: 48 },
     (_, index) =>
-      `Paragraph ${index + 1}: this seeded description is intentionally long so the task overview detail pane must scroll independently from the task list while the surrounding stage geometry stays stable across pointer and keyboard interaction.`,
+      `Paragraph ${index + 1}: this seeded description is intentionally long so the shared Task modal panel must scroll independently from the task list while the surrounding stage geometry stays stable across pointer and keyboard interaction.`,
   );
   const longDescription = descriptionParagraphs.join("\n\n");
 
@@ -2515,6 +2599,8 @@ async function measureTasksLayout(page: Page): Promise<TasksLayoutSnapshot> {
           ? stageEl.getBoundingClientRect().width
           : 0;
     const app = document.querySelector(".app");
+    const rail = document.getElementById("shell-content-rail");
+    const contentToggle = document.querySelector("[data-content-toggle]");
     const doc = document.documentElement;
     const body = document.body;
     return {
@@ -2537,6 +2623,9 @@ async function measureTasksLayout(page: Page): Promise<TasksLayoutSnapshot> {
         clientHeight: body.clientHeight,
       },
       contentRailOpen: app?.getAttribute("data-content-rail") ?? null,
+      railRole: rail?.getAttribute("role") ?? null,
+      railAriaModal: rail?.getAttribute("aria-modal") ?? null,
+      contentToggleVisible: isVisible(contentToggle),
       sheetRail,
       containerWidth,
       stage: stageEl === null ? null : toRect(stageEl.getBoundingClientRect()),
@@ -2750,12 +2839,35 @@ async function runTasksLayoutChecks(
         }
         const initial = listReady;
 
-        if (viewport.width <= 1180) {
+        if (viewport.width <= NARROW_DRAWER_MAX_WIDTH) {
           checker.check(
             `${label}: drawer open at narrow viewport`,
-            initial.contentRailOpen === "open",
+            initial.contentRailOpen === "open" &&
+              initial.railRole === "dialog" &&
+              initial.railAriaModal === "true" &&
+              initial.sheetRail.visible,
             JSON.stringify({
               contentRailOpen: initial.contentRailOpen,
+              railRole: initial.railRole,
+              railAriaModal: initial.railAriaModal,
+              sheetRail: initial.sheetRail,
+              viewport,
+            }),
+          );
+        } else {
+          checker.check(
+            `${label}: content rail is docked without an open sheet or dialog`,
+            initial.contentRailOpen !== "open" &&
+              !initial.sheetRail.visible &&
+              initial.railRole !== "dialog" &&
+              initial.railAriaModal !== "true" &&
+              !initial.contentToggleVisible,
+            JSON.stringify({
+              contentRailOpen: initial.contentRailOpen,
+              sheetRail: initial.sheetRail,
+              railRole: initial.railRole,
+              railAriaModal: initial.railAriaModal,
+              contentToggleVisible: initial.contentToggleVisible,
               viewport,
             }),
           );
@@ -3305,6 +3417,41 @@ async function runTasksLayoutChecks(
           }),
         );
 
+        const narrow = viewport.width <= NARROW_DRAWER_MAX_WIDTH;
+        if (narrow) {
+          checker.check(
+            `${label}: content rail opens as a sheet at narrow viewport`,
+            fresh.contentRailOpen === "open" &&
+              fresh.railRole === "dialog" &&
+              fresh.railAriaModal === "true" &&
+              fresh.sheetRail.visible,
+            JSON.stringify({
+              contentRailOpen: fresh.contentRailOpen,
+              railRole: fresh.railRole,
+              railAriaModal: fresh.railAriaModal,
+              sheetRail: fresh.sheetRail,
+              viewport,
+            }),
+          );
+        } else {
+          checker.check(
+            `${label}: content rail is docked without an open sheet or dialog`,
+            fresh.contentRailOpen !== "open" &&
+              !fresh.sheetRail.visible &&
+              fresh.railRole !== "dialog" &&
+              fresh.railAriaModal !== "true" &&
+              !fresh.contentToggleVisible,
+            JSON.stringify({
+              contentRailOpen: fresh.contentRailOpen,
+              sheetRail: fresh.sheetRail,
+              railRole: fresh.railRole,
+              railAriaModal: fresh.railAriaModal,
+              contentToggleVisible: fresh.contentToggleVisible,
+              viewport,
+            }),
+          );
+        }
+
         const filterButton = page
           .locator('[data-task-filter="closed"]')
           .first();
@@ -3357,7 +3504,6 @@ async function runTasksLayoutChecks(
           }),
         );
 
-        const narrow = viewport.width <= NARROW_DRAWER_MAX_WIDTH;
         const projectFocus = page.locator("[data-project-focus]").first();
         if (narrow) {
           await closeNarrowSheetIfOpen(page);

@@ -90,7 +90,7 @@ function withMatchMediaWindow<T>(matches: boolean, run: () => T): T {
   const previousWindow = globalScope.window;
   const mediaQueryList = {
     matches,
-    media: "(max-width: 1180px)",
+    media: "(max-width: 860px)",
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
   };

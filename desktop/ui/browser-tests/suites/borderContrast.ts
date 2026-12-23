@@ -13,7 +13,7 @@ import type {
 const POLL_INTERVAL_MS = 40;
 const WAIT_TIMEOUT_MS = 5000;
 
-const NARROW_VIEWPORT = { width: 1024, height: 768 };
+const NARROW_VIEWPORT = { width: 820, height: 768 };
 
 type BorderSide = "top" | "right" | "bottom" | "left";
 
@@ -1526,7 +1526,7 @@ export const controlBoundarySuite: BrowserSuite = {
       },
     );
 
-    // 6. Narrow 1024x768 sheet and resting content toggle.
+    // 6. Narrow sub-860 sheet and resting content toggle.
     await withApp(
       context,
       checker,
@@ -1605,7 +1605,7 @@ export const controlBoundarySuite: BrowserSuite = {
       },
     );
 
-    // 7. Narrow 1024x768 Tasks detail opens in the shared Task modal.
+    // 7. Narrow sub-860 Tasks detail opens in the shared Task modal.
     await withApp(
       context,
       checker,
