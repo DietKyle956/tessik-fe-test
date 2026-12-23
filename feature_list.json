@@ -1157,15 +1157,21 @@
       "area": "tasks",
       "title": "Relieve Task detail compression at 1280 and keep Settle actions reachable",
       "user_visible_behavior": "At the primary 1280x800 viewport the Task detail pane is wide enough that the Overview/Timeline/Cards/Drones tabs stay on one line, Settle/Steer actions are reachable without hunting below an unrelated scroll, and Back to tasks is not shown as a redundant desktop control while the list pane is visible.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "At 1024x768, 1280x800, 1440x900, and 1600x900 seed Tasks with a long blocked detail and verify the four detail tabs render on a single line in the two-pane layout, the detail pane meets a readable minimum width, and list rows remain fully visible and hit-testable.",
         "Verify Settle as done/dropped and Steer/Cancel Drone actions are visible or reachable via a pinned/sticky action region at 1280 without scrolling past unrelated Overview content, while disabled gating reasons and dialogs remain associated and keyboard reachable.",
         "Verify Back to tasks is hidden when the two-pane list is visible and remains available in the stacked narrow drawer layout, with zero document overflow and no overlap between list, detail, and empty states.",
         "Run ./init.sh and verify drift checks, strict TypeScript, Bun tests, and the built-UI browser suite pass with zero failures, zero axe violations on covered surfaces, and zero console or page errors."
       ],
-      "evidence": [],
-      "notes": "Blocked by: none (can start immediately). Source: 2026-12-22 post-remediation design review priority issue 5 (1280 Tasks detail 291px, wrapped tabs, Settle controls below the 634px scroll, redundant Back to tasks). Preserve the bounded Tasks layout contract and Settle readiness gate."
+      "evidence": [
+        "[2026-12-23T13:44:07Z] full ./init.sh passed: drift gates green (tokens up to date, messages up to date, bridge 6222f5067de66bfbf75117968d11268efe50c261b20075cac8795fad2f654b95, contract mirror 80 files), strict tsc --noEmit exit 0",
+        "[2026-12-23T13:44:07Z] 1424 Bun tests pass / 0 fail across 67 files (363995 expect calls)",
+        "[2026-12-23T13:44:07Z] browser suite 2951/2951 checks across 19 suites with zero failures, clean axe scans and zero console/page errors",
+        "[2026-12-23T13:44:07Z] new task-detail-layout suite 155/155 checks across 1024x768, 1280x800, 1440x900, 1600x900: single-line tabs, readable detail width (clientWidth >= 320 at 1280+, exceeds old 291px visible width), row hit-testing, desktop back hidden, stacked narrow back visible/hit-testable and clears detail, sticky Settle/Steer actions reachable at scrollTop 0, disabled gate aria-describedby association, cancel-drone dialog keyboard/Escape focus restoration, zero overflow, axe clean at 1024 and 1280",
+        "[2026-12-23T13:44:07Z] control-boundary updated: 293/293 checks with desktop back hidden assertion and narrow 1024x768 stacked back border-strong coverage; layout 494/494, target-sizes 896/896, accessibility 165/165, settle-gate 110/110, navigation 164/164 all pass"
+      ],
+      "notes": "Blocked by: none (can start immediately). Source: 2026-12-22 post-remediation design review priority issue 5 (1280 Tasks detail 291px, wrapped tabs, Settle controls below the 634px scroll, redundant Back to tasks). Preserve the bounded Tasks layout contract and Settle readiness gate.\n[2026-12-23T13:33:06Z] Starting fe-053: relieve Task detail compression at 1280 and keep Settle/Steer actions reachable\n[2026-12-23T13:44:07Z] Completed fe-053: relieved Task detail compression at 1280, kept Settle/Steer actions pinned and reachable, hid redundant desktop Back to tasks, preserved stacked narrow back control"
     },
     {
       "id": "fe-054",

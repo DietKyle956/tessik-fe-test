@@ -1994,26 +1994,38 @@ body {
 
 @container shell-stage-body (min-width: 560px) {
   .tasks-stage {
-    grid-template-columns: minmax(240px, 36%) minmax(320px, 1fr);
+    grid-template-columns: minmax(240px, 36%) minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
     grid-template-areas:
       "filters detail"
       "list detail";
-    padding: var(--space-3) var(--space-2);
+    padding: var(--space-3) 0;
   }
 
   .tasks-filters {
-    padding-right: var(--space-2);
+    padding: 0 var(--space-2);
   }
 
   .tasks-list-pane {
-    padding: 0 var(--space-4) 0 0;
+    padding: 0 var(--space-2);
   }
 
   .tasks-detail-pane {
-    padding: 0 0 0 var(--space-4);
+    padding: 0 0 0 var(--space-2);
     border-top: none;
     border-left: var(--border-width) solid var(--border-subtle);
+  }
+
+  .tasks-back {
+    display: none;
+  }
+
+  .tasks-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: var(--surface-panel);
+    padding-bottom: var(--space-2);
   }
 }
 
@@ -2214,14 +2226,15 @@ body {
 
 .tasks-tabs {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: var(--space-1);
   border-bottom: var(--border-width) solid var(--border-subtle);
 }
 
 .tasks-tab {
   min-height: calc(var(--space-8) + var(--space-1));
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-2);
+  white-space: nowrap;
   background: transparent;
   color: var(--text-secondary);
   border: var(--border-width) solid var(--border-strong);
