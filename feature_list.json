@@ -1194,6 +1194,133 @@
         "[2026-12-23T13:56:49Z] ./init.sh: drift gates green, strict tsc exit 0, 1427 Bun tests pass / 0 fail, built-UI browser suite 3042/3042 checks across 20 suites, verify-state all checks passed"
       ],
       "notes": "Blocked by: none (can start immediately). Source: 2026-12-22 post-remediation design review minor observation and persona red flag (Expand renders only header and iframe, hiding actions and Withdraw). Coordinate with fe-050 if nested modal stack changes land first.\n[2026-12-23T13:44:57Z] Session 065: implement pinned decision footer in Expanded Card viewer.\n[2026-12-23T13:56:49Z] Session 065: expanded viewer now renders the pinned decision footer (actions, Withdraw) inside [data-expanded-body], withdraw confirm layers above, and tests cover desktop pinning/scrolling, action dispatch, stale refusal, modal focus/Escape, and 1024 nested stack."
+    },
+    {
+      "id": "fe-055",
+      "priority": 55,
+      "area": "cards",
+      "title": "Make the Cards rail a docked list with a shared Card detail modal",
+      "user_visible_behavior": "Opening Cards shows a narrow docked rail listing open Cards as compact rows with the title clamped to two lines, a Decision or Note type chip derived from whether the Card carries actions, and an unread marker on unread Cards, with the current Card marked. Selecting a row or pressing Enter or Space opens one shared detail modal containing the complete Card (header, metadata, body frame, Evidence, Checks, Links, Replies) with the decision footer, actions, stale-revision refusals, errors, and Withdraw pinned in a full-height panel. Withdraw confirmation and artifact preview open as nested modals above it, closing returns focus to the originating row, and the single-card pager, prev/next buttons, inline Card view, and Expand button are gone while loading, error, retry, and quiet empty states remain distinct and announced.",
+      "status": "not_started",
+      "verification": [
+        "Add component and pure view-state tests for the shared rail row (accessible name includes title, type, and status; current state semantics; two-line clamp), the shared detail modal (dialog semantics, title labelling, focus trap, focus return on close), Decision/Note derivation from actions, and CardsStage selection and close behavior; retire pager-only and Expand-only assertions.",
+        "In the built-UI browser harness seed Cards in open/Decision/Note/unread/long-title/loading/error/empty states and verify rail rows render title, type chip, unread marker, and current state; selecting a row opens the modal with full Card content and pinned decision footer at 1280x800, 1440x900, and 1600x900.",
+        "Verify Card actions, stale-revision refusals, error copy, and live announcements behave as before in the modal; Withdraw confirmation and artifact preview nest above the Card modal with correct Escape ordering and focus trapping; Escape, backdrop click, and close all dismiss and restore focus to the originating row.",
+        "Update the expanded-card-decision and accessibility browser suites, keep axe clean on the rail and Card modal, and run ./init.sh with drift checks, strict TypeScript, Bun tests, and the built-UI browser suite passing with zero console or page errors."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: none (can start immediately). Source: spec/2026-12-23-docked-content-rail-and-detail-modal.md (Cards list, shared rail row, shared detail modal, Card type derivation). Introduces the shared rail-row and shared detail-modal primitives reused by fe-056 through fe-061."
+    },
+    {
+      "id": "fe-056",
+      "priority": 56,
+      "area": "cards",
+      "title": "Keep Cards history, Find filtering, and bracket stepping working in rail list mode",
+      "user_visible_behavior": "In the Cards rail, Show History switches the list between open and answered or withdrawn Cards, with history rows showing their answered or withdrawn status affordance instead of an unread marker. Find filters the rail to Cards matching the existing Card find scope (title, metadata, body, Evidence, Checks, Replies), with match count and step controls reflecting matching rows, and closing Find restores the full list and returns focus to the Find trigger. Bracket keys select the previous or next Card and open or update the Card modal; in-card highlight traversal and pager-specific Find stepping are retired.",
+      "status": "not_started",
+      "verification": [
+        "Add unit and component tests for rail-level Card filtering, match count and step state over matching rows, history mode rows using answered/withdrawn affordances, and bracket-key selection opening or updating the Card modal while preserving the current row marker.",
+        "Update the card-find-scope and expanded-card-decision browser suites to cover Show History, filtered rail rows, count and step controls, closing Find restoring the list and Find trigger focus, and history rows without unread markers.",
+        "Verify bracket keys step the selected Card in open and history lists and open or update the Card modal, with focus and Escape behavior unchanged and the pager Find controls gone.",
+        "Run ./init.sh with drift checks, strict TypeScript, Bun tests, and the built-UI browser suite passing with clean axe scans and zero console or page errors."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: fe-055 (Make the Cards rail a docked list with a shared Card detail modal). Source: spec/2026-12-23-docked-content-rail-and-detail-modal.md (Cards list and controls)."
+    },
+    {
+      "id": "fe-057",
+      "priority": 57,
+      "area": "tasks",
+      "title": "Make the Tasks rail a list and open Task detail in the shared modal",
+      "user_visible_behavior": "Opening Tasks shows the existing Ready, Active, Blocked, and Closed filters and Project focus above a compact rail list of shared rows with a title and minimal status affordance (Ready, Blocked, Active, Closed). Selecting a row or pressing Enter or Space opens the shared detail modal hosting the existing Task detail (header, key, title, status, Overview/Timeline/Cards/Drones tabs, task cards list, Settle gate, and Settle, Steer, and Cancel Drone actions) with sticky actions reachable. Drop confirmation and cancel-drone confirmation nest above the Task modal; selecting a Card in the Cards tab opens the Card detail modal above the Task modal; closing clears the selection and returns focus to the task row. The inline two-pane detail, select hint, and Back control are removed while empty-filter and empty-scope messages remain in the rail.",
+      "status": "not_started",
+      "verification": [
+        "Extract the Task detail so it renders inside the shared modal and a nested modal, with component and hook-dispatcher tests covering tabs, Settle gate and disabled explanations, Settle, Steer, and Cancel Drone actions, and selection clearing on close; retire two-pane and Back-only assertions.",
+        "Update the task-detail-layout and settle-gate browser suites to open Task detail from rail rows at 1280x800 and 1600x900, asserting row title and status affordance, modal tabs and sticky actions, nested drop and cancel-drone confirmations, and focus return to the task row on close.",
+        "Verify the Cards tab inside the Task modal opens the Card detail modal on top, closing only the topmost modal first, and that filters, empty-filter and empty-scope states, readiness classification, and Project-focus reconciliation still behave as before.",
+        "Run ./init.sh with drift checks, strict TypeScript, Bun tests, and the built-UI browser suite passing with clean axe scans and zero console or page errors."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: fe-055 (Make the Cards rail a docked list with a shared Card detail modal). Source: spec/2026-12-23-docked-content-rail-and-detail-modal.md (Tasks list and modal). Reuses the shared rail row and detail modal and the Card modal from fe-055."
+    },
+    {
+      "id": "fe-058",
+      "priority": 58,
+      "area": "activity",
+      "title": "Make every Activity row open an Activity event modal with nested Task and Card targets",
+      "user_visible_behavior": "Opening Activity renders the existing day-grouped list in the narrow rail with each item as a shared row showing the plain-language event label and event category. Every row, including rows without a target, opens an auto-height Activity modal showing the plain-language event label, exact timestamp, actor, project, and target reference, never raw payloads or internal identifiers. Events targeting a Task or Card offer an Open Task or Open Card action that opens the target detail modal above the Activity modal without switching destination; non-targeted events show the summary without an Open action. Project focus filtering follows existing rules and reconciliation clears the selected event when it leaves the filtered feed.",
+      "status": "not_started",
+      "verification": [
+        "Add controlled-selection and reconciliation tests for Activity view state and component tests for the shared rows inside day grouping showing plain-language label and category, modal fields with no raw payload or internal IDs, and omission of Open action for non-targeted events.",
+        "Update the activity-affordance browser suite so every Activity row opens the Activity modal, targeted events open a nested Task or Card detail modal above it without switching destination, and nested actions work inside the opened target detail.",
+        "Verify Activity modal fields (label, exact timestamp, actor, project, target reference), Project focus reconciliation clearing selection when the event leaves scope, Escape and focus return to the row, and accessibility names for rows and modal.",
+        "Run ./init.sh with drift checks, strict TypeScript, Bun tests, and the built-UI browser suite passing with clean axe scans and zero console or page errors."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: fe-055 (Make the Cards rail a docked list with a shared Card detail modal) and fe-057 (Make the Tasks rail a list and open Task detail in the shared modal). Source: spec/2026-12-23-docked-content-rail-and-detail-modal.md (Activity list and modal)."
+    },
+    {
+      "id": "fe-059",
+      "priority": 59,
+      "area": "shell",
+      "title": "Close detail modals and reconcile selection on destination and Project focus changes",
+      "user_visible_behavior": "Switching away from Cards, Tasks, or Activity closes any open detail modal and clears its selection, while each destination keeps its history mode, Find query, task filter, and active tab when the Citizen returns, so a stale modal never reopens. Changing Project focus while a Card, Task, or Activity modal is open closes the modal and reconciles selection when the selected item leaves scope, and history-mode Card selection stays valid as Cards arrive. The global all-Projects Cards cue and existing scope rules are unchanged.",
+      "status": "not_started",
+      "verification": [
+        "Add pure shell and view-state reducer tests for destination-change modal clearing with per-destination view state preserved, Project focus reconciliation closing modals for out-of-scope Card, Task, and Activity selections, and history-mode Card arrival reconciliation keeping modal visibility aligned with valid selection.",
+        "Update navigation browser coverage to switch destinations while a Card, Task, or Activity modal is open and assert the modal closes, selection clears, per-destination history, Find, filter, and tab state persist, and returning does not reopen a stale modal.",
+        "Verify changing Project focus while each modal kind is open closes the modal and reconciles the selection against the new scope while Cards stay global with the existing all-Projects cue.",
+        "Run ./init.sh with drift checks, strict TypeScript, Bun tests, and the built-UI browser suite passing with clean axe scans and zero console or page errors."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: fe-055 (Make the Cards rail a docked list with a shared Card detail modal), fe-057 (Make the Tasks rail a list and open Task detail in the shared modal), and fe-058 (Make every Activity row open an Activity event modal with nested Task and Card targets). Source: spec/2026-12-23-docked-content-rail-and-detail-modal.md (shared detail modal visibility and reconciliation)."
+    },
+    {
+      "id": "fe-060",
+      "priority": 60,
+      "area": "shell",
+      "title": "Open the target detail modal from deep links, notifications, command palette, and scope chips",
+      "user_visible_behavior": "Activating a Task or Card from a notification, the command palette, a Task or Card scope chip, or another navigation target navigates to the destination with Project focus and filters reconciled as before and opens the target item's detail modal directly. Notifications for a Card open Cards with that Card modal visible, and chips and palette agree with the visible list so depth entry never opens a modal for an out-of-scope item.",
+      "status": "not_started",
+      "verification": [
+        "Add navigation-target and view-state tests for opening the target Task or Card modal after scope and filter reconciliation, including Card notifications and Task/Card scope chips.",
+        "Update the navigation and palette browser suites to activate deep links, notifications, command palette entries, and scope chips and assert the destination opens with the target detail modal visible and selection matching the visible list.",
+        "Verify out-of-scope targets reconcile consistently with the destination list rules, nested modal Escape and focus behavior remain coherent, and focus returns to the selected rail row on close.",
+        "Run ./init.sh with drift checks, strict TypeScript, Bun tests, and the built-UI browser suite passing with clean axe scans and zero console or page errors."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: fe-059 (Close detail modals and reconcile selection on destination and Project focus changes). Source: spec/2026-12-23-docked-content-rail-and-detail-modal.md (deep links and navigation targets)."
+    },
+    {
+      "id": "fe-061",
+      "priority": 61,
+      "area": "shell",
+      "title": "Dock Cards, Tasks, and Activity rails at 352px and lower the sheet fallback to 860px",
+      "user_visible_behavior": "At 1024x768 and wider, Cards, Tasks, and Activity use a fixed 352px content rail (twice the 176px left rail) so the dock stays visible at the 1024x768 minimum and the particle field keeps its 320px minimum with no horizontal or vertical overflow at 1024x768, 1280x800, 1440x900, and 1600x900. Below 860px the existing modal-sheet fallback takes over unchanged (default-open sheet on first load, labeled toggle with count, scrim, inert background, trapped focus, Escape and backdrop close, session dismissal), with detail modals stacking correctly above and below the sheet. Conversation and Settings keep their existing destination-aware widths and content.",
+      "status": "not_started",
+      "verification": [
+        "Update the layout browser suite to measure the 352px rail for Cards, Tasks, and Activity at 1280x800, 1440x900, and 1600x900, confirm the docked rail at 1024x768 instead of a sheet, and verify no horizontal or vertical overflow and the 320px particle field minimum at all supported widths.",
+        "Verify the content-sheet fallback triggers below 860px with the existing default-open, toggle count, scrim, inert background, trapped focus, Escape and backdrop close, and session dismissal behavior, and update narrow-modal-stack to run sub-860 with detail modals stacking above and below the sheet.",
+        "Confirm Conversation and Settings keep their current wider rails and content unchanged, and retire the old 1180px breakpoint and two-pane layout assertions.",
+        "Run ./init.sh with drift checks, strict TypeScript, Bun tests, and the built-UI browser suite passing with clean axe scans and zero console or page errors."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: fe-055 (Make the Cards rail a docked list with a shared Card detail modal), fe-056 (Keep Cards history, Find filtering, and bracket stepping working in rail list mode), fe-057 (Make the Tasks rail a list and open Task detail in the shared modal), and fe-058 (Make every Activity row open an Activity event modal with nested Task and Card targets). Source: spec/2026-12-23-docked-content-rail-and-detail-modal.md (layout and responsive shell). The 352px Tasks rail is safe only after the two-pane detail is retired."
+    },
+    {
+      "id": "fe-062",
+      "priority": 62,
+      "area": "quality",
+      "title": "Record the docked rail and shared detail modal direction in the direction doc and ADR and gate the migration",
+      "user_visible_behavior": "The frontend direction documentation describes the 352px docked content rail, 860px sheet fallback, shared rail rows, and shared detail modal in place of the wide destination rails, the Cards pager and expanded split, and the Tasks two-pane detail. A local ADR records the reversal and its trade-offs: a smaller rail gives the particle field room and one consistent scan-then-open model across work surfaces, at the cost of side-by-side Task list and detail and moving Card actions and body behind one click. The canonical Tessik repository, its ADRs, GLOSSARY.md, and the Hub contract mirror remain untouched, and ./init.sh passes the full migration gate.",
+      "status": "not_started",
+      "verification": [
+        "Review frontend-direction.md and the new local ADR to confirm they replace wide destination rails, Cards pager/inline/expanded split, and Tasks two-pane detail with the docked rail and shared modal model, record the trade-offs, and do not alter canonical Tessik docs, ADRs, GLOSSARY.md, or the contract mirror.",
+        "Run drift checks, verify all new copy is in the message catalog and generated messages are current, and confirm contract mirror files remain byte-identical.",
+        "Run ./init.sh and verify verify-state passes, frozen install, drift checks, strict type checking, Bun tests, and the built-UI browser suite pass with zero failures, clean axe scans, and zero console or page errors."
+      ],
+      "evidence": [],
+      "notes": "Blocked by: fe-055, fe-056, fe-057, fe-058, fe-059, fe-060, and fe-061. Source: spec/2026-12-23-docked-content-rail-and-detail-modal.md (documentation and prototype constraints, testing decisions)."
     }
   ]
 }
