@@ -35,7 +35,6 @@ import { formatReplyTimestamp } from "../lib/format";
 import { isEditableTarget } from "../lib/keyboard";
 import {
   normalizeProjectFocus,
-  resolveProjectName,
   type ProjectOption,
 } from "../shell/shellData";
 import {
@@ -43,13 +42,24 @@ import {
   type CardsViewState,
 } from "../shell/viewState";
 import type { DroneRecord, TaskRecord } from "../tasks/taskWire";
+import {
+  buildCardFindModel,
+  cardAuthorLabel,
+  cardCheckStatusLabel,
+  cardKindLabel,
+  cardStatusLabel,
+  deriveCardMetaLabels,
+  matchesForField,
+  sortCardMessages,
+  taskHumanLabel,
+  type CardFindMatch,
+} from "./cardFind";
 import { buildCardFrameSurface } from "./cardFrameSurface";
 import {
   buildMarkReadCommand,
   buildReplyCommand,
   deriveCardKind,
   extractSafeLinks,
-  findTextRanges,
   orderHistoryCards,
   orderOpenCards,
   planCardAction,
@@ -63,7 +73,6 @@ import {
 import type {
   ArtifactPayload,
   CardActionRefusalReason,
-  CardCheckStatus,
   CardDataSource,
   CardEffectIntent,
   CardEvidence,
@@ -97,11 +106,6 @@ export interface CardsStageProps {
   onOpenDrone?: (droneId: string) => void;
 }
 
-export interface CardTextRange {
-  start: number;
-  end: number;
-}
-
 export interface CardPagerState {
   current: number;
   total: number;
@@ -112,7 +116,7 @@ export interface CardPagerState {
 export interface CardFindState {
   open: boolean;
   query: string;
-  ranges?: readonly CardTextRange[];
+  matches?: readonly CardFindMatch[];
   currentIndex: number;
 }
 
@@ -202,7 +206,7 @@ const DEFAULT_PAGER: CardPagerState = {
 const DEFAULT_FIND: CardFindState = {
   open: false,
   query: "",
-  ranges: [],
+  matches: [],
   currentIndex: 0,
 };
 
@@ -287,78 +291,12 @@ function answersFromRecord(
     .map((name) => ({ name, value: record[name] ?? "" }));
 }
 
-const CHECK_STATUS_MESSAGES: Record<CardCheckStatus, MessageId> = {
-  passed: "cards.checks.status.passed",
-  failed: "cards.checks.status.failed",
-  skipped: "cards.checks.status.skipped",
-  running: "cards.checks.status.running",
-  unknown: "cards.checks.status.unknown",
-};
-
 function nonEmpty(value: string | null | undefined): string | null {
   if (typeof value !== "string") {
     return null;
   }
   const trimmed = value.trim();
   return trimmed.length === 0 ? null : value;
-}
-
-function cardAuthorLabel(author: string): string {
-  switch (author) {
-    case "host":
-      return getMessage("cards.author.host");
-    case "mind":
-      return getMessage("cards.author.mind");
-    case "drone":
-      return getMessage("cards.author.drone");
-    case "citizen":
-      return getMessage("cards.author.citizen");
-    default:
-      return author;
-  }
-}
-
-function cardStatusLabel(status: string): string {
-  if (status === "answered") {
-    return getMessage("cards.status.answered");
-  }
-  if (status === "withdrawn") {
-    return getMessage("cards.status.withdrawn");
-  }
-  return getMessage("cards.status.open");
-}
-
-function cardKindLabel(kind: CardKind): string {
-  return kind === "decision"
-    ? getMessage("cards.kind.decision")
-    : getMessage("cards.kind.note");
-}
-
-function taskHumanLabel(task: TaskRecord): string | null {
-  const key = nonEmpty(task.key)?.trim() ?? null;
-  const title = nonEmpty(task.title)?.trim() ?? null;
-  if (key !== null && title !== null) {
-    return `${key} ${title}`;
-  }
-  return key ?? title;
-}
-
-function sortMessages(messages: readonly CardMessage[]): CardMessage[] {
-  const decorated = messages.map((message, index) => {
-    const parsed = Date.parse(message.createdAt);
-    return {
-      message,
-      index,
-      time: Number.isNaN(parsed) ? 0 : parsed,
-    };
-  });
-  decorated.sort((left, right) => {
-    if (left.time !== right.time) {
-      return left.time - right.time;
-    }
-    return left.index - right.index;
-  });
-  return decorated.map((entry) => entry.message);
 }
 
 function restoreFindTriggerFocus(): void {
@@ -491,6 +429,7 @@ interface CardDisclosureProps {
   name: CardDisclosureName;
   defaultOpen: boolean;
   summary: string;
+  revealKey?: number | null;
   children: ReactNode;
 }
 
@@ -498,9 +437,34 @@ function CardDisclosure({
   name,
   defaultOpen,
   summary,
+  revealKey = null,
   children,
 }: CardDisclosureProps) {
   const [open, setOpen] = useState(defaultOpen);
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (revealKey === null || revealKey === undefined) {
+      return;
+    }
+    setOpen(true);
+    const reveal = () => {
+      const target = detailsRef.current?.querySelector<HTMLElement>(
+        "[data-find-current]",
+      );
+      if (target && typeof target.scrollIntoView === "function") {
+        target.scrollIntoView({ block: "nearest" });
+      }
+    };
+    if (
+      typeof window !== "undefined" &&
+      typeof window.requestAnimationFrame === "function"
+    ) {
+      const frame = window.requestAnimationFrame(reveal);
+      return () => window.cancelAnimationFrame(frame);
+    }
+    const timeout = setTimeout(reveal, 0);
+    return () => clearTimeout(timeout);
+  }, [revealKey]);
   const dataAttribute =
     name === "links"
       ? { "data-card-links": "" }
@@ -511,6 +475,7 @@ function CardDisclosure({
           : { "data-card-replies": "" };
   return (
     <details
+      ref={detailsRef}
       className={`card-section card-disclosure card-${name}`}
       data-card-disclosure={name}
       {...dataAttribute}
@@ -593,26 +558,28 @@ export function CardHostChrome({
     revisionId ?? resolveActionRevisionId(card, revision);
   const findState = find ?? DEFAULT_FIND;
   const bodyText = revision?.body ?? "";
-  const computedFindRanges =
-    findState.ranges ?? findTextRanges(bodyText, findState.query);
+  const findMatches = findState.matches ?? [];
   const safeFindIndex =
-    computedFindRanges.length === 0
+    findMatches.length === 0
       ? -1
       : Math.max(
           0,
-          Math.min(findState.currentIndex, computedFindRanges.length - 1),
+          Math.min(findState.currentIndex, findMatches.length - 1),
         );
+  const currentMatch =
+    safeFindIndex >= 0 ? (findMatches[safeFindIndex] ?? null) : null;
   const findCountText =
-    computedFindRanges.length === 0
+    findMatches.length === 0
       ? findState.query.trim().length === 0
         ? formatMessage("cards.find.count", { current: 0, total: 0 })
         : getMessage("cards.find.none")
       : formatMessage("cards.find.count", {
           current: safeFindIndex + 1,
-          total: computedFindRanges.length,
+          total: findMatches.length,
         });
   const findInputRef = useRef<HTMLInputElement>(null);
   const findTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const articleRef = useRef<HTMLElement | null>(null);
   const expandedPanelRef = useRef<HTMLDivElement | null>(null);
   const artifactViewerRef = useRef<HTMLDivElement | null>(null);
   const withdrawConfirmRef = useRef<HTMLDivElement | null>(null);
@@ -623,6 +590,18 @@ export function CardHostChrome({
       findInputRef.current?.focus();
     }
   }, [findState.open]);
+
+  useEffect(() => {
+    if (!findState.open || currentMatch === null) {
+      return;
+    }
+    const target = articleRef.current?.querySelector<HTMLElement>(
+      "[data-find-current]",
+    );
+    if (target && typeof target.scrollIntoView === "function") {
+      target.scrollIntoView({ block: "nearest" });
+    }
+  }, [findState.open, safeFindIndex, findMatches, currentMatch]);
 
   const scheduleFindTriggerFocus = useCallback(() => {
     if (typeof document === "undefined") {
@@ -671,51 +650,49 @@ export function CardHostChrome({
   const isOpenCard =
     !historyMode && String(card.status) === "open";
   const projectId = nonEmpty(card.projectId);
-  const projectName =
-    projectId === null ? null : resolveProjectName(projects, projectId);
-  const projectChipLabel =
-    projectId === null
-      ? null
-      : projectName !== null
-        ? formatMessage("shell.card.projectChip", { project: projectName })
-        : getMessage("shell.card.projectChipUnknown");
   const taskId = nonEmpty(card.taskId);
-  const taskRecord =
-    taskId === null
-      ? null
-      : (tasks.find((task) => task.id === taskId) ?? null);
-  const taskChipLabel =
-    taskId === null
-      ? null
-      : taskRecord !== null
-        ? (() => {
-            const label = taskHumanLabel(taskRecord);
-            return label !== null
-              ? formatMessage("cards.scope.task", { task: label })
-              : getMessage("cards.scope.taskUnknown");
-          })()
-        : getMessage("cards.scope.taskUnknown");
   const droneId = nonEmpty(card.droneId);
-  const droneRecord =
-    droneId === null
-      ? null
-      : (drones.find((drone) => drone.id === droneId) ?? null);
-  const droneTask =
-    droneRecord === null
-      ? null
-      : (tasks.find((task) => task.id === droneRecord.taskId) ?? null);
-  const droneTaskLabel =
-    droneTask === null ? null : taskHumanLabel(droneTask);
-  const droneChipLabel =
-    droneId === null
-      ? null
-      : droneTaskLabel !== null
-        ? formatMessage("cards.scope.drone", { task: droneTaskLabel })
-        : getMessage("cards.scope.droneUnknown");
   const sessionId = nonEmpty(card.sessionId);
+  const metaLabels = deriveCardMetaLabels({
+    card,
+    projects,
+    tasks,
+    drones,
+    kind: resolvedKind,
+  });
   const links = externalLinks ?? extractSafeLinks(revision?.body ?? "");
-  const sortedMessages = sortMessages(messages);
+  const sortedMessages = sortCardMessages(messages);
   const canSubmitReply = replyDraft.trim().length > 0 && !replySubmitting;
+
+  const renderFindText = (fieldKey: string, text: string): ReactNode => {
+    const fieldMatches = matchesForField(findMatches, fieldKey);
+    if (fieldMatches.length === 0) {
+      return text;
+    }
+    const nodes: ReactNode[] = [];
+    let cursor = 0;
+    for (const match of fieldMatches) {
+      if (match.start > cursor) {
+        nodes.push(text.slice(cursor, match.start));
+      }
+      nodes.push(
+        <mark
+          key={`${fieldKey}-${match.index}`}
+          className="card-find-match"
+          data-find-region={match.region}
+          data-find-match-index={match.index}
+          data-find-current={match.index === safeFindIndex ? "" : undefined}
+        >
+          {text.slice(match.start, match.end)}
+        </mark>,
+      );
+      cursor = match.end;
+    }
+    if (cursor < text.length) {
+      nodes.push(text.slice(cursor));
+    }
+    return nodes;
+  };
   const evidenceRows: readonly {
     key: string;
     labelId: MessageId;
@@ -842,7 +819,7 @@ export function CardHostChrome({
               className="cards-find-button"
               data-find-prev=""
               aria-label={getMessage("cards.find.previous")}
-              disabled={computedFindRanges.length === 0}
+              disabled={findMatches.length === 0}
               onClick={onFindPrev}
             >
               {"\u2039"}
@@ -852,7 +829,7 @@ export function CardHostChrome({
               className="cards-find-button"
               data-find-next=""
               aria-label={getMessage("cards.find.next")}
-              disabled={computedFindRanges.length === 0}
+              disabled={findMatches.length === 0}
               onClick={onFindNext}
             >
               {"\u203a"}
@@ -870,6 +847,7 @@ export function CardHostChrome({
         ) : null}
 
         <article
+          ref={articleRef}
           className="card-host"
           data-card-id={card.id}
           data-card-history={historyMode ? "true" : undefined}
@@ -883,23 +861,23 @@ export function CardHostChrome({
                 data-card-kind={resolvedKind}
                 data-card-chip=""
               >
-                {cardKindLabel(resolvedKind)}
+                {renderFindText("meta:kind", metaLabels.kind)}
               </span>
               <span
                 className="card-chip card-chip-status"
                 data-card-status={String(card.status)}
               >
-                {cardStatusLabel(String(card.status))}
+                {renderFindText("meta:status", metaLabels.status)}
               </span>
             </div>
             <h2 className="card-title" data-card-title="">
-              {card.title}
+              {renderFindText("title", card.title)}
             </h2>
             <div className="card-meta">
               <span className="card-meta-item card-author" data-card-author="">
-                {cardAuthorLabel(String(card.author))}
+                {renderFindText("meta:author", metaLabels.author)}
               </span>
-              {projectId !== null ? (
+              {projectId !== null && metaLabels.project !== null ? (
                 <button
                   type="button"
                   className="shell-chip card-scope-button"
@@ -907,35 +885,38 @@ export function CardHostChrome({
                   data-scope-project={projectId}
                   onClick={() => onOpenProject?.(projectId)}
                 >
-                  {projectChipLabel}
+                  {renderFindText("meta:project", metaLabels.project)}
                 </button>
               ) : null}
-              {taskId !== null ? (
+              {taskId !== null && metaLabels.task !== null ? (
                 <button
                   type="button"
                   className="card-chip card-scope card-scope-button"
                   data-scope-task={taskId}
                   onClick={() => onOpenTask?.(taskId)}
                 >
-                  {taskChipLabel}
+                  {renderFindText("meta:task", metaLabels.task)}
                 </button>
               ) : null}
-              {droneId !== null ? (
+              {droneId !== null && metaLabels.drone !== null ? (
                 <button
                   type="button"
                   className="card-chip card-scope card-scope-button"
                   data-scope-drone={droneId}
                   onClick={() => onOpenDrone?.(droneId)}
                 >
-                  {droneChipLabel}
+                  {renderFindText("meta:drone", metaLabels.drone)}
                 </button>
               ) : null}
-              {sessionId !== null ? (
+              {sessionId !== null && metaLabels.conversation !== null ? (
                 <span
                   className="card-meta-item card-scope-metadata"
                   data-scope-conversation=""
                 >
-                  {getMessage("cards.scope.conversation")}
+                  {renderFindText(
+                    "meta:conversation",
+                    metaLabels.conversation,
+                  )}
                 </span>
               ) : null}
             </div>
@@ -1059,6 +1040,9 @@ export function CardHostChrome({
               name="evidence"
               defaultOpen={true}
               summary={getMessage("cards.evidence.heading")}
+              revealKey={
+                currentMatch?.region === "evidence" ? currentMatch.index : null
+              }
             >
               <dl className="card-evidence-rows">
                 {evidenceRows.map((row) => (
@@ -1068,9 +1052,14 @@ export function CardHostChrome({
                     data-evidence-row={row.key}
                   >
                     <dt className="card-evidence-label">
-                      {getMessage(row.labelId)}
+                      {renderFindText(
+                        `evidence:${row.key}:label`,
+                        getMessage(row.labelId),
+                      )}
                     </dt>
-                    <dd className="card-evidence-value">{row.text}</dd>
+                    <dd className="card-evidence-value">
+                      {renderFindText(`evidence:${row.key}:value`, row.text)}
+                    </dd>
                   </div>
                 ))}
               </dl>
@@ -1103,6 +1092,9 @@ export function CardHostChrome({
               summary={formatMessage("cards.checks.summary", {
                 count: evidence.checks.length,
               })}
+              revealKey={
+                currentMatch?.region === "checks" ? currentMatch.index : null
+              }
             >
               {evidence.checks.length === 0 ? (
                 <p className="card-checks-empty">
@@ -1119,20 +1111,25 @@ export function CardHostChrome({
                         data-check-row=""
                         data-check-status={check.status}
                       >
-                        <span className="card-check-name">{check.name}</span>
+                        <span className="card-check-name">
+                          {renderFindText(`checks:${index}:name`, check.name)}
+                        </span>
                         <span
                           className={`card-check-status card-check-status-${check.status}`}
                           data-check-status-label=""
                         >
-                          {getMessage(
-                            CHECK_STATUS_MESSAGES[check.status] ??
-                              "cards.checks.status.unknown",
+                          {renderFindText(
+                            `checks:${index}:status`,
+                            cardCheckStatusLabel(check.status),
                           )}
                         </span>
                         {check.summary !== undefined &&
                         check.summary.length > 0 ? (
                           <span className="card-check-summary">
-                            {check.summary}
+                            {renderFindText(
+                              `checks:${index}:summary`,
+                              check.summary,
+                            )}
                           </span>
                         ) : null}
                         {logArtifactId !== null ? (
@@ -1168,6 +1165,9 @@ export function CardHostChrome({
                   })
                 : getMessage("cards.replies.summaryEmpty")
             }
+            revealKey={
+              currentMatch?.region === "replies" ? currentMatch.index : null
+            }
           >
             {sortedMessages.length === 0 ? (
               <p className="card-replies-empty">
@@ -1175,7 +1175,7 @@ export function CardHostChrome({
               </p>
             ) : (
               <ul className="card-replies-list" data-reply-list="">
-                {sortedMessages.map((message) => {
+                {sortedMessages.map((message, index) => {
                   const formattedTimestamp = formatReplyTimestamp(
                     message.createdAt,
                   );
@@ -1187,7 +1187,10 @@ export function CardHostChrome({
                     >
                       <div className="card-reply-meta">
                         <span className="card-reply-author">
-                          {cardAuthorLabel(String(message.author))}
+                          {renderFindText(
+                            `replies:${index}:author`,
+                            cardAuthorLabel(String(message.author)),
+                          )}
                         </span>
                         {formattedTimestamp !== null ? (
                           <time
@@ -1198,7 +1201,9 @@ export function CardHostChrome({
                           </time>
                         ) : null}
                       </div>
-                      <p className="card-reply-body">{message.body}</p>
+                      <p className="card-reply-body">
+                        {renderFindText(`replies:${index}:body`, message.body)}
+                      </p>
                     </li>
                   );
                 })}
@@ -1842,20 +1847,42 @@ export default function CardsStage({
     };
   }, []);
 
-  const findRanges = useMemo(
-    () => findTextRanges(revision?.body ?? "", findQuery),
-    [revision?.body, findQuery],
+  const findMatches = useMemo(
+    () =>
+      activeCard === null
+        ? []
+        : buildCardFindModel({
+            card: activeCard,
+            kind: deriveCardKind(activeCard),
+            body: revision?.body ?? "",
+            evidence,
+            messages,
+            projects,
+            tasks,
+            drones,
+            query: findQuery,
+          }).matches,
+    [
+      activeCard,
+      evidence,
+      messages,
+      projects,
+      tasks,
+      drones,
+      revision?.body,
+      findQuery,
+    ],
   );
   useEffect(() => {
-    if (findRanges.length === 0) {
+    if (findMatches.length === 0) {
       return;
     }
-    if (findIndex >= 0 && findIndex < findRanges.length) {
+    if (findIndex >= 0 && findIndex < findMatches.length) {
       return;
     }
-    const clamped = Math.min(Math.max(findIndex, 0), findRanges.length - 1);
+    const clamped = Math.min(Math.max(findIndex, 0), findMatches.length - 1);
     applyViewStatePatch({ findIndex: clamped });
-  }, [findRanges.length, findIndex, applyViewStatePatch]);
+  }, [findMatches.length, findIndex, applyViewStatePatch]);
   const externalLinks = useMemo(
     () => extractSafeLinks(revision?.body ?? ""),
     [revision?.body],
@@ -2354,7 +2381,7 @@ export default function CardsStage({
     applyViewStatePatch({
       findIndex: cardsFindStepIndex(
         viewStateRef.current.findIndex,
-        findRanges.length,
+        findMatches.length,
         -1,
       ),
     });
@@ -2364,7 +2391,7 @@ export default function CardsStage({
     applyViewStatePatch({
       findIndex: cardsFindStepIndex(
         viewStateRef.current.findIndex,
-        findRanges.length,
+        findMatches.length,
         1,
       ),
     });
@@ -2557,7 +2584,7 @@ export default function CardsStage({
       find={{
         open: findOpen,
         query: findQuery,
-        ranges: findRanges,
+        matches: findMatches,
         currentIndex: findIndex,
       }}
       artifactUrls={artifactUrls}
