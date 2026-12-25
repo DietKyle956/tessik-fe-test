@@ -330,21 +330,15 @@ export function reconcileCardSelection(
   previousSelectedId: string | null,
   currentIds: readonly string[],
 ): string | null {
-  if (currentIds.length === 0) {
+  if (previousSelectedId === null || currentIds.length === 0) {
     return null;
   }
-  if (
-    previousSelectedId !== null &&
-    currentIds.includes(previousSelectedId)
-  ) {
+  if (currentIds.includes(previousSelectedId)) {
     return previousSelectedId;
   }
-  if (previousSelectedId !== null) {
-    const previousIndex = previousIds.indexOf(previousSelectedId);
-    if (previousIndex >= 0) {
-      return currentIds[Math.min(previousIndex, currentIds.length - 1)] ?? null;
-    }
-    return currentIds[0] ?? null;
+  const previousIndex = previousIds.indexOf(previousSelectedId);
+  if (previousIndex >= 0) {
+    return currentIds[Math.min(previousIndex, currentIds.length - 1)] ?? null;
   }
   return currentIds[0] ?? null;
 }

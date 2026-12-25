@@ -10,11 +10,16 @@ import {
 import type { CardEvidence } from "../cards/cardWire";
 import { formatMessage, getMessage } from "../generated/messages";
 import type { ProjectOption } from "../shell/shellData";
+import { RailRow } from "../shell/RailRow";
 import {
   patchTasksViewState,
   type TasksViewState,
 } from "../shell/viewState";
-import TasksStage, { TaskDetailChrome } from "./TasksStage";
+import CardDetailModal from "../cards/CardDetailModal";
+import TasksStage, {
+  TaskDetailChrome,
+  TaskDetailModal,
+} from "./TasksStage";
 import { TaskCommandError } from "./taskWire";
 import type {
   DroneRecord,
@@ -210,7 +215,9 @@ function findStageElement(
 
 type TasksStageInput = Parameters<typeof TasksStage>[0];
 
-function createTasksStageTestHarness() {
+function createComponentTestHarness<Props>(
+  component: (props: Props) => unknown,
+) {
   interface HookSlot {
     value: unknown;
     deps?: readonly unknown[];
@@ -322,14 +329,14 @@ function createTasksStageTestHarness() {
     useLayoutEffect: useEffectImpl,
   };
 
-  function render(props: TasksStageInput): unknown {
+  function render(props: Props): unknown {
     cursor = 0;
     pendingEffects = [];
     const previousDispatcher = internals.H;
     internals.H = dispatcher;
     let tree: unknown;
     try {
-      tree = TasksStage(props);
+      tree = component(props);
     } finally {
       internals.H = previousDispatcher;
     }
@@ -355,6 +362,10 @@ function createTasksStageTestHarness() {
   }
 
   return { render, unmount };
+}
+
+function createTasksStageTestHarness() {
+  return createComponentTestHarness<TasksStageInput>(TasksStage);
 }
 
 describe("TasksStage list and filters", () => {
@@ -386,36 +397,46 @@ describe("TasksStage list and filters", () => {
     expect(html).toMatch(
       /<button(?=[^>]*data-task-filter="active")(?=[^>]*aria-pressed="false")[^>]*>/,
     );
-    expect(html).toContain('data-tasks-list=""');
-    expect(html).toMatch(
-      new RegExp(
-        `<aside(?=[^>]*class="tasks-list-pane")(?=[^>]*aria-label="${getMessage("tasks.list.region")}")[^>]*>`,
-      ),
-    );
     const filtersStart = html.indexOf('<div class="tasks-filters"');
-    const asideStart = html.indexOf('<aside class="tasks-list-pane"');
+    const listStart = html.indexOf('<ul class="tasks-list"');
     expect(filtersStart).toBeGreaterThanOrEqual(0);
-    expect(asideStart).toBeGreaterThan(filtersStart);
+    expect(listStart).toBeGreaterThan(filtersStart);
     const filtersEnd = html.indexOf("</div>", filtersStart);
     const filtersHtml = html.slice(filtersStart, filtersEnd);
     expect(filtersHtml).toContain(getMessage("tasks.filter.label"));
     expect(filtersHtml).toContain("data-task-filter=");
-    const listEnd = html.indexOf("</aside>", asideStart);
-    const listPaneHtml = html.slice(asideStart, listEnd);
-    expect(listPaneHtml).not.toContain("tasks-filters");
-    expect(listPaneHtml).not.toContain("data-task-filter=");
-    expect(html).toContain('data-task-id="task-ready"');
-    expect(html).toContain('data-task-key="TSK-1"');
-    expect(html).toContain('data-task-status="open"');
-    expect(html).toContain('data-task-filter-state="ready"');
-    expect(html).toMatch(
-      /<button(?=[^>]*data-task-id="task-ready")(?=[^>]*aria-current="true")[^>]*>/,
+    const listEnd = html.indexOf("</ul>", listStart);
+    expect(listEnd).toBeGreaterThan(listStart);
+    const listHtml = html.slice(listStart, listEnd);
+    expect(listHtml).toContain('data-tasks-list=""');
+    expect(listHtml).toContain(
+      `aria-label="${getMessage("tasks.list.label")}"`,
     );
-    expect(html).not.toContain('data-task-id="task-active"');
-    expect(html).not.toContain('data-task-id="task-blocked"');
-    expect(html).not.toContain('data-task-id="task-closed"');
+    expect(listHtml).not.toContain("tasks-filters");
+    expect(listHtml).not.toContain("data-task-filter=");
+    expect(listHtml).toContain(
+      '<li class="rail-row-item" data-rail-row-item="">',
+    );
+    expect(listHtml).toContain('<span class="rail-row-title">Ready task</span>');
+    expect(listHtml).not.toContain("rail-row-type");
+    expect(listHtml).toMatch(
+      /<button(?=[^>]*class="rail-row rail-row-current")(?=[^>]*data-rail-row="")(?=[^>]*data-task-id="task-ready")(?=[^>]*data-rail-current="true")(?=[^>]*aria-current="true")[^>]*>/,
+    );
+    const readyRowStart = listHtml.indexOf('<li class="rail-row-item"');
+    const readyRowEnd = listHtml.indexOf("</li>", readyRowStart);
+    const readyRowHtml = listHtml.slice(readyRowStart, readyRowEnd);
+    expect(readyRowHtml).toContain('data-task-id="task-ready"');
+    expect(readyRowHtml).toContain('data-task-key="TSK-1"');
+    expect(readyRowHtml).toContain('data-task-status="open"');
+    expect(readyRowHtml).toContain('data-task-filter-state="ready"');
+    expect(readyRowHtml).toContain('data-task-selected=""');
+    expect(readyRowHtml).toContain(
+      'class="rail-row-status rail-row-status-ready" data-rail-status="ready">Ready</span>',
+    );
+    expect(listHtml).not.toContain('data-task-id="task-active"');
+    expect(listHtml).not.toContain('data-task-id="task-blocked"');
+    expect(listHtml).not.toContain('data-task-id="task-closed"');
     expect(html).toContain(getMessage("tasks.ready"));
-    expect(html).toContain(getMessage("tasks.status.open"));
   });
 
   test("each initial filter shows only its matching tasks", () => {
@@ -435,6 +456,10 @@ describe("TasksStage list and filters", () => {
     expect(activeHtml).toContain('data-task-id="task-active"');
     expect(activeHtml).not.toContain('data-task-id="task-ready"');
     expect(activeHtml).toContain('data-task-filter-state="active"');
+    expect(activeHtml).toContain(
+      'class="rail-row-status rail-row-status-active" data-rail-status="active">Active</span>',
+    );
+    expect(activeHtml).not.toContain('data-detail-modal="task"');
 
     const blockedHtml = renderToStaticMarkup(
       <TasksStage
@@ -449,7 +474,10 @@ describe("TasksStage list and filters", () => {
     expect(blockedHtml).toContain('data-task-id="task-blocked"');
     expect(blockedHtml).not.toContain('data-task-id="task-active"');
     expect(blockedHtml).toContain('data-task-filter-state="blocked"');
-    expect(blockedHtml).toContain(getMessage("tasks.blocked"));
+    expect(blockedHtml).toContain(
+      'class="rail-row-status rail-row-status-blocked" data-rail-status="blocked">Blocked</span>',
+    );
+    expect(blockedHtml).not.toContain('data-detail-modal="task"');
 
     const closedHtml = renderToStaticMarkup(
       <TasksStage
@@ -464,7 +492,11 @@ describe("TasksStage list and filters", () => {
     expect(closedHtml).toContain('data-task-id="task-closed"');
     expect(closedHtml).not.toContain('data-task-id="task-blocked"');
     expect(closedHtml).toContain('data-task-filter-state="closed"');
-    expect(closedHtml).toContain(getMessage("tasks.status.done"));
+    expect(closedHtml).toContain(
+      'class="rail-row-status rail-row-status-closed" data-rail-status="closed">Closed</span>',
+    );
+    expect(closedHtml).toContain(getMessage("tasks.filter.closed"));
+    expect(closedHtml).not.toContain('data-detail-modal="task"');
   });
 
   test("project focus filters tasks and shows the quiet project empty state", () => {
@@ -525,13 +557,24 @@ describe("TasksStage list and filters", () => {
     expect(closedHtml).toMatch(
       /<button(?=[^>]*data-task-filter="closed")(?=[^>]*aria-pressed="true")[^>]*>/,
     );
-    expect(closedHtml).toContain('data-task-id="task-closed"');
+    expect(closedHtml).toMatch(
+      /<button(?=[^>]*data-task-id="task-closed")(?=[^>]*aria-current="true")[^>]*>/,
+    );
+    expect(closedHtml).toContain('data-detail-modal="task"');
+    expect(closedHtml).toContain('role="dialog"');
+    expect(closedHtml).toContain('aria-modal="true"');
+    expect(closedHtml).toContain(
+      `aria-labelledby="task-title-${closed.id}"`,
+    );
+    expect(closedHtml).toContain('data-detail-modal-close=""');
+    expect(closedHtml).toContain(`>${getMessage("tasks.modal.close")}<`);
     expect(closedHtml).toContain('data-task-detail=""');
     expect(closedHtml).toContain('data-task-panel="overview"');
     expect(closedHtml).toContain(
-      `<h2 class="tasks-detail-title">${closed.title}</h2>`,
+      `<h2 id="task-title-${closed.id}" class="tasks-detail-title" aria-label="${closed.title}">${closed.title}</h2>`,
     );
     expect(closedHtml).not.toContain("tasks-overview-title");
+    expect(closedHtml).not.toContain("data-task-back");
 
     const activeHtml = renderToStaticMarkup(
       <TasksStage
@@ -547,15 +590,21 @@ describe("TasksStage list and filters", () => {
     expect(activeHtml).toMatch(
       /<button(?=[^>]*data-task-filter="active")(?=[^>]*aria-pressed="true")[^>]*>/,
     );
-    expect(activeHtml).toContain('data-task-id="task-active"');
+    expect(activeHtml).toMatch(
+      /<button(?=[^>]*data-task-id="task-active")(?=[^>]*aria-current="true")[^>]*>/,
+    );
+    expect(activeHtml).toContain('data-detail-modal="task"');
+    expect(activeHtml).toContain(
+      `aria-labelledby="task-title-${active.id}"`,
+    );
     expect(activeHtml).toContain('data-task-detail=""');
     expect(activeHtml).toContain(
-      `<h2 class="tasks-detail-title">${active.title}</h2>`,
+      `<h2 id="task-title-${active.id}" class="tasks-detail-title" aria-label="${active.title}">${active.title}</h2>`,
     );
     expect(activeHtml).not.toContain("tasks-overview-title");
   });
 
-  test("shows the filter empty state and the select hint when nothing is selected", () => {
+  test("shows the filter empty state and no Task modal when nothing is selected", () => {
     const closed = makeTask({
       id: "only-closed",
       key: "TSK-9",
@@ -577,11 +626,13 @@ describe("TasksStage list and filters", () => {
     expect(html).toContain(
       `<p class="shell-stage-empty" data-stage-empty="" data-tasks-list-empty="filter">${getMessage("tasks.list.empty")}</p>`,
     );
-    expect(html).toContain(getMessage("tasks.list.selectHint"));
+    expect(html).not.toContain('data-tasks-list=""');
+    expect(html).not.toContain('data-detail-modal="task"');
     expect(html).not.toContain('data-task-detail=""');
+    expect(html).not.toContain('data-task-select-hint');
   });
 
-  test("filter empty message and select hint live in distinct panes and render once", () => {
+  test("filter empty state renders once with no list or modal", () => {
     const closed = makeTask({
       id: "only-closed",
       key: "TSK-9",
@@ -600,36 +651,17 @@ describe("TasksStage list and filters", () => {
       />,
     );
 
-    expect(html).toContain('data-tasks-list-pane=""');
-    expect(html).toContain('data-tasks-detail-pane=""');
-
-    const listStart = html.indexOf('<aside class="tasks-list-pane"');
-    const listEnd = html.indexOf("</aside>", listStart);
-    const detailStart = html.indexOf(
-      '<div class="tasks-detail-pane" data-tasks-detail-pane="">',
-    );
-    expect(listStart).toBeGreaterThanOrEqual(0);
-    expect(listEnd).toBeGreaterThan(listStart);
-    expect(detailStart).toBeGreaterThan(listEnd);
-
-    const listPaneHtml = html.slice(listStart, listEnd);
-    const detailPaneHtml = html.slice(detailStart);
     const listEmpty = getMessage("tasks.list.empty");
-    const selectHint = getMessage("tasks.list.selectHint");
-
-    expect(listPaneHtml).toContain('data-tasks-list-empty="filter"');
-    expect(listPaneHtml).toContain(listEmpty);
-    expect(listPaneHtml).not.toContain(selectHint);
-    expect(detailPaneHtml).toContain('data-task-select-hint=""');
-    expect(detailPaneHtml).toContain(selectHint);
-    expect(detailPaneHtml).not.toContain(listEmpty);
-    expect(detailPaneHtml).not.toContain("data-tasks-list-empty=");
+    expect(html).toContain('data-tasks-list-empty="filter"');
+    expect(html).toContain(listEmpty);
     expect(html.split(listEmpty).length - 1).toBe(1);
-    expect(html.split(selectHint).length - 1).toBe(1);
+    expect(html).not.toContain('data-tasks-list=""');
+    expect(html).not.toContain('data-detail-modal="task"');
     expect(html).not.toContain('data-task-detail=""');
+    expect(html).not.toContain('data-task-select-hint');
   });
 
-  test("project focus empty state lives in the list pane with scope marker and preserves detail title hierarchy", () => {
+  test("project focus empty state renders the scope marker once with no list or modal", () => {
     const alphaTask = makeTask({
       id: "alpha-task",
       key: "ALP-1",
@@ -646,24 +678,17 @@ describe("TasksStage list and filters", () => {
       />,
     );
 
-    const listStart = html.indexOf('<aside class="tasks-list-pane"');
-    const listEnd = html.indexOf("</aside>", listStart);
-    const detailStart = html.indexOf(
-      '<div class="tasks-detail-pane" data-tasks-detail-pane="">',
-    );
-    const listPaneHtml = html.slice(listStart, listEnd);
-    const detailPaneHtml = html.slice(detailStart);
     const scopeEmpty = getMessage("shell.stage.tasks.empty");
-
-    expect(listPaneHtml).toContain('data-tasks-list-empty="scope"');
-    expect(listPaneHtml).toContain(scopeEmpty);
-    expect(listPaneHtml).not.toContain('data-tasks-list-empty="filter"');
-    expect(detailPaneHtml).toContain('data-task-select-hint=""');
-    expect(detailPaneHtml).not.toContain(scopeEmpty);
+    expect(html).toContain('data-tasks-list-empty="scope"');
+    expect(html).toContain(scopeEmpty);
+    expect(html).not.toContain('data-tasks-list-empty="filter"');
     expect(html.split(scopeEmpty).length - 1).toBe(1);
+    expect(html).not.toContain('data-tasks-list=""');
+    expect(html).not.toContain('data-detail-modal="task"');
+    expect(html).not.toContain('data-task-select-hint');
   });
 
-  test("detail title is the single h2 with tasks-detail-title class", () => {
+  test("detail title is the single h2 with tasks-detail-title class and accessible name", () => {
     const task = makeTask({
       id: "title-task",
       key: "TSK-3",
@@ -681,13 +706,15 @@ describe("TasksStage list and filters", () => {
     );
 
     expect(html).toContain(
-      `<h2 class="tasks-detail-title">${task.title}</h2>`,
+      `<h2 id="task-title-${task.id}" class="tasks-detail-title" aria-label="${task.title}">${task.title}</h2>`,
     );
+    expect(html).toContain(`aria-labelledby="task-title-${task.id}"`);
     expect(html).not.toContain("tasks-overview-title");
+    expect(html).not.toContain("data-task-back");
     expect(html.split('class="tasks-detail-title"').length - 1).toBe(1);
   });
 
-  test("selected task outside project focus renders the select hint and no detail", () => {
+  test("selected task outside project focus renders no modal or current row", () => {
     const alpha = makeTask({
       id: "alpha-task",
       key: "TSK-1",
@@ -711,13 +738,17 @@ describe("TasksStage list and filters", () => {
       />,
     );
 
-    expect(html).toContain('data-task-select-hint=""');
+    expect(html).toContain('data-task-id="alpha-task"');
+    expect(html).not.toContain('data-task-id="beta-task"');
+    expect(html).not.toContain('data-detail-modal="task"');
     expect(html).not.toContain('data-task-detail=""');
     expect(html).not.toContain('data-task-selected=""');
+    expect(html).not.toContain('data-rail-current="true"');
     expect(html).not.toContain('aria-current="true"');
+    expect(html).not.toContain('data-task-select-hint');
   });
 
-  test("nonexistent initial selection renders the select hint and no detail", () => {
+  test("nonexistent initial selection renders no modal or current row", () => {
     const { ready, active, blocked, closed, drones } = seedFilterTasks();
     const html = renderToStaticMarkup(
       <TasksStage
@@ -730,9 +761,12 @@ describe("TasksStage list and filters", () => {
       />,
     );
 
-    expect(html).toContain('data-task-select-hint=""');
+    expect(html).not.toContain('data-detail-modal="task"');
     expect(html).not.toContain('data-task-detail=""');
+    expect(html).not.toContain('data-task-selected=""');
+    expect(html).not.toContain('data-rail-current="true"');
     expect(html).not.toContain('aria-current="true"');
+    expect(html).not.toContain('data-task-select-hint');
   });
 
   test("controlled viewState overrides initial filter, selection, and tab", () => {
@@ -762,16 +796,18 @@ describe("TasksStage list and filters", () => {
     expect(html).toMatch(
       /<button(?=[^>]*data-task-filter="ready")(?=[^>]*aria-pressed="false")[^>]*>/,
     );
+    expect(html).toContain('data-detail-modal="task"');
+    expect(html).toContain(`aria-labelledby="task-title-${closed.id}"`);
     expect(html).toContain('data-task-detail=""');
     expect(html).toContain('data-task-panel="drones"');
     expect(html).toContain(
-      `<h2 class="tasks-detail-title">${closed.title}</h2>`,
+      `<h2 id="task-title-${closed.id}" class="tasks-detail-title" aria-label="${closed.title}">${closed.title}</h2>`,
     );
     expect(html).toContain(`data-task-id="${closed.id}"`);
     expect(html).not.toContain(`data-task-id="${ready.id}"`);
   });
 
-  test("controlled viewState with null selection keeps its filter and shows the select hint", () => {
+  test("controlled viewState with null selection keeps its filter and renders no modal", () => {
     const { ready, active, blocked, closed, drones } = seedFilterTasks();
     const viewState: TasksViewState = {
       filter: "ready",
@@ -797,9 +833,11 @@ describe("TasksStage list and filters", () => {
     expect(html).toMatch(
       /<button(?=[^>]*data-task-filter="closed")(?=[^>]*aria-pressed="false")[^>]*>/,
     );
-    expect(html).toContain('data-task-select-hint=""');
+    expect(html).not.toContain('data-detail-modal="task"');
     expect(html).not.toContain('data-task-detail=""');
     expect(html).not.toContain('data-task-selected=""');
+    expect(html).not.toContain('data-rail-current="true"');
+    expect(html).not.toContain('data-task-select-hint');
   });
 
   test("changing the controlled filter clears hidden selection and resets the tab in one patch", () => {
@@ -858,8 +896,9 @@ describe("TasksStage list and filters", () => {
     expect(html).toMatch(
       /<button(?=[^>]*data-task-filter="ready")(?=[^>]*aria-pressed="true")[^>]*>/,
     );
-    expect(html).toContain('data-task-select-hint=""');
+    expect(html).not.toContain('data-detail-modal="task"');
     expect(html).not.toContain('data-task-detail=""');
+    expect(html).not.toContain('data-task-select-hint');
   });
 
   test("changing project focus clears hidden controlled selection and resets the tab while preserving the filter", () => {
@@ -909,11 +948,12 @@ describe("TasksStage list and filters", () => {
     expect(html).toMatch(
       /<button(?=[^>]*data-task-filter="active")(?=[^>]*aria-pressed="true")[^>]*>/,
     );
-    expect(html).toContain('data-task-select-hint=""');
+    expect(html).not.toContain('data-detail-modal="task"');
     expect(html).not.toContain('data-task-detail=""');
+    expect(html).not.toContain('data-task-select-hint');
   });
 
-  test("controlled task selection, tab change, and back emit expected patches", () => {
+  test("controlled task selection, tab change, and close emit expected patches", () => {
     const { ready, active, blocked, closed, drones } = seedFilterTasks();
     const tasks = [ready, active, blocked, closed];
     let viewState: TasksViewState = {
@@ -939,42 +979,56 @@ describe("TasksStage list and filters", () => {
 
     let tree = renderStage();
     expect(patches).toEqual([]);
-    const taskButton = findStageElement(
+    const taskRow = findStageElement(
       tree,
       (element) =>
-        element.type === "button" &&
-        element.props["data-task-id"] === ready.id,
+        element.type === RailRow &&
+        (element.props.dataAttributes as Record<string, unknown> | undefined)?.[
+          "data-task-id"
+        ] === ready.id,
     );
-    expect(taskButton).not.toBeNull();
-    const onClick = taskButton?.props.onClick;
-    expect(typeof onClick).toBe("function");
-    (onClick as () => void)();
+    expect(taskRow).not.toBeNull();
+    expect(taskRow?.props.current).toBe(false);
+    expect(taskRow?.props.statusLabel).toBe(getMessage("tasks.filter.ready"));
+    const rowDataAttributes = taskRow?.props.dataAttributes as
+      | Record<string, unknown>
+      | undefined;
+    expect(rowDataAttributes?.["data-task-key"]).toBe(ready.key);
+    expect(rowDataAttributes?.["data-task-status"]).toBe(ready.status);
+    expect(rowDataAttributes?.["data-task-filter-state"]).toBe("ready");
+    expect(rowDataAttributes?.["data-task-selected"]).toBeUndefined();
+    const onSelect = taskRow?.props.onSelect;
+    expect(typeof onSelect).toBe("function");
+    (onSelect as () => void)();
     expect(patches).toEqual([
       { selectedTaskId: ready.id, activeTab: "overview" },
     ]);
 
     tree = renderStage();
     expect(patches.length).toBe(1);
-    let chrome = findStageElement(
+    let taskModal = findStageElement(
       tree,
-      (element) => element.type === TaskDetailChrome,
+      (element) => element.type === TaskDetailModal,
     );
-    expect(chrome).not.toBeNull();
-    const onTabChange = chrome?.props.onTabChange;
+    expect(taskModal).not.toBeNull();
+    expect(taskModal?.props.task).toBe(ready);
+    expect(taskModal?.props.onBack).toBeUndefined();
+    const onTabChange = taskModal?.props.onTabChange;
     expect(typeof onTabChange).toBe("function");
     (onTabChange as (tab: "cards") => void)("cards");
     expect(patches[1]).toEqual({ activeTab: "cards" });
     expect(patches.length).toBe(2);
 
     tree = renderStage();
-    chrome = findStageElement(
+    taskModal = findStageElement(
       tree,
-      (element) => element.type === TaskDetailChrome,
+      (element) => element.type === TaskDetailModal,
     );
-    expect(chrome).not.toBeNull();
-    const onBack = chrome?.props.onBack;
-    expect(typeof onBack).toBe("function");
-    (onBack as () => void)();
+    expect(taskModal).not.toBeNull();
+    expect(taskModal?.props.activeTab).toBe("cards");
+    const onClose = taskModal?.props.onClose;
+    expect(typeof onClose).toBe("function");
+    (onClose as () => void)();
     expect(patches[2]).toEqual({
       selectedTaskId: null,
       activeTab: "overview",
@@ -993,8 +1047,9 @@ describe("TasksStage list and filters", () => {
         viewState={viewState}
       />,
     );
-    expect(html).toContain('data-task-select-hint=""');
+    expect(html).not.toContain('data-detail-modal="task"');
     expect(html).not.toContain('data-task-detail=""');
+    expect(html).not.toContain('data-task-select-hint');
   });
 
   test("remount with persisted controlled viewState restores filter, selection, and tab", () => {
@@ -1026,10 +1081,12 @@ describe("TasksStage list and filters", () => {
         /<button(?=[^>]*data-task-filter="ready")(?=[^>]*aria-pressed="false")[^>]*>/,
       );
       expect(html).toContain(`data-task-id="${closed.id}"`);
+      expect(html).toContain('data-detail-modal="task"');
+      expect(html).toContain(`aria-labelledby="task-title-${closed.id}"`);
       expect(html).toContain('data-task-detail=""');
       expect(html).toContain('data-task-panel="cards"');
       expect(html).toContain(
-        `<h2 class="tasks-detail-title">${closed.title}</h2>`,
+        `<h2 id="task-title-${closed.id}" class="tasks-detail-title" aria-label="${closed.title}">${closed.title}</h2>`,
       );
     }
   });
@@ -1156,10 +1213,14 @@ describe("TaskDetailChrome overview", () => {
       overviewStart,
       overviewEnd === -1 ? undefined : overviewEnd,
     );
+    expect(html).toContain('data-detail-modal="task"');
+    expect(html).toContain(`aria-labelledby="task-title-${linkedTarget.id}"`);
+    expect(html).toContain('data-detail-modal-close=""');
     expect(html).toContain(
-      `<h2 class="tasks-detail-title">${target.title}</h2>`,
+      `<h2 id="task-title-${linkedTarget.id}" class="tasks-detail-title" aria-label="${target.title}">${target.title}</h2>`,
     );
     expect(html).not.toContain("tasks-overview-title");
+    expect(html).not.toContain("data-task-back");
     expect(html).not.toMatch(/<h[56]\b/);
     expect(overviewHtml).not.toContain("<h1");
     expect(overviewHtml).not.toContain("<input");
@@ -1258,6 +1319,11 @@ describe("TaskDetailChrome tabs and panels", () => {
     expect(html).not.toContain('data-task-tab="files"');
     expect(html).not.toContain("data-task-files");
     expect(html).not.toContain(">Files<");
+    expect(html).toContain(
+      `<h2 id="task-title-${task.id}" class="tasks-detail-title" aria-label="${task.title}">${task.title}</h2>`,
+    );
+    expect(html).not.toContain("data-task-back");
+    expect(html).not.toContain(">Back<");
     expect(html).toContain('role="tablist"');
     expect(html).toContain('role="tabpanel"');
     expect(html).toMatch(
@@ -1794,6 +1860,16 @@ describe("TaskDetailChrome actions", () => {
       />,
     );
 
+    expect(html).toContain('data-detail-modal="task"');
+    expect(html).toContain('data-task-detail=""');
+    expect(html).toContain('data-task-actions=""');
+    expect(html.match(/role="dialog"/g)?.length).toBe(2);
+    const taskModalIndex = html.indexOf('data-detail-modal="task"');
+    const dropDialogIndex = html.indexOf(
+      'aria-labelledby="task-drop-confirm-title"',
+    );
+    expect(taskModalIndex).toBeGreaterThanOrEqual(0);
+    expect(dropDialogIndex).toBeGreaterThan(taskModalIndex);
     expect(html).toContain('role="dialog"');
     expect(html).toContain('aria-modal="true"');
     expect(html).toContain('aria-labelledby="task-drop-confirm-title"');
@@ -2135,12 +2211,12 @@ describe("TaskDetailChrome actions", () => {
       dataSource,
     };
     const tree = harness.render(props);
-    const chrome = findStageElement(
+    const taskModal = findStageElement(
       tree,
-      (element) => element.type === TaskDetailChrome,
+      (element) => element.type === TaskDetailModal,
     );
-    expect(chrome).not.toBeNull();
-    const onSettleDone = chrome?.props.onSettleDone;
+    expect(taskModal).not.toBeNull();
+    const onSettleDone = taskModal?.props.onSettleDone;
     expect(typeof onSettleDone).toBe("function");
     (onSettleDone as () => void)();
 
@@ -2156,11 +2232,379 @@ describe("TaskDetailChrome actions", () => {
   });
 });
 
+describe("TaskDetailModal", () => {
+  test("wraps chrome in a labelled DetailModal with Close Task and no Back button", () => {
+    const task = makeTask({
+      id: "modal-task",
+      key: "TSK-1",
+      title: "Modal task",
+    });
+    const html = renderToStaticMarkup(
+      <TaskDetailModal
+        task={task}
+        allTasks={[task]}
+        drones={[]}
+        cards={[]}
+        projects={PROJECTS}
+        activeTab="overview"
+        onClose={() => {}}
+      />,
+    );
+
+    expect(html).toContain('data-detail-modal="task"');
+    expect(html).toContain('data-detail-modal-close=""');
+    expect(html).toContain(`>${getMessage("tasks.modal.close")}<`);
+    expect(html).toContain(`aria-labelledby="task-title-${task.id}"`);
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('aria-modal="true"');
+    expect(html).toContain('data-task-detail=""');
+    expect(html).toContain('data-task-panel="overview"');
+    expect(html).toContain('data-task-actions=""');
+    expect(html).toContain(
+      `<h2 id="task-title-${task.id}" class="tasks-detail-title" aria-label="${task.title}">${task.title}</h2>`,
+    );
+    expect(html).not.toContain("data-task-back");
+    expect(html).not.toContain(">Back<");
+  });
+
+  test("drop and cancel-drone confirmations render as nested dialogs inside Task actions", () => {
+    const task = makeTask({
+      id: "task-1",
+      key: "TSK-1",
+      title: "Active task",
+      status: "active",
+    });
+    const drone = makeDrone({
+      id: "drone-running",
+      taskId: task.id,
+      status: "running",
+    });
+    const dropHtml = renderToStaticMarkup(
+      <TaskDetailModal
+        task={task}
+        allTasks={[task]}
+        drones={[drone]}
+        cards={[]}
+        projects={PROJECTS}
+        activeTab="overview"
+        dropConfirmOpen={true}
+        onClose={() => {}}
+      />,
+    );
+
+    expect(dropHtml).toContain('data-detail-modal="task"');
+    expect(dropHtml).toContain('data-task-actions=""');
+    expect(dropHtml).toContain('aria-labelledby="task-drop-confirm-title"');
+    expect(dropHtml).toContain('id="task-drop-confirm-title"');
+    expect(dropHtml.indexOf('aria-labelledby="task-drop-confirm-title"')).toBeGreaterThan(
+      dropHtml.indexOf('data-task-actions=""'),
+    );
+
+    const chromeHarness = createComponentTestHarness(TaskDetailChrome);
+    let cancelCalls = 0;
+    const chromeTree = chromeHarness.render({
+      task,
+      allTasks: [task],
+      drones: [drone],
+      cards: [],
+      projects: PROJECTS,
+      activeTab: "overview",
+      onCancelDrone: () => {
+        cancelCalls += 1;
+      },
+    });
+    const actionsElement = findStageElement(
+      chromeTree,
+      (element) =>
+        typeof element.type === "function" &&
+        "settleGateReasons" in element.props,
+    );
+    if (actionsElement === null || typeof actionsElement.type !== "function") {
+      throw new Error("TaskActions element not found");
+    }
+    const TaskActions = actionsElement.type as unknown as (
+      props: Record<string, unknown>,
+    ) => unknown;
+    const actionsProps = actionsElement.props as Record<string, unknown>;
+    const actionsHarness = createComponentTestHarness(TaskActions);
+    let actionsTree = actionsHarness.render(actionsProps);
+
+    const openCancelButton = findStageElement(
+      actionsTree,
+      (element) =>
+        element.type === "button" &&
+        element.props["data-task-cancel-drone"] !== undefined,
+    );
+    expect(openCancelButton).not.toBeNull();
+    expect(openCancelButton?.props.disabled).toBe(false);
+    (openCancelButton?.props.onClick as () => void)();
+
+    actionsTree = actionsHarness.render(actionsProps);
+    const cancelDialogHtml = renderToStaticMarkup(
+      actionsTree as React.ReactElement,
+    );
+    expect(cancelDialogHtml).toContain('data-task-actions=""');
+    expect(cancelDialogHtml).toContain('role="dialog"');
+    expect(cancelDialogHtml).toContain('aria-modal="true"');
+    expect(cancelDialogHtml).toContain(
+      'aria-labelledby="task-cancel-drone-title"',
+    );
+    expect(cancelDialogHtml).toContain('id="task-cancel-drone-title"');
+    expect(cancelDialogHtml).toContain(
+      getMessage("tasks.actions.cancelDroneConfirmTitle"),
+    );
+    expect(cancelDialogHtml).toContain(
+      getMessage("tasks.actions.cancelDroneConfirmBody").replace(
+        /'/g,
+        "&#x27;",
+      ),
+    );
+    expect(cancelDialogHtml).toContain('data-task-cancel-drone-cancel=""');
+    expect(cancelDialogHtml).toContain('data-task-cancel-drone-confirm=""');
+    expect(cancelDialogHtml.indexOf('role="dialog"')).toBeGreaterThan(
+      cancelDialogHtml.indexOf('data-task-actions=""'),
+    );
+
+    const dismissButton = findStageElement(
+      actionsTree,
+      (element) =>
+        element.type === "button" &&
+        element.props["data-task-cancel-drone-cancel"] !== undefined,
+    );
+    expect(dismissButton).not.toBeNull();
+    (dismissButton?.props.onClick as () => void)();
+    actionsTree = actionsHarness.render(actionsProps);
+    expect(
+      renderToStaticMarkup(actionsTree as React.ReactElement),
+    ).not.toContain('aria-labelledby="task-cancel-drone-title"');
+    expect(cancelCalls).toBe(0);
+
+    const reopenButton = findStageElement(
+      actionsTree,
+      (element) =>
+        element.type === "button" &&
+        element.props["data-task-cancel-drone"] !== undefined,
+    );
+    (reopenButton?.props.onClick as () => void)();
+    actionsTree = actionsHarness.render(actionsProps);
+    const confirmButton = findStageElement(
+      actionsTree,
+      (element) =>
+        element.type === "button" &&
+        element.props["data-task-cancel-drone-confirm"] !== undefined,
+    );
+    expect(confirmButton).not.toBeNull();
+    (confirmButton?.props.onClick as () => void)();
+    expect(cancelCalls).toBe(1);
+    actionsTree = actionsHarness.render(actionsProps);
+    expect(
+      renderToStaticMarkup(actionsTree as React.ReactElement),
+    ).not.toContain('aria-labelledby="task-cancel-drone-title"');
+  });
+});
+
+describe("TasksStage nested card modal", () => {
+  test("Task Cards-tab card button opens the Card modal above the Task modal", () => {
+    const task = makeTask({
+      id: "task-cards",
+      key: "TSK-1",
+      title: "Cards task",
+    });
+    const scopedCard = makeCard({
+      id: "scoped-card",
+      taskId: task.id,
+      title: "Scoped card",
+    });
+    const otherCard = makeCard({
+      id: "other-card",
+      taskId: "other-task",
+      title: "Other card",
+    });
+    let viewState: TasksViewState = {
+      filter: "ready",
+      selectedTaskId: task.id,
+      activeTab: "cards",
+    };
+    const onCardDetail = () => {};
+    const onCardEffect = () => {};
+    const harness = createTasksStageTestHarness();
+    const renderStage = () =>
+      harness.render({
+        tasks: [task],
+        drones: [],
+        cards: [scopedCard, otherCard],
+        projects: PROJECTS,
+        projectFocus: null,
+        viewState,
+        onViewStateChange: (patch) => {
+          viewState = patchTasksViewState(viewState, patch);
+        },
+        onCardDetail,
+        onCardEffect,
+      });
+
+    let tree = renderStage();
+    const initialHtml = renderToStaticMarkup(tree as React.ReactElement);
+    expect(initialHtml).toContain('data-task-card-row="scoped-card"');
+    expect(initialHtml).not.toContain('data-task-card-row="other-card"');
+    expect(initialHtml).not.toContain('data-detail-modal="card"');
+
+    const taskModal = findStageElement(
+      tree,
+      (element) => element.type === TaskDetailModal,
+    );
+    expect(taskModal).not.toBeNull();
+    const onOpenCard = taskModal?.props.onOpenCard;
+    expect(typeof onOpenCard).toBe("function");
+    (onOpenCard as (cardId: string, trigger: HTMLElement | null) => void)(
+      scopedCard.id,
+      null,
+    );
+
+    tree = renderStage();
+    expect(
+      findStageElement(tree, (element) => element.type === TaskDetailModal),
+    ).not.toBeNull();
+    const cardModal = findStageElement(
+      tree,
+      (element) => element.type === CardDetailModal,
+    );
+    expect(cardModal).not.toBeNull();
+    expect(cardModal?.props.card).toBe(scopedCard);
+    expect(cardModal?.props.onCardDetail).toBe(onCardDetail);
+    expect(cardModal?.props.onCardEffect).toBe(onCardEffect);
+
+    const html = renderToStaticMarkup(tree as React.ReactElement);
+    expect(html).toContain('data-detail-modal="task"');
+    expect(html).toContain('data-detail-modal="card"');
+    const taskModalIndex = html.indexOf('data-detail-modal="task"');
+    const cardModalIndex = html.indexOf('data-detail-modal="card"');
+    expect(taskModalIndex).toBeGreaterThanOrEqual(0);
+    expect(cardModalIndex).toBeGreaterThan(taskModalIndex);
+    expect(html).toContain('data-card-id="scoped-card"');
+  });
+
+  test("closing or answering the Card modal leaves Task modal open and Task close clears selection", () => {
+    const task = makeTask({
+      id: "task-cards",
+      key: "TSK-1",
+      title: "Cards task",
+    });
+    const scopedCard = makeCard({
+      id: "scoped-card",
+      taskId: task.id,
+      title: "Scoped card",
+    });
+    let viewState: TasksViewState = {
+      filter: "ready",
+      selectedTaskId: task.id,
+      activeTab: "cards",
+    };
+    const harness = createTasksStageTestHarness();
+    const renderStage = () =>
+      harness.render({
+        tasks: [task],
+        drones: [],
+        cards: [scopedCard],
+        projects: PROJECTS,
+        projectFocus: null,
+        viewState,
+        onViewStateChange: (patch) => {
+          viewState = patchTasksViewState(viewState, patch);
+        },
+        onCardDetail: () => {},
+        onCardEffect: () => {},
+      });
+
+    let tree = renderStage();
+    let taskModal = findStageElement(
+      tree,
+      (element) => element.type === TaskDetailModal,
+    );
+    (taskModal?.props.onOpenCard as (
+      cardId: string,
+      trigger: HTMLElement | null,
+    ) => void)(scopedCard.id, null);
+    tree = renderStage();
+    let cardModal = findStageElement(
+      tree,
+      (element) => element.type === CardDetailModal,
+    );
+    expect(cardModal).not.toBeNull();
+    (cardModal?.props.onClose as () => void)();
+    tree = renderStage();
+    expect(
+      findStageElement(tree, (element) => element.type === CardDetailModal),
+    ).toBeNull();
+    expect(
+      findStageElement(tree, (element) => element.type === TaskDetailModal),
+    ).not.toBeNull();
+    expect(viewState.selectedTaskId).toBe(task.id);
+    expect(viewState.activeTab).toBe("cards");
+
+    taskModal = findStageElement(
+      tree,
+      (element) => element.type === TaskDetailModal,
+    );
+    (taskModal?.props.onOpenCard as (
+      cardId: string,
+      trigger: HTMLElement | null,
+    ) => void)(scopedCard.id, null);
+    tree = renderStage();
+    cardModal = findStageElement(
+      tree,
+      (element) => element.type === CardDetailModal,
+    );
+    expect(cardModal).not.toBeNull();
+    const onActionComplete = cardModal?.props.onActionComplete;
+    expect(typeof onActionComplete).toBe("function");
+    (onActionComplete as (cardId: string) => void)(scopedCard.id);
+    tree = renderStage();
+    expect(
+      findStageElement(tree, (element) => element.type === CardDetailModal),
+    ).toBeNull();
+    expect(
+      findStageElement(tree, (element) => element.type === TaskDetailModal),
+    ).not.toBeNull();
+    expect(viewState.selectedTaskId).toBe(task.id);
+    expect(viewState.activeTab).toBe("cards");
+
+    const htmlWhileOpen = renderToStaticMarkup(tree as React.ReactElement);
+    expect(htmlWhileOpen).toContain('data-detail-modal="task"');
+    expect(htmlWhileOpen).not.toContain('data-detail-modal="card"');
+
+    taskModal = findStageElement(
+      tree,
+      (element) => element.type === TaskDetailModal,
+    );
+    const onClose = taskModal?.props.onClose;
+    expect(typeof onClose).toBe("function");
+    (onClose as () => void)();
+    expect(viewState).toEqual({
+      filter: "ready",
+      selectedTaskId: null,
+      activeTab: "overview",
+    });
+    tree = renderStage();
+    expect(
+      findStageElement(tree, (element) => element.type === TaskDetailModal),
+    ).toBeNull();
+    expect(
+      findStageElement(tree, (element) => element.type === CardDetailModal),
+    ).toBeNull();
+    const closedHtml = renderToStaticMarkup(tree as React.ReactElement);
+    expect(closedHtml).not.toContain('data-detail-modal');
+    expect(closedHtml).not.toContain('data-task-detail=""');
+    expect(closedHtml).not.toContain('data-task-selected=""');
+    expect(closedHtml).not.toContain('data-rail-current="true"');
+    expect(closedHtml).not.toContain('data-task-select-hint');
+  });
+});
+
 describe("TasksStage loading and error states", () => {
   const EMPTY_MESSAGE_IDS = [
     "shell.stage.tasks.empty",
     "tasks.list.empty",
-    "tasks.list.selectHint",
   ] as const;
 
   function expectNoEmptyCopy(html: string) {
@@ -2168,8 +2612,10 @@ describe("TasksStage loading and error states", () => {
       expect(html).not.toContain(getMessage(id));
     }
     expect(html).not.toContain("data-stage-empty");
-    expect(html).not.toContain("data-tasks-list-pane");
-    expect(html).not.toContain("data-tasks-detail-pane");
+    expect(html).not.toContain("data-tasks-list");
+    expect(html).not.toContain("data-task-select-hint");
+    expect(html).not.toContain('data-detail-modal="task"');
+    expect(html).not.toContain('data-task-detail=""');
   }
 
   test("loading state shows status region, loading copy, and no empty copy", () => {

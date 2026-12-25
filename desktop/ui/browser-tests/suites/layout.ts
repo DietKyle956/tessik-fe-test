@@ -42,29 +42,55 @@ const STAGE_LOADING_SELECTORS: Record<ViewName, readonly string[]> = {
   settings: ["[data-settings-loading]"],
 };
 
+const RAIL_WIDTH = 176;
+const FIXED_DESTINATION_RAIL_WIDTH = RAIL_WIDTH * 2;
+
 const DESTINATION_CLAMPS: Record<
   ViewName,
   { min: number; percent: number; max: number }
 > = {
-  cards: { min: 480, percent: 46, max: 720 },
-  tasks: { min: 560, percent: 48, max: 760 },
-  activity: { min: 440, percent: 40, max: 640 },
+  cards: {
+    min: FIXED_DESTINATION_RAIL_WIDTH,
+    percent: 0,
+    max: FIXED_DESTINATION_RAIL_WIDTH,
+  },
+  tasks: {
+    min: FIXED_DESTINATION_RAIL_WIDTH,
+    percent: 0,
+    max: FIXED_DESTINATION_RAIL_WIDTH,
+  },
+  activity: {
+    min: FIXED_DESTINATION_RAIL_WIDTH,
+    percent: 0,
+    max: FIXED_DESTINATION_RAIL_WIDTH,
+  },
   conversation: { min: 440, percent: 40, max: 640 },
   settings: { min: 520, percent: 48, max: 720 },
 };
 
 const PREFERENCES_KEY = "tessik.shell.preferences.v1";
-const RAIL_WIDTH = 176;
 const FIELD_MIN_WIDTH = 320;
 const PANEL_INSET_PADDING = 16;
 const RAIL_BORDER_WIDTH = 1;
 const GEOMETRY_TOLERANCE = 1.5;
-const NARROW_DRAWER_MAX_WIDTH = 1180;
-const NARROW_DRAWER_VIEWPORT: ViewportSize = { width: 1024, height: 768 };
+const NARROW_DRAWER_MAX_WIDTH = 860;
+const NARROW_DRAWER_VIEWPORT: ViewportSize = { width: 820, height: 768 };
 const SHEET_INSET = 16;
 const DEFAULT_OPEN_CARD_COUNT = 2;
+const CARD_MODAL_MAX_WIDTH = 768;
+const CARD_ROW_TYPE_LABELS: Record<string, string> = {
+  decision: "Decision",
+  note: "Note",
+};
+const CARD_ROW_STATUS_LABELS: Record<string, string> = {
+  unread: "Unread",
+  open: "Open",
+  answered: "Answered",
+  withdrawn: "Withdrawn",
+};
 
 const DESKTOP_VIEWPORTS: readonly ViewportSize[] = [
+  { width: 1024, height: 768 },
   { width: 1280, height: 800 },
   { width: 1440, height: 900 },
   { width: 1600, height: 900 },
@@ -128,7 +154,10 @@ interface LayoutSnapshot {
   };
   activeDestination: string | null;
   contentRailOpen: string | null;
+  railRole: string | null;
+  railAriaModal: string | null;
   rail: ElementInfo;
+  contentToggle: ElementInfo;
   railItemCurrent: string | null;
   stage: ElementInfo;
   canvas: ElementInfo & { count: number };
@@ -144,31 +173,144 @@ interface LayoutSnapshot {
   };
 }
 
-interface CardWidthSnapshot {
-  cardFound: boolean;
-  hostWidth: number;
-  hostHeight: number;
+interface CardsRailRowSnapshot {
+  cardId: string | null;
+  cardKind: string | null;
+  rowVisible: boolean;
+  rowRect: RectInfo | null;
+  rowScrollWidth: number;
+  rowClientWidth: number;
+  titleFound: boolean;
+  titleText: string;
+  titleVisible: boolean;
+  titleRect: RectInfo | null;
+  titleLineClamp: string;
+  titleOverflow: string;
+  titleBoxOrient: string;
+  titleLineHeight: number;
+  titleInsideRow: boolean;
+  typeFound: boolean;
+  typeText: string;
+  typeVisible: boolean;
+  statusFound: boolean;
+  statusKind: string | null;
+  statusText: string;
+  statusVisible: boolean;
+  unread: boolean;
+  ariaCurrent: string | null;
+  railCurrent: string | null;
+}
+
+interface CardsRailSnapshot {
+  viewport: { width: number; height: number };
+  contentRailOpen: string | null;
+  railRole: string | null;
+  railAriaModal: string | null;
+  modalCount: number;
+  historyToggleVisible: boolean;
+  findOpenVisible: boolean;
+  railVisible: boolean;
+  railRect: RectInfo | null;
+  railScrollWidth: number;
+  railClientWidth: number;
+  stageVisible: boolean;
+  stageRect: RectInfo | null;
+  stageScrollWidth: number;
+  stageClientWidth: number;
+  stageScrollHeight: number;
+  stageClientHeight: number;
+  listFound: boolean;
+  listVisible: boolean;
+  listRect: RectInfo | null;
+  listScrollWidth: number;
+  listClientWidth: number;
+  listScrollHeight: number;
+  listClientHeight: number;
+  rows: CardsRailRowSnapshot[];
+}
+
+interface CardModalFrameSnapshot {
+  found: boolean;
+  visible: boolean;
   iframeCount: number;
   iframeWidth: number;
   iframeHeight: number;
-  iframeStatus: string | null;
+  iframeVisible: boolean;
+  status: string | null;
 }
 
-interface CardChromeSnapshot {
+interface CardModalDisclosureSnapshot {
+  exists: boolean;
+  open: boolean;
+  visible: boolean;
+  rowCount: number;
+  visibleRowCount: number;
+}
+
+interface CardModalSnapshot {
+  viewport: { width: number; height: number };
+  modalFound: boolean;
+  modalVisible: boolean;
+  role: string | null;
+  ariaModal: string | null;
+  ariaLabelledBy: string | null;
+  dialogRect: RectInfo | null;
+  hostFound: boolean;
   hostVisible: boolean;
-  stage: ElementInfo;
-  footer: ElementInfo;
-  contentScroll: ElementInfo;
+  headerVisible: boolean;
+  titleVisible: boolean;
+  titleId: string | null;
+  titleText: string;
+  titleMatchesLabelledBy: boolean;
+  chipCount: number;
+  visibleChipCount: number;
+  authorVisible: boolean;
+  scopeCount: number;
+  visibleScopeCount: number;
+  body: CardModalFrameSnapshot;
+  evidence: CardModalDisclosureSnapshot;
+  checks: CardModalDisclosureSnapshot;
+  replies: {
+    exists: boolean;
+    visible: boolean;
+    formFound: boolean;
+    replyCount: number;
+  };
+  modalFooterFound: boolean;
+  modalFooterVisible: boolean;
+  footerFound: boolean;
+  footerVisible: boolean;
+  footerRect: RectInfo | null;
+  footerInsideModalFooter: boolean;
+  contentScrollFound: boolean;
+  contentScrollVisible: boolean;
+  contentScrollRect: RectInfo | null;
+  contentScrollTop: number;
+  contentScrollHeight: number;
+  contentClientHeight: number;
   actionCount: number;
   visibleActionCount: number;
-  withdraw: ElementInfo & { count: number };
-  expand: ElementInfo & { count: number; disabled: boolean };
-  evidence: { exists: boolean; open: boolean; visible: boolean };
-  checks: { exists: boolean; open: boolean; visible: boolean };
-  evidenceRowCount: number;
-  visibleEvidenceRowCount: number;
-  checkRowCount: number;
-  visibleCheckRowCount: number;
+  enabledActionCount: number;
+  withdrawCount: number;
+  withdrawVisible: boolean;
+  withdrawEnabled: boolean;
+  closeFound: boolean;
+  closeVisible: boolean;
+  closeLabel: string;
+  decisionRowAriaCurrent: string | null;
+  decisionRowRailCurrent: string | null;
+}
+
+interface CardsReturnSnapshot {
+  modalCount: number;
+  listFound: boolean;
+  listVisible: boolean;
+  rowCount: number;
+  decisionFound: boolean;
+  decisionVisible: boolean;
+  focusOnDecision: boolean;
+  decisionAriaCurrent: string | null;
+  decisionRailCurrent: string | null;
 }
 
 interface CssColor {
@@ -217,22 +359,6 @@ async function waitForVisible(
       .locator(selector)
       .first()
       .waitFor({ state: "visible", timeout: timeoutMs });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function waitForDetached(
-  page: Page,
-  selector: string,
-  timeoutMs = 5000,
-): Promise<boolean> {
-  try {
-    await page
-      .locator(selector)
-      .first()
-      .waitFor({ state: "detached", timeout: timeoutMs });
     return true;
   } catch {
     return false;
@@ -417,6 +543,7 @@ async function measureLayout(
 
       const app = document.querySelector(".app");
       const rail = document.querySelector("main[data-shell-content-rail]");
+      const contentToggle = document.querySelector("[data-content-toggle]");
       const stage = document.querySelector(".shell-stage");
       const canvas = document.querySelector(".shell-stage canvas");
       const composerRegion = document.querySelector("[data-composer-region]");
@@ -473,7 +600,10 @@ async function measureLayout(
         },
         activeDestination: app?.getAttribute("data-active-destination") ?? null,
         contentRailOpen: app?.getAttribute("data-content-rail") ?? null,
+        railRole: rail?.getAttribute("role") ?? null,
+        railAriaModal: rail?.getAttribute("aria-modal") ?? null,
         rail: toInfo(rail),
+        contentToggle: toInfo(contentToggle),
         railItemCurrent:
           currentItem?.getAttribute("data-shell-destination") ?? null,
         stage: toInfo(stage),
@@ -525,10 +655,9 @@ function checkDesktopLayout(
   const maxRail = viewportWidth - RAIL_WIDTH - FIELD_MIN_WIDTH;
   const clamp = DESTINATION_CLAMPS[view];
   const clamped = clampValue(view, viewportWidth);
+  const clampInset = RAIL_BORDER_WIDTH + 2 * PANEL_INSET_PADDING;
   const expectedPanelWidth =
-    railRect === null
-      ? 0
-      : railRect.width - RAIL_BORDER_WIDTH - 2 * PANEL_INSET_PADDING;
+    railRect === null ? 0 : railRect.width - clampInset;
 
   checker.check(
     `${label}: data-active-destination matches`,
@@ -553,6 +682,38 @@ function checkDesktopLayout(
     }),
   );
 
+  if (view === "cards" || view === "tasks" || view === "activity") {
+    checker.check(
+      `${label}: ${view} content rail is fixed at 2 * RAIL_WIDTH (352px)`,
+      Math.abs(railWidth - FIXED_DESTINATION_RAIL_WIDTH) <=
+        GEOMETRY_TOLERANCE,
+      JSON.stringify({
+        view,
+        viewportWidth,
+        railWidth,
+        expectedRailWidth: FIXED_DESTINATION_RAIL_WIDTH,
+        railRect,
+      }),
+    );
+  }
+
+  if (viewportWidth > NARROW_DRAWER_MAX_WIDTH) {
+    checker.check(
+      `${label}: docked content rail is not an open sheet or modal dialog`,
+      snapshot.contentRailOpen !== "open" &&
+        snapshot.railRole !== "dialog" &&
+        snapshot.railAriaModal !== "true" &&
+        !snapshot.contentToggle.visible,
+      JSON.stringify({
+        viewportWidth,
+        contentRailOpen: snapshot.contentRailOpen,
+        railRole: snapshot.railRole,
+        railAriaModal: snapshot.railAriaModal,
+        contentToggle: snapshot.contentToggle,
+      }),
+    );
+  }
+
   checker.check(
     `${label}: destination panel visible with positive width`,
     snapshot.panel.visible && panelRect !== null && panelRect.width > 0,
@@ -574,14 +735,22 @@ function checkDesktopLayout(
   );
 
   checker.check(
-    `${label}: destination panel within destination clamp min/max`,
+    `${label}: destination panel within destination clamp min/max minus rail inset`,
     panelRect !== null &&
-      panelRect.width >= clamp.min - GEOMETRY_TOLERANCE &&
-      panelRect.width <= clamp.max + GEOMETRY_TOLERANCE &&
-      panelRect.width <= clamped + GEOMETRY_TOLERANCE,
+      panelRect.width >=
+        clamp.min - clampInset - GEOMETRY_TOLERANCE &&
+      panelRect.width <=
+        clamp.max - clampInset + GEOMETRY_TOLERANCE &&
+      panelRect.width <=
+        clamped - clampInset + GEOMETRY_TOLERANCE,
     JSON.stringify({
       view,
       panelWidth: panelRect?.width ?? null,
+      expectedPanelWidth,
+      clampInset,
+      clampMinPanel: clamp.min - clampInset,
+      clampMaxPanel: clamp.max - clampInset,
+      clampedPanel: clamped - clampInset,
       clampMin: clamp.min,
       clampMax: clamp.max,
       clamped,
@@ -602,6 +771,18 @@ function checkDesktopLayout(
     `${label}: particle stage visible with positive width`,
     snapshot.stage.visible && stageRect !== null && stageRect.width > 0,
     JSON.stringify({ stage: snapshot.stage }),
+  );
+
+  checker.check(
+    `${label}: stage keeps at least FIELD_MIN_WIDTH (320px)`,
+    stageRect !== null &&
+      stageRect.width >= FIELD_MIN_WIDTH - GEOMETRY_TOLERANCE,
+    JSON.stringify({
+      viewportWidth,
+      stageWidth: stageRect?.width ?? null,
+      fieldMinWidth: FIELD_MIN_WIDTH,
+      stageRect,
+    }),
   );
 
   checker.check(
@@ -745,7 +926,7 @@ function checkOverflow(
     detail,
   );
 
-  if (viewport.width <= 1180) {
+  if (viewport.width <= NARROW_DRAWER_MAX_WIDTH) {
     const expectedDrawerWidth = Math.min(
       clampValue(view, viewportWidth),
       viewportWidth - 2 * SHEET_INSET,
@@ -767,28 +948,6 @@ function checkOverflow(
   }
 }
 
-async function measureCardWidths(
-  page: Page,
-  cardId: string,
-): Promise<CardWidthSnapshot> {
-  return await page.evaluate((id: string): CardWidthSnapshot => {
-    const host = document.querySelector(`.card-host[data-card-id="${id}"]`);
-    const iframe = host?.querySelector(".card-frame-iframe") ?? null;
-    const frame = host?.querySelector(".card-body-frame") ?? null;
-    const hostRect = host?.getBoundingClientRect() ?? null;
-    const iframeRect = iframe?.getBoundingClientRect() ?? null;
-    return {
-      cardFound: host !== null,
-      hostWidth: hostRect?.width ?? 0,
-      hostHeight: hostRect?.height ?? 0,
-      iframeCount: host?.querySelectorAll(".card-frame-iframe").length ?? 0,
-      iframeWidth: iframeRect?.width ?? 0,
-      iframeHeight: iframeRect?.height ?? 0,
-      iframeStatus: frame?.getAttribute("data-frame-status") ?? null,
-    };
-  }, cardId);
-}
-
 async function waitForCardsRailWidth(
   page: Page,
   viewportWidth: number,
@@ -804,146 +963,525 @@ async function waitForCardsRailWidth(
   await page.waitForTimeout(80);
 }
 
-async function measureCardAtViewport(
+async function readCardsRailSnapshot(
   page: Page,
-  viewport: ViewportSize,
-): Promise<CardWidthSnapshot> {
-  await page.setViewportSize(viewport);
-  await waitForCardsRailWidth(page, viewport.width);
-  const snapshot = await waitForCondition(page, async () => {
-    const current = await measureCardWidths(page, SEED_IDS.cardDecision);
-    return current.cardFound &&
-      current.iframeWidth > 0 &&
-      current.iframeHeight > 0
-      ? current
-      : null;
-  });
-  return (
-    snapshot ?? {
-      cardFound: false,
-      hostWidth: 0,
-      hostHeight: 0,
-      iframeCount: 0,
-      iframeWidth: 0,
-      iframeHeight: 0,
-      iframeStatus: null,
-    }
-  );
-}
-
-async function readCardChrome(
-  page: Page,
-  cardId: string,
-): Promise<CardChromeSnapshot> {
-  return await page.evaluate((id: string): CardChromeSnapshot => {
-    const toInfo = (el: Element | null): ElementInfo => {
-      if (el === null) {
-        return { rect: null, style: null, visible: false };
-      }
-      const bounds = el.getBoundingClientRect();
-      const computed = window.getComputedStyle(el);
-      const style: ElementStyleInfo = {
-        display: computed.display,
-        visibility: computed.visibility,
-        opacity: Number(computed.opacity),
-        cursor: computed.cursor,
-        borderRadius: computed.borderRadius,
-        borderTopWidth: computed.borderTopWidth,
-        borderRightWidth: computed.borderRightWidth,
-        borderBottomWidth: computed.borderBottomWidth,
-        borderLeftWidth: computed.borderLeftWidth,
-        backgroundColor: computed.backgroundColor,
+): Promise<CardsRailSnapshot> {
+  return await page.evaluate(
+    (tolerance: number): CardsRailSnapshot => {
+      const visible = (el: Element | null): boolean => {
+        if (el === null) {
+          return false;
+        }
+        const bounds = el.getBoundingClientRect();
+        if (bounds.width <= 0 || bounds.height <= 0) {
+          return false;
+        }
+        const style = window.getComputedStyle(el);
+        return (
+          style.display !== "none" &&
+          style.visibility !== "hidden" &&
+          Number(style.opacity) > 0
+        );
       };
-      const visible =
-        bounds.width > 0 &&
-        bounds.height > 0 &&
-        style.display !== "none" &&
-        style.visibility !== "hidden" &&
-        style.opacity > 0;
-      return {
-        rect: {
+      const rectOf = (el: Element | null): RectInfo | null => {
+        if (el === null) {
+          return null;
+        }
+        const bounds = el.getBoundingClientRect();
+        return {
           left: bounds.left,
           top: bounds.top,
           right: bounds.right,
           bottom: bounds.bottom,
           width: bounds.width,
           height: bounds.height,
-        },
-        style,
-        visible,
+        };
       };
-    };
+      const app = document.querySelector(".app");
+      const rail = document.querySelector("main[data-shell-content-rail]");
+      const stage = document.querySelector("[data-cards-stage]");
+      const list = document.querySelector("[data-cards-list]");
+      const rows =
+        list === null
+          ? []
+          : Array.from(list.querySelectorAll("button[data-card-row]"));
+      const rowSnapshots = rows.map((row): CardsRailRowSnapshot => {
+        const rowRect = rectOf(row);
+        const title = row.querySelector(".rail-row-title");
+        const titleRect = rectOf(title);
+        const titleStyle =
+          title === null ? null : window.getComputedStyle(title);
+        const rawLineHeight =
+          titleStyle === null
+            ? Number.NaN
+            : Number.parseFloat(titleStyle.lineHeight);
+        const titleLineHeight = Number.isFinite(rawLineHeight)
+          ? rawLineHeight
+          : 0;
+        const titleInsideRow =
+          rowRect !== null &&
+          titleRect !== null &&
+          titleRect.left >= rowRect.left - tolerance &&
+          titleRect.top >= rowRect.top - tolerance &&
+          titleRect.right <= rowRect.right + tolerance &&
+          titleRect.bottom <= rowRect.bottom + tolerance;
+        const type = row.querySelector(".rail-row-type");
+        const status = row.querySelector(".rail-row-status");
+        return {
+          cardId: row.getAttribute("data-card-id"),
+          cardKind: row.getAttribute("data-card-kind"),
+          rowVisible: visible(row),
+          rowRect,
+          rowScrollWidth: row.scrollWidth,
+          rowClientWidth: row.clientWidth,
+          titleFound: title !== null,
+          titleText: title?.textContent?.trim() ?? "",
+          titleVisible: visible(title),
+          titleRect,
+          titleLineClamp:
+            titleStyle === null
+              ? ""
+              : (titleStyle.getPropertyValue("-webkit-line-clamp") ||
+                titleStyle.getPropertyValue("line-clamp")),
+          titleOverflow: titleStyle?.overflowY ?? "",
+          titleBoxOrient:
+            titleStyle?.getPropertyValue("-webkit-box-orient") ?? "",
+          titleLineHeight,
+          titleInsideRow,
+          typeFound: type !== null,
+          typeText: type?.textContent?.trim() ?? "",
+          typeVisible: visible(type),
+          statusFound:
+            status !== null && status.hasAttribute("data-rail-status"),
+          statusKind: status?.getAttribute("data-rail-status") ?? null,
+          statusText: status?.textContent?.trim() ?? "",
+          statusVisible: visible(status),
+          unread: row.getAttribute("data-rail-unread") === "true",
+          ariaCurrent: row.getAttribute("aria-current"),
+          railCurrent: row.getAttribute("data-rail-current"),
+        };
+      });
+      return {
+        viewport: {
+          width: window.innerWidth,
+          height: window.innerHeight,
+        },
+        contentRailOpen:
+          app?.getAttribute("data-content-rail") ?? null,
+        railRole: rail?.getAttribute("role") ?? null,
+        railAriaModal: rail?.getAttribute("aria-modal") ?? null,
+        modalCount: document.querySelectorAll('[data-detail-modal="card"]')
+          .length,
+        historyToggleVisible: visible(
+          document.querySelector("[data-history-toggle]"),
+        ),
+        findOpenVisible: visible(
+          document.querySelector("[data-card-find-open]"),
+        ),
+        railVisible: visible(rail),
+        railRect: rectOf(rail),
+        railScrollWidth: rail?.scrollWidth ?? 0,
+        railClientWidth: rail?.clientWidth ?? 0,
+        stageVisible: visible(stage),
+        stageRect: rectOf(stage),
+        stageScrollWidth: stage?.scrollWidth ?? 0,
+        stageClientWidth: stage?.clientWidth ?? 0,
+        stageScrollHeight: stage?.scrollHeight ?? 0,
+        stageClientHeight: stage?.clientHeight ?? 0,
+        listFound: list !== null,
+        listVisible: visible(list),
+        listRect: rectOf(list),
+        listScrollWidth: list?.scrollWidth ?? 0,
+        listClientWidth: list?.clientWidth ?? 0,
+        listScrollHeight: list?.scrollHeight ?? 0,
+        listClientHeight: list?.clientHeight ?? 0,
+        rows: rowSnapshots,
+      };
+    },
+    GEOMETRY_TOLERANCE,
+  );
+}
 
-    const host = document.querySelector(`.card-host[data-card-id="${id}"]`);
-    const stage = document.querySelector("[data-cards-stage]");
-    const footer = host?.querySelector(".card-footer") ?? null;
-    const contentScroll =
-      host?.querySelector(".card-content-scroll") ?? null;
-    const actions =
-      host === null
-        ? []
-        : Array.from(host.querySelectorAll("[data-card-action]"));
-    const withdraw = host?.querySelector("[data-card-withdraw]") ?? null;
-    const expand = host?.querySelector("[data-card-expand]") ?? null;
-    const evidence =
-      host?.querySelector('[data-card-disclosure="evidence"]') ?? null;
-    const checks =
-      host?.querySelector('[data-card-disclosure="checks"]') ?? null;
-    const evidenceRows =
-      host === null
-        ? []
-        : Array.from(host.querySelectorAll("[data-evidence-row]"));
-    const checkRows =
-      host === null
-        ? []
-        : Array.from(host.querySelectorAll("[data-check-row]"));
+async function readCardModalSnapshot(
+  page: Page,
+  cardId: string,
+): Promise<CardModalSnapshot> {
+  return await page.evaluate(
+    (id: string): CardModalSnapshot => {
+      const visible = (el: Element | null): boolean => {
+        if (el === null) {
+          return false;
+        }
+        const bounds = el.getBoundingClientRect();
+        if (bounds.width <= 0 || bounds.height <= 0) {
+          return false;
+        }
+        const style = window.getComputedStyle(el);
+        return (
+          style.display !== "none" &&
+          style.visibility !== "hidden" &&
+          Number(style.opacity) > 0
+        );
+      };
+      const rectOf = (el: Element | null): RectInfo | null => {
+        if (el === null) {
+          return null;
+        }
+        const bounds = el.getBoundingClientRect();
+        return {
+          left: bounds.left,
+          top: bounds.top,
+          right: bounds.right,
+          bottom: bounds.bottom,
+          width: bounds.width,
+          height: bounds.height,
+        };
+      };
+      const detailOpen = (el: Element | null): boolean => {
+        if (el === null) {
+          return false;
+        }
+        if (el instanceof HTMLDetailsElement) {
+          return el.open;
+        }
+        return el.hasAttribute("open");
+      };
+      const modal = document.querySelector('[data-detail-modal="card"]');
+      const host = modal?.querySelector(
+        `.card-host[data-card-id="${id}"]`,
+      ) ?? null;
+      const header = host?.querySelector(".card-header") ?? null;
+      const title =
+        host?.querySelector("h2[data-card-title]") ??
+        host?.querySelector("[data-card-title]") ??
+        null;
+      const labelledBy = modal?.getAttribute("aria-labelledby") ?? null;
+      const titleId = title?.getAttribute("id") ?? null;
+      const labelledTitle =
+        labelledBy === null ? null : document.getElementById(labelledBy);
+      const chips =
+        host === null
+          ? []
+          : Array.from(host.querySelectorAll(".card-chips .card-chip"));
+      const author = host?.querySelector("[data-card-author]") ?? null;
+      const scopes =
+        host === null
+          ? []
+          : Array.from(
+              host.querySelectorAll(
+                "[data-project-chip], [data-scope-task], [data-scope-drone], [data-scope-conversation]",
+              ),
+            );
+      const body = host?.querySelector("[data-card-body]") ?? null;
+      const frame = body?.querySelector(".card-body-frame") ?? null;
+      const iframe = body?.querySelector(".card-frame-iframe") ?? null;
+      const iframeRect = rectOf(iframe);
+      const evidence =
+        host?.querySelector('[data-card-disclosure="evidence"]') ?? null;
+      const checks =
+        host?.querySelector('[data-card-disclosure="checks"]') ?? null;
+      const replies =
+        host?.querySelector('[data-card-disclosure="replies"]') ?? null;
+      const evidenceRows =
+        host === null
+          ? []
+          : Array.from(host.querySelectorAll("[data-evidence-row]"));
+      const checkRows =
+        host === null
+          ? []
+          : Array.from(host.querySelectorAll("[data-check-row]"));
+      const replyForm = host?.querySelector("[data-reply-form]") ?? null;
+      const replyMessages =
+        host === null
+          ? []
+          : Array.from(host.querySelectorAll("[data-reply-message]"));
+      const disclosure = (
+        el: Element | null,
+        rows: readonly Element[],
+      ): CardModalDisclosureSnapshot => ({
+        exists: el !== null,
+        open: detailOpen(el),
+        visible: visible(el),
+        rowCount: rows.length,
+        visibleRowCount: rows.filter((row) => visible(row)).length,
+      });
+      const modalFooter =
+        modal?.querySelector("[data-detail-modal-footer]") ?? null;
+      const footer =
+        modalFooter?.querySelector(
+          "footer.card-footer[data-card-footer]",
+        ) ?? null;
+      const contentScroll =
+        host?.querySelector("[data-card-content-scroll]") ?? null;
+      const scroller =
+        contentScroll instanceof HTMLElement ? contentScroll : null;
+      const actionElements =
+        footer === null
+          ? []
+          : Array.from(footer.querySelectorAll("[data-card-action]"));
+      const withdrawElements =
+        footer === null
+          ? []
+          : Array.from(footer.querySelectorAll("[data-card-withdraw]"));
+      const withdraw = withdrawElements[0] ?? null;
+      const close =
+        modal?.querySelector("[data-detail-modal-close]") ?? null;
+      const decisionRow = document.querySelector(
+        `button[data-card-row][data-card-id="${id}"]`,
+      );
+      return {
+        viewport: {
+          width: window.innerWidth,
+          height: window.innerHeight,
+        },
+        modalFound: modal !== null,
+        modalVisible: visible(modal),
+        role: modal?.getAttribute("role") ?? null,
+        ariaModal: modal?.getAttribute("aria-modal") ?? null,
+        ariaLabelledBy: labelledBy,
+        dialogRect: rectOf(modal),
+        hostFound: host !== null,
+        hostVisible: visible(host),
+        headerVisible: visible(header),
+        titleVisible: visible(title),
+        titleId,
+        titleText: title?.textContent?.trim() ?? "",
+        titleMatchesLabelledBy:
+          title !== null &&
+          labelledBy !== null &&
+          titleId === labelledBy &&
+          labelledTitle === title,
+        chipCount: chips.length,
+        visibleChipCount: chips.filter((chip) => visible(chip)).length,
+        authorVisible: visible(author),
+        scopeCount: scopes.length,
+        visibleScopeCount: scopes.filter((scope) => visible(scope)).length,
+        body: {
+          found: body !== null,
+          visible: visible(body),
+          iframeCount:
+            body === null
+              ? 0
+              : body.querySelectorAll(".card-frame-iframe").length,
+          iframeWidth: iframeRect?.width ?? 0,
+          iframeHeight: iframeRect?.height ?? 0,
+          iframeVisible: visible(iframe),
+          status: frame?.getAttribute("data-frame-status") ?? null,
+        },
+        evidence: disclosure(evidence, evidenceRows),
+        checks: disclosure(checks, checkRows),
+        replies: {
+          exists: replies !== null,
+          visible: visible(replies),
+          formFound: replyForm !== null,
+          replyCount: replyMessages.length,
+        },
+        modalFooterFound: modalFooter !== null,
+        modalFooterVisible: visible(modalFooter),
+        footerFound: footer !== null,
+        footerVisible: visible(footer),
+        footerRect: rectOf(footer),
+        footerInsideModalFooter:
+          footer !== null &&
+          modalFooter !== null &&
+          modalFooter.contains(footer),
+        contentScrollFound: contentScroll !== null,
+        contentScrollVisible: visible(contentScroll),
+        contentScrollRect: rectOf(contentScroll),
+        contentScrollTop: scroller?.scrollTop ?? 0,
+        contentScrollHeight: scroller?.scrollHeight ?? 0,
+        contentClientHeight: scroller?.clientHeight ?? 0,
+        actionCount: actionElements.length,
+        visibleActionCount: actionElements.filter((action) => visible(action))
+          .length,
+        enabledActionCount: actionElements.filter(
+          (action) =>
+            action instanceof HTMLButtonElement && !action.disabled,
+        ).length,
+        withdrawCount: withdrawElements.length,
+        withdrawVisible: visible(withdraw),
+        withdrawEnabled:
+          withdraw instanceof HTMLButtonElement && !withdraw.disabled,
+        closeFound: close !== null,
+        closeVisible: visible(close),
+        closeLabel: close?.textContent?.trim() ?? "",
+        decisionRowAriaCurrent:
+          decisionRow?.getAttribute("aria-current") ?? null,
+        decisionRowRailCurrent:
+          decisionRow?.getAttribute("data-rail-current") ?? null,
+      };
+    },
+    cardId,
+  );
+}
 
-    const detailOpen = (el: Element | null): boolean => {
+async function readCardsReturnSnapshot(
+  page: Page,
+  cardId: string,
+): Promise<CardsReturnSnapshot> {
+  return await page.evaluate((id: string): CardsReturnSnapshot => {
+    const visible = (el: Element | null): boolean => {
       if (el === null) {
         return false;
       }
-      if (el instanceof HTMLDetailsElement) {
-        return el.open;
+      const bounds = el.getBoundingClientRect();
+      if (bounds.width <= 0 || bounds.height <= 0) {
+        return false;
       }
-      return el.hasAttribute("open");
+      const style = window.getComputedStyle(el);
+      return (
+        style.display !== "none" &&
+        style.visibility !== "hidden" &&
+        Number(style.opacity) > 0
+      );
     };
-
+    const list = document.querySelector("[data-cards-list]");
+    const decision = document.querySelector(
+      `button[data-card-row][data-card-id="${id}"]`,
+    );
+    const active = document.activeElement;
+    const rows =
+      list === null
+        ? []
+        : Array.from(list.querySelectorAll("button[data-card-row]"));
     return {
-      hostVisible: toInfo(host).visible,
-      stage: toInfo(stage),
-      footer: toInfo(footer),
-      contentScroll: toInfo(contentScroll),
-      actionCount: actions.length,
-      visibleActionCount: actions.filter((row) => toInfo(row).visible).length,
-      withdraw: {
-        ...toInfo(withdraw),
-        count: host?.querySelectorAll("[data-card-withdraw]").length ?? 0,
-      },
-      expand: {
-        ...toInfo(expand),
-        count: host?.querySelectorAll("[data-card-expand]").length ?? 0,
-        disabled:
-          expand instanceof HTMLButtonElement ? expand.disabled : true,
-      },
-      evidence: {
-        exists: evidence !== null,
-        open: detailOpen(evidence),
-        visible: toInfo(evidence).visible,
-      },
-      checks: {
-        exists: checks !== null,
-        open: detailOpen(checks),
-        visible: toInfo(checks).visible,
-      },
-      evidenceRowCount: evidenceRows.length,
-      visibleEvidenceRowCount: evidenceRows.filter(
-        (row) => toInfo(row).visible,
-      ).length,
-      checkRowCount: checkRows.length,
-      visibleCheckRowCount: checkRows.filter((row) => toInfo(row).visible)
+      modalCount: document.querySelectorAll('[data-detail-modal="card"]')
         .length,
+      listFound: list !== null,
+      listVisible: visible(list),
+      rowCount: rows.length,
+      decisionFound: decision !== null,
+      decisionVisible: visible(decision),
+      focusOnDecision: decision !== null && active === decision,
+      decisionAriaCurrent: decision?.getAttribute("aria-current") ?? null,
+      decisionRailCurrent:
+        decision?.getAttribute("data-rail-current") ?? null,
     };
   }, cardId);
+}
+
+async function scrollCardContentToBottom(page: Page): Promise<boolean> {
+  return await page.evaluate(() => {
+    const scroller = document.querySelector(
+      '[data-detail-modal="card"] [data-card-content-scroll]',
+    );
+    if (!(scroller instanceof HTMLElement)) {
+      return false;
+    }
+    scroller.scrollTop = scroller.scrollHeight;
+    return true;
+  });
+}
+
+function cardRectInside(
+  inner: RectInfo,
+  outer: RectInfo,
+  tolerance = GEOMETRY_TOLERANCE,
+): boolean {
+  return (
+    inner.left >= outer.left - tolerance &&
+    inner.top >= outer.top - tolerance &&
+    inner.right <= outer.right + tolerance &&
+    inner.bottom <= outer.bottom + tolerance
+  );
+}
+
+function cardRectsClose(
+  first: RectInfo | null,
+  second: RectInfo | null,
+  tolerance = GEOMETRY_TOLERANCE,
+): boolean {
+  if (first === null || second === null) {
+    return false;
+  }
+  return (
+    Math.abs(first.left - second.left) <= tolerance &&
+    Math.abs(first.top - second.top) <= tolerance &&
+    Math.abs(first.right - second.right) <= tolerance &&
+    Math.abs(first.bottom - second.bottom) <= tolerance
+  );
+}
+
+function cardRailRowContract(row: CardsRailRowSnapshot): boolean {
+  const expectedType =
+    row.cardKind === null
+      ? null
+      : (CARD_ROW_TYPE_LABELS[row.cardKind] ?? null);
+  const expectedStatus =
+    row.statusKind === null
+      ? null
+      : (CARD_ROW_STATUS_LABELS[row.statusKind] ?? null);
+  return (
+    row.cardId !== null &&
+    row.cardId.length > 0 &&
+    expectedType !== null &&
+    row.rowVisible &&
+    row.titleFound &&
+    row.titleVisible &&
+    row.titleText.length > 0 &&
+    row.typeFound &&
+    row.typeVisible &&
+    row.typeText === expectedType &&
+    row.statusFound &&
+    row.statusVisible &&
+    expectedStatus !== null &&
+    row.statusText === expectedStatus &&
+    row.unread === (row.statusKind === "unread") &&
+    row.ariaCurrent === null &&
+    row.railCurrent === null
+  );
+}
+
+function cardRowTitleClamped(row: CardsRailRowSnapshot): boolean {
+  return (
+    row.titleVisible &&
+    row.titleLineClamp === "2" &&
+    row.titleOverflow === "hidden" &&
+    row.titleBoxOrient === "vertical" &&
+    row.titleLineHeight > 0 &&
+    row.titleRect !== null &&
+    row.titleRect.height <= row.titleLineHeight * 2 + GEOMETRY_TOLERANCE &&
+    row.titleInsideRow
+  );
+}
+
+function cardsRailRowsFit(snapshot: CardsRailSnapshot): boolean {
+  if (
+    !snapshot.railVisible ||
+    !snapshot.stageVisible ||
+    !snapshot.listFound ||
+    !snapshot.listVisible ||
+    snapshot.railRect === null ||
+    snapshot.stageRect === null ||
+    snapshot.listRect === null ||
+    snapshot.rows.length === 0
+  ) {
+    return false;
+  }
+  const { railRect, stageRect, listRect } = snapshot;
+  return (
+    cardRectInside(listRect, stageRect) &&
+    cardRectInside(stageRect, railRect) &&
+    snapshot.rows.every(
+      (row) =>
+        row.rowVisible &&
+        row.rowRect !== null &&
+        cardRectInside(row.rowRect, listRect),
+    )
+  );
+}
+
+function cardsRailNoOverflow(snapshot: CardsRailSnapshot): boolean {
+  return (
+    snapshot.railScrollWidth <= snapshot.railClientWidth + 1 &&
+    snapshot.stageScrollWidth <= snapshot.stageClientWidth + 1 &&
+    snapshot.stageScrollHeight <= snapshot.stageClientHeight + 1 &&
+    snapshot.listScrollWidth <= snapshot.listClientWidth + 1 &&
+    snapshot.listScrollHeight <= snapshot.listClientHeight + 1 &&
+    snapshot.rows.every(
+      (row) => row.rowScrollWidth <= row.rowClientWidth + 1,
+    )
+  );
 }
 
 function isToleratedSandboxError(message: string): boolean {
@@ -1085,260 +1623,528 @@ async function runCardsChecks(
   context: BrowserSuiteContext,
   checker: Checker,
 ): Promise<void> {
-  const label = "cards";
-  await withApp(
-    context,
-    checker,
-    label,
-    { viewport: { width: 1440, height: 900 } },
-    async ({ page }) => {
-      const ready = await navigateTo(page, "cards");
-      checker.check(
-        `${label}: Cards stage ready`,
-        ready,
-        JSON.stringify({ view: "cards" }),
-      );
-      if (!ready) {
-        return;
-      }
-
-      await waitForNoSelector(page, "[data-card-loading]", 8000);
-      const cardReady = await waitForCondition(page, async () => {
-        const current = await measureCardWidths(page, SEED_IDS.cardDecision);
-        return current.cardFound &&
-          current.iframeCount > 0 &&
-          current.iframeWidth > 0 &&
-          current.iframeHeight > 0
-          ? current
-          : null;
-      }, 10000);
-      checker.check(
-        `${label}: default decision card iframe ready`,
-        cardReady !== null,
-        JSON.stringify({ cardReady }),
-      );
-
-      const widths1280 = await measureCardAtViewport(page, {
-        width: 1280,
-        height: 800,
-      });
-      const widths1600 = await measureCardAtViewport(page, {
-        width: 1600,
-        height: 900,
-      });
-      const widths1440 = await measureCardAtViewport(page, {
-        width: 1440,
-        height: 900,
-      });
-
-      const widthSnapshots: Array<[string, CardWidthSnapshot]> = [
-        ["1280x800", widths1280],
-        ["1440x900", widths1440],
-        ["1600x900", widths1600],
-      ];
-      for (const [viewportName, snapshot] of widthSnapshots) {
+  const viewports: readonly ViewportSize[] = [
+    { width: 1024, height: 768 },
+    { width: 1280, height: 800 },
+    { width: 1440, height: 900 },
+    { width: 1600, height: 900 },
+  ];
+  for (const viewport of viewports) {
+    const label = `cards ${viewport.width}x${viewport.height}`;
+    const narrow = viewport.width <= NARROW_DRAWER_MAX_WIDTH;
+    await withApp(
+      context,
+      checker,
+      label,
+      { viewport },
+      async ({ page }) => {
+        const ready = await navigateTo(page, "cards");
         checker.check(
-          `${label}: card host and iframe readable at ${viewportName}`,
-          snapshot.cardFound &&
-            snapshot.hostWidth >= 480 &&
-            snapshot.iframeWidth >= 480,
-          JSON.stringify({ viewport: viewportName, snapshot }),
+          `${label}: Cards stage ready`,
+          ready,
+          JSON.stringify({ view: "cards", viewport }),
         );
-      }
-      checker.check(
-        `${label}: card host wider at 1600 than at 1280`,
-        widths1600.hostWidth > widths1280.hostWidth,
-        JSON.stringify({ at1280: widths1280, at1600: widths1600 }),
-      );
-      checker.check(
-        `${label}: iframe wider at 1600 than at 1280`,
-        widths1600.iframeWidth > widths1280.iframeWidth,
-        JSON.stringify({ at1280: widths1280, at1600: widths1600 }),
-      );
-
-      const chrome = await readCardChrome(page, SEED_IDS.cardDecision);
-      checker.check(
-        `${label}: card host visible`,
-        chrome.hostVisible,
-        JSON.stringify(chrome),
-      );
-      checker.check(
-        `${label}: pinned footer visible inside cards stage`,
-        chrome.footer.visible &&
-          chrome.footer.rect !== null &&
-          chrome.stage.rect !== null &&
-          chrome.footer.rect.top >= chrome.stage.rect.top - 1 &&
-          chrome.footer.rect.bottom <= chrome.stage.rect.bottom + 1 &&
-          chrome.footer.rect.left >= chrome.stage.rect.left - 1 &&
-          chrome.footer.rect.right <= chrome.stage.rect.right + 1,
-        JSON.stringify({
-          footer: chrome.footer,
-          stage: chrome.stage,
-        }),
-      );
-      checker.check(
-        `${label}: footer pinned below content scroll`,
-        chrome.contentScroll.rect !== null &&
-          chrome.footer.rect !== null &&
-          chrome.contentScroll.rect.bottom <= chrome.footer.rect.top + 1,
-        JSON.stringify({
-          contentScroll: chrome.contentScroll,
-          footer: chrome.footer,
-        }),
-      );
-      checker.check(
-        `${label}: primary action buttons visible`,
-        chrome.actionCount > 0 &&
-          chrome.visibleActionCount === chrome.actionCount,
-        JSON.stringify({
-          actionCount: chrome.actionCount,
-          visibleActionCount: chrome.visibleActionCount,
-        }),
-      );
-      checker.check(
-        `${label}: Withdraw button visible`,
-        chrome.withdraw.count > 0 && chrome.withdraw.visible,
-        JSON.stringify({ withdraw: chrome.withdraw }),
-      );
-      checker.check(
-        `${label}: Expand button visible and enabled`,
-        chrome.expand.count > 0 && chrome.expand.visible && !chrome.expand.disabled,
-        JSON.stringify({ expand: chrome.expand }),
-      );
-      checker.check(
-        `${label}: Evidence and Checks disclosures open by default`,
-        chrome.evidence.exists &&
-          chrome.evidence.open &&
-          chrome.checks.exists &&
-          chrome.checks.open,
-        JSON.stringify({ evidence: chrome.evidence, checks: chrome.checks }),
-      );
-      checker.check(
-        `${label}: Evidence and Check rows visible`,
-        chrome.evidenceRowCount > 0 &&
-          chrome.visibleEvidenceRowCount === chrome.evidenceRowCount &&
-          chrome.checkRowCount > 0 &&
-          chrome.visibleCheckRowCount === chrome.checkRowCount,
-        JSON.stringify({
-          evidenceRowCount: chrome.evidenceRowCount,
-          visibleEvidenceRowCount: chrome.visibleEvidenceRowCount,
-          checkRowCount: chrome.checkRowCount,
-          visibleCheckRowCount: chrome.visibleCheckRowCount,
-        }),
-      );
-
-      const expandButton = page.locator("[data-card-expand]").first();
-      const expandEnabled = await expandButton.isEnabled().catch(() => false);
-      checker.check(
-        `${label}: Expand button enabled before click`,
-        expandEnabled,
-        JSON.stringify({ count: await expandButton.count() }),
-      );
-      if (expandEnabled) {
-        await expandButton.click();
-        const expandedReady = await waitForCondition(page, async () => {
-          return await page.evaluate(() => {
-            const panel = document.querySelector("[data-expanded-body]");
-            if (!(panel instanceof HTMLElement)) {
-              return null;
-            }
-            const rect = panel.getBoundingClientRect();
-            const style = window.getComputedStyle(panel);
-            if (
-              style.display === "none" ||
-              style.visibility === "hidden" ||
-              rect.width <= 0 ||
-              rect.height <= 0
-            ) {
-              return null;
-            }
-            const iframe = panel.querySelector(
-              ".card-expanded-body .card-frame-iframe",
-            );
-            if (!(iframe instanceof HTMLElement)) {
-              return null;
-            }
-            const iframeRect = iframe.getBoundingClientRect();
-            if (iframeRect.width <= 0 || iframeRect.height <= 0) {
-              return null;
-            }
-            return {
-              role: panel.getAttribute("role"),
-              ariaModal: panel.getAttribute("aria-modal"),
-              width: rect.width,
-              height: rect.height,
-              iframeWidth: iframeRect.width,
-              iframeHeight: iframeRect.height,
-              closeButton: panel.querySelector("[data-expanded-close]") !== null,
-            };
-          });
-        });
-        checker.check(
-          `${label}: Expand opens expanded viewer dialog with body iframe`,
-          expandedReady !== null &&
-            expandedReady.role === "dialog" &&
-            expandedReady.iframeWidth > 0 &&
-            expandedReady.iframeHeight > 0 &&
-            expandedReady.closeButton,
-          JSON.stringify({ expandedReady }),
-        );
-        const closeButton = page.locator("[data-expanded-close]").first();
-        const closeVisible = await closeButton.isVisible().catch(() => false);
-        if (closeVisible) {
-          await closeButton.click();
+        if (!ready) {
+          return;
         }
-        const closed = await waitForDetached(page, "[data-expanded-body]", 3000);
-        const remaining = await page.locator("[data-expanded-body]").count();
-        checker.check(
-          `${label}: expanded viewer closes`,
-          closed && remaining === 0,
-          JSON.stringify({ closed, remaining }),
-        );
-      }
 
-      const layout = await measureLayout(page, "cards");
-      const panelStyle = layout.panel.style;
-      checker.check(
-        "visual-identity: representative panel borderRadius is 5px",
-        panelStyle !== null && panelStyle.borderRadius === "5px",
-        JSON.stringify({ panelStyle }),
-      );
-      checker.check(
-        "visual-identity: representative panel border width is 1px",
-        panelStyle !== null &&
-          panelStyle.borderTopWidth === "1px" &&
-          panelStyle.borderRightWidth === "1px" &&
-          panelStyle.borderBottomWidth === "1px" &&
-          panelStyle.borderLeftWidth === "1px",
-        JSON.stringify({ panelStyle }),
-      );
-      const background = panelStyle
-        ? parseCssColor(panelStyle.backgroundColor)
-        : null;
-      checker.check(
-        "visual-identity: representative panel background is opaque warm rgb",
-        background !== null &&
-          background.a === 1 &&
-          background.r > 0 &&
-          background.g > 0 &&
-          background.b > 0 &&
-          background.r > background.b,
-        JSON.stringify({
-          backgroundColor: panelStyle?.backgroundColor ?? null,
-          background,
-        }),
-      );
-      checker.check(
-        "visual-identity: particle canvas still present and visible",
-        layout.canvas.count > 0 &&
-          layout.canvas.visible &&
-          layout.canvas.rect !== null &&
-          layout.canvas.rect.width > 0 &&
-          layout.canvas.rect.height > 0,
-        JSON.stringify({ canvas: layout.canvas }),
-      );
-    },
-  );
+        await waitForNoSelector(page, "[data-card-loading]", 8000);
+        await waitForCardsRailWidth(page, viewport.width);
+        const railOpened = await waitForCondition(page, async () => {
+          const current = await readCardsRailSnapshot(page);
+          return current.stageVisible &&
+            current.listVisible &&
+            current.rows.length >= 2
+            ? current
+            : null;
+        }, 10000, 50);
+        const rail =
+          railOpened ?? (await readCardsRailSnapshot(page));
+
+        checker.check(
+          `${label}: Cards toolbar and rail list visible with no modal open`,
+          rail.historyToggleVisible &&
+            rail.findOpenVisible &&
+            rail.stageVisible &&
+            rail.listFound &&
+            rail.listVisible &&
+            rail.rows.length >= 2 &&
+            rail.modalCount === 0,
+          JSON.stringify({
+            historyToggleVisible: rail.historyToggleVisible,
+            findOpenVisible: rail.findOpenVisible,
+            stageVisible: rail.stageVisible,
+            listFound: rail.listFound,
+            listVisible: rail.listVisible,
+            rowCount: rail.rows.length,
+            modalCount: rail.modalCount,
+          }),
+        );
+        checker.check(
+          `${label}: Cards content rail is docked without an open sheet or dialog`,
+          rail.contentRailOpen !== "open" &&
+            rail.railRole !== "dialog" &&
+            rail.railAriaModal !== "true",
+          JSON.stringify({
+            contentRailOpen: rail.contentRailOpen,
+            railRole: rail.railRole,
+            railAriaModal: rail.railAriaModal,
+          }),
+        );
+        checker.check(
+          `${label}: rail rows fit Cards stage and content rail without overflow`,
+          cardsRailRowsFit(rail) && cardsRailNoOverflow(rail),
+          JSON.stringify({
+            rail: rail.railRect,
+            stage: rail.stageRect,
+            list: rail.listRect,
+            rows: rail.rows.map((row) => row.rowRect),
+            railOverflow: {
+              scrollWidth: rail.railScrollWidth,
+              clientWidth: rail.railClientWidth,
+            },
+            stageOverflow: {
+              scrollWidth: rail.stageScrollWidth,
+              clientWidth: rail.stageClientWidth,
+              scrollHeight: rail.stageScrollHeight,
+              clientHeight: rail.stageClientHeight,
+            },
+            listOverflow: {
+              scrollWidth: rail.listScrollWidth,
+              clientWidth: rail.listClientWidth,
+              scrollHeight: rail.listScrollHeight,
+              clientHeight: rail.listClientHeight,
+            },
+            rowOverflow: rail.rows.map((row) => ({
+              cardId: row.cardId,
+              scrollWidth: row.rowScrollWidth,
+              clientWidth: row.rowClientWidth,
+            })),
+          }),
+        );
+        checker.check(
+          `${label}: rail rows expose title, type, status, unread, and current attributes`,
+          rail.rows.length > 0 && rail.rows.every(cardRailRowContract),
+          JSON.stringify({ rows: rail.rows }),
+        );
+        checker.check(
+          `${label}: rail row titles clamp to two lines`,
+          rail.rows.length > 0 && rail.rows.every(cardRowTitleClamped),
+          JSON.stringify({
+            rows: rail.rows.map((row) => ({
+              cardId: row.cardId,
+              titleLineClamp: row.titleLineClamp,
+              titleOverflow: row.titleOverflow,
+              titleBoxOrient: row.titleBoxOrient,
+              titleLineHeight: row.titleLineHeight,
+              titleRect: row.titleRect,
+              titleInsideRow: row.titleInsideRow,
+            })),
+          }),
+        );
+        const decisionRow =
+          rail.rows.find((row) => row.cardId === SEED_IDS.cardDecision) ??
+          null;
+        checker.check(
+          `${label}: seeded decision and note rows present`,
+          decisionRow !== null &&
+            decisionRow.cardKind === "decision" &&
+            decisionRow.titleText === SEED_TEXT.cardDecisionTitle &&
+            rail.rows.some(
+              (row) =>
+                row.cardId === SEED_IDS.cardNote &&
+                row.cardKind === "note" &&
+                row.titleText === SEED_TEXT.cardNoteTitle,
+            ),
+          JSON.stringify({
+            rows: rail.rows.map((row) => ({
+              cardId: row.cardId,
+              cardKind: row.cardKind,
+              titleText: row.titleText,
+            })),
+          }),
+        );
+
+        if (!narrow) {
+          const decisionRowCount = await page
+            .locator(
+              `button[data-card-row][data-card-id="${SEED_IDS.cardDecision}"]`,
+            )
+            .count();
+          if (decisionRowCount > 0) {
+            const rowCountBefore = rail.rows.length;
+            await page
+              .locator(
+                `button[data-card-row][data-card-id="${SEED_IDS.cardDecision}"]`,
+              )
+              .first()
+              .click();
+            const modalOpened = await waitForCondition(page, async () => {
+              const current = await readCardModalSnapshot(
+                page,
+                SEED_IDS.cardDecision,
+              );
+              return current.modalFound &&
+                current.modalVisible &&
+                current.role === "dialog" &&
+                current.ariaModal === "true" &&
+                current.hostFound &&
+                current.titleVisible &&
+                current.footerFound &&
+                current.footerVisible &&
+                current.body.iframeCount > 0 &&
+                current.body.iframeWidth > 0 &&
+                current.body.iframeHeight > 0 &&
+                current.body.status === "active"
+                ? current
+                : null;
+            }, 10000, 50);
+            const modal =
+              modalOpened ??
+              (await readCardModalSnapshot(page, SEED_IDS.cardDecision));
+
+            checker.check(
+              `${label}: decision Card opens in modal dialog labelled by card title`,
+              modal.modalFound &&
+                modal.modalVisible &&
+                modal.role === "dialog" &&
+                modal.ariaModal === "true" &&
+                modal.ariaLabelledBy !== null &&
+                modal.titleMatchesLabelledBy &&
+                modal.hostFound &&
+                modal.hostVisible &&
+                modal.headerVisible &&
+                modal.titleVisible &&
+                modal.titleText.includes(SEED_TEXT.cardDecisionTitle),
+              JSON.stringify({
+                modalFound: modal.modalFound,
+                modalVisible: modal.modalVisible,
+                role: modal.role,
+                ariaModal: modal.ariaModal,
+                ariaLabelledBy: modal.ariaLabelledBy,
+                titleId: modal.titleId,
+                titleText: modal.titleText,
+                titleMatchesLabelledBy: modal.titleMatchesLabelledBy,
+                hostFound: modal.hostFound,
+                hostVisible: modal.hostVisible,
+                headerVisible: modal.headerVisible,
+                titleVisible: modal.titleVisible,
+              }),
+            );
+            checker.check(
+              `${label}: modal dialog width capped at 768px within viewport`,
+              modal.dialogRect !== null &&
+                modal.dialogRect.width > 0 &&
+                modal.dialogRect.width <=
+                  CARD_MODAL_MAX_WIDTH + GEOMETRY_TOLERANCE &&
+                modal.dialogRect.left >= -GEOMETRY_TOLERANCE &&
+                modal.dialogRect.right <=
+                  viewport.width + GEOMETRY_TOLERANCE,
+              JSON.stringify({
+                dialog: modal.dialogRect,
+                maxWidth: CARD_MODAL_MAX_WIDTH,
+                viewport,
+              }),
+            );
+            checker.check(
+              `${label}: modal dialog height fits within viewport`,
+              modal.dialogRect !== null &&
+                modal.dialogRect.height > 0 &&
+                modal.dialogRect.height <=
+                  viewport.height + GEOMETRY_TOLERANCE &&
+                modal.dialogRect.top >= -GEOMETRY_TOLERANCE &&
+                modal.dialogRect.bottom <=
+                  viewport.height + GEOMETRY_TOLERANCE,
+              JSON.stringify({ dialog: modal.dialogRect, viewport }),
+            );
+            checker.check(
+              `${label}: modal shows complete Card header, chips, and scope metadata`,
+              modal.chipCount > 0 &&
+                modal.visibleChipCount === modal.chipCount &&
+                modal.authorVisible &&
+                modal.scopeCount > 0 &&
+                modal.visibleScopeCount === modal.scopeCount,
+              JSON.stringify({
+                chipCount: modal.chipCount,
+                visibleChipCount: modal.visibleChipCount,
+                authorVisible: modal.authorVisible,
+                scopeCount: modal.scopeCount,
+                visibleScopeCount: modal.visibleScopeCount,
+              }),
+            );
+            checker.check(
+              `${label}: modal Card body frame ready with iframe`,
+              modal.body.found &&
+                modal.body.visible &&
+                modal.body.iframeCount > 0 &&
+                modal.body.iframeVisible &&
+                modal.body.iframeWidth > 0 &&
+                modal.body.iframeHeight > 0 &&
+                modal.body.status === "active",
+              JSON.stringify({ body: modal.body }),
+            );
+            checker.check(
+              `${label}: modal Evidence and Checks disclosures open with visible rows`,
+              modal.evidence.exists &&
+                modal.evidence.open &&
+                modal.evidence.visible &&
+                modal.evidence.rowCount > 0 &&
+                modal.evidence.visibleRowCount === modal.evidence.rowCount &&
+                modal.checks.exists &&
+                modal.checks.open &&
+                modal.checks.visible &&
+                modal.checks.rowCount > 0 &&
+                modal.checks.visibleRowCount === modal.checks.rowCount,
+              JSON.stringify({
+                evidence: modal.evidence,
+                checks: modal.checks,
+              }),
+            );
+            checker.check(
+              `${label}: modal shows replies disclosure and form`,
+              modal.replies.exists &&
+                modal.replies.visible &&
+                modal.replies.formFound &&
+                modal.replies.replyCount > 0,
+              JSON.stringify({ replies: modal.replies }),
+            );
+            checker.check(
+              `${label}: modal footer actions and Withdraw are visible and enabled`,
+              modal.actionCount > 0 &&
+                modal.visibleActionCount === modal.actionCount &&
+                modal.enabledActionCount === modal.actionCount &&
+                modal.withdrawCount === 1 &&
+                modal.withdrawVisible &&
+                modal.withdrawEnabled,
+              JSON.stringify({
+                actionCount: modal.actionCount,
+                visibleActionCount: modal.visibleActionCount,
+                enabledActionCount: modal.enabledActionCount,
+                withdrawCount: modal.withdrawCount,
+                withdrawVisible: modal.withdrawVisible,
+                withdrawEnabled: modal.withdrawEnabled,
+              }),
+            );
+            checker.check(
+              `${label}: modal close control is visible and labelled Close Card`,
+              modal.closeFound &&
+                modal.closeVisible &&
+                modal.closeLabel === "Close Card",
+              JSON.stringify({
+                closeFound: modal.closeFound,
+                closeVisible: modal.closeVisible,
+                closeLabel: modal.closeLabel,
+              }),
+            );
+            checker.check(
+              `${label}: decision row marked current while modal open`,
+              modal.decisionRowAriaCurrent === "true" &&
+                modal.decisionRowRailCurrent === "true",
+              JSON.stringify({
+                ariaCurrent: modal.decisionRowAriaCurrent,
+                railCurrent: modal.decisionRowRailCurrent,
+              }),
+            );
+            checker.check(
+              `${label}: pinned footer sits inside modal viewport below content scroll`,
+              modal.modalFooterFound &&
+                modal.modalFooterVisible &&
+                modal.footerFound &&
+                modal.footerVisible &&
+                modal.footerInsideModalFooter &&
+                modal.contentScrollFound &&
+                modal.contentScrollVisible &&
+                modal.footerRect !== null &&
+                modal.contentScrollRect !== null &&
+                modal.dialogRect !== null &&
+                modal.contentScrollRect.bottom <=
+                  modal.footerRect.top + GEOMETRY_TOLERANCE &&
+                modal.footerRect.top >=
+                  modal.dialogRect.top - GEOMETRY_TOLERANCE &&
+                modal.footerRect.bottom <=
+                  modal.dialogRect.bottom + GEOMETRY_TOLERANCE &&
+                modal.footerRect.left >=
+                  modal.dialogRect.left - GEOMETRY_TOLERANCE &&
+                modal.footerRect.right <=
+                  modal.dialogRect.right + GEOMETRY_TOLERANCE &&
+                modal.footerRect.top >= -GEOMETRY_TOLERANCE &&
+                modal.footerRect.bottom <=
+                  viewport.height + GEOMETRY_TOLERANCE,
+              JSON.stringify({
+                modalFooterFound: modal.modalFooterFound,
+                modalFooterVisible: modal.modalFooterVisible,
+                footerFound: modal.footerFound,
+                footerVisible: modal.footerVisible,
+                footerInsideModalFooter: modal.footerInsideModalFooter,
+                footer: modal.footerRect,
+                contentScroll: modal.contentScrollRect,
+                dialog: modal.dialogRect,
+                viewport,
+              }),
+            );
+
+            const footerBefore = modal.footerRect;
+            const contentScrollable =
+              modal.contentScrollHeight > modal.contentClientHeight + 1;
+            const scrolledTo = await scrollCardContentToBottom(page);
+            const scrolled = await waitForCondition(page, async () => {
+              const current = await readCardModalSnapshot(
+                page,
+                SEED_IDS.cardDecision,
+              );
+              const scrollable =
+                current.contentScrollHeight >
+                current.contentClientHeight + 1;
+              if (!scrollable || current.contentScrollTop <= 0) {
+                return null;
+              }
+              if (
+                current.contentScrollHeight -
+                  current.contentClientHeight -
+                  current.contentScrollTop >
+                2
+              ) {
+                return null;
+              }
+              return current;
+            }, 3000, 40);
+            const scrolledModal =
+              scrolled ??
+              (await readCardModalSnapshot(page, SEED_IDS.cardDecision));
+            checker.check(
+              `${label}: modal card body content scrolls`,
+              scrolledTo && contentScrollable && scrolled !== null,
+              JSON.stringify({
+                scrolledTo,
+                contentScrollable,
+                scrollTop: scrolledModal.contentScrollTop,
+                scrollHeight: scrolledModal.contentScrollHeight,
+                clientHeight: scrolledModal.contentClientHeight,
+              }),
+            );
+            checker.check(
+              `${label}: pinned footer stays fixed while body scrolls`,
+              scrolled !== null &&
+                cardRectsClose(footerBefore, scrolledModal.footerRect, 2) &&
+                scrolledModal.footerVisible &&
+                scrolledModal.footerInsideModalFooter &&
+                scrolledModal.footerRect !== null &&
+                scrolledModal.contentScrollRect !== null &&
+                scrolledModal.dialogRect !== null &&
+                scrolledModal.contentScrollRect.bottom <=
+                  scrolledModal.footerRect.top + GEOMETRY_TOLERANCE &&
+                scrolledModal.footerRect.bottom <=
+                  scrolledModal.dialogRect.bottom + GEOMETRY_TOLERANCE &&
+                scrolledModal.footerRect.bottom <=
+                  viewport.height + GEOMETRY_TOLERANCE,
+              JSON.stringify({
+                before: footerBefore,
+                after: scrolledModal.footerRect,
+                footerVisible: scrolledModal.footerVisible,
+                footerInsideModalFooter:
+                  scrolledModal.footerInsideModalFooter,
+                contentScroll: scrolledModal.contentScrollRect,
+                dialog: scrolledModal.dialogRect,
+                scrollTop: scrolledModal.contentScrollTop,
+                viewport,
+              }),
+            );
+
+            const closeButton = page
+              .locator(
+                '[data-detail-modal="card"] [data-detail-modal-close]',
+              )
+              .first();
+            const closeVisible = await closeButton
+              .isVisible()
+              .catch(() => false);
+            if (closeVisible) {
+              await closeButton.click();
+            }
+            const returned = await waitForCondition(page, async () => {
+              const current = await readCardsReturnSnapshot(
+                page,
+                SEED_IDS.cardDecision,
+              );
+              return current.modalCount === 0 &&
+                current.listFound &&
+                current.listVisible &&
+                current.decisionFound &&
+                current.decisionVisible &&
+                current.focusOnDecision
+                ? current
+                : null;
+            }, 3000, 40);
+            const returnState =
+              returned ??
+              (await readCardsReturnSnapshot(page, SEED_IDS.cardDecision));
+            checker.check(
+              `${label}: closing modal restores focus to row and keeps list intact`,
+              returnState.modalCount === 0 &&
+                returnState.listFound &&
+                returnState.listVisible &&
+                returnState.rowCount === rowCountBefore &&
+                returnState.decisionFound &&
+                returnState.decisionVisible &&
+                returnState.focusOnDecision &&
+                returnState.decisionAriaCurrent === null &&
+                returnState.decisionRailCurrent === null,
+              JSON.stringify({ returnState, rowCountBefore }),
+            );
+          } else {
+            checker.fail(
+              `${label}: decision row available to open Card modal`,
+              "decision row was not present in the rail list",
+            );
+          }
+        }
+
+        if (viewport.width === 1440) {
+          const layout = await measureLayout(page, "cards");
+          const panelStyle = layout.panel.style;
+          checker.check(
+            "visual-identity: representative panel borderRadius is 5px",
+            panelStyle !== null && panelStyle.borderRadius === "5px",
+            JSON.stringify({ panelStyle }),
+          );
+          checker.check(
+            "visual-identity: representative panel border width is 1px",
+            panelStyle !== null &&
+              panelStyle.borderTopWidth === "1px" &&
+              panelStyle.borderRightWidth === "1px" &&
+              panelStyle.borderBottomWidth === "1px" &&
+              panelStyle.borderLeftWidth === "1px",
+            JSON.stringify({ panelStyle }),
+          );
+          const background = panelStyle
+            ? parseCssColor(panelStyle.backgroundColor)
+            : null;
+          checker.check(
+            "visual-identity: representative panel background is opaque warm rgb",
+            background !== null &&
+              background.a === 1 &&
+              background.r > 0 &&
+              background.g > 0 &&
+              background.b > 0 &&
+              background.r > background.b,
+            JSON.stringify({
+              backgroundColor: panelStyle?.backgroundColor ?? null,
+              background,
+            }),
+          );
+          checker.check(
+            "visual-identity: particle canvas still present and visible",
+            layout.canvas.count > 0 &&
+              layout.canvas.visible &&
+              layout.canvas.rect !== null &&
+              layout.canvas.rect.width > 0 &&
+              layout.canvas.rect.height > 0,
+            JSON.stringify({ canvas: layout.canvas }),
+          );
+        }
+      },
+    );
+  }
 }
 
 async function readPreferencesSnapshot(
@@ -1436,6 +2242,7 @@ const TASKS_LAYOUT_VIEWPORTS: readonly ViewportSize[] = [
 ];
 
 const TASKS_LAYOUT_EMPTY_VIEWPORTS: readonly ViewportSize[] = [
+  { width: 820, height: 768 },
   { width: 1024, height: 768 },
   { width: 1280, height: 800 },
 ];
@@ -1445,6 +2252,40 @@ const TASKS_LAYOUT_LONG_TASK_ID =
   "0190d8f0-0000-7000-8000-100000000000";
 const TASKS_LAYOUT_LONG_TASK_TITLE =
   "Long description task for detail scrolling";
+const TASKS_LAYOUT_EMPTY_PROJECT_ID =
+  "0190d8f0-0000-7000-8000-100000000001";
+
+function createTasksLayoutSeedProjects(): readonly Record<string, unknown>[] {
+  return [
+    {
+      id: SEED_IDS.projectCore,
+      key: SEED_TEXT.projectCoreKey,
+      name: SEED_TEXT.projectCoreName,
+      kind: "standard",
+      autonomy: "open-pr",
+      defaultRepoName: null,
+      curvedProjectKey: null,
+    },
+    {
+      id: SEED_IDS.projectHarbor,
+      key: SEED_TEXT.projectHarborKey,
+      name: SEED_TEXT.projectHarborName,
+      kind: "standard",
+      autonomy: "ask",
+      defaultRepoName: null,
+      curvedProjectKey: null,
+    },
+    {
+      id: TASKS_LAYOUT_EMPTY_PROJECT_ID,
+      key: "EMPTY",
+      name: "Empty",
+      kind: "standard",
+      autonomy: "open-pr",
+      defaultRepoName: null,
+      curvedProjectKey: null,
+    },
+  ];
+}
 
 interface TasksLayoutRect {
   left: number;
@@ -1474,6 +2315,25 @@ interface TasksLayoutRowInfo {
   centerHitIsRow: boolean;
 }
 
+interface TasksLayoutModalInfo {
+  rect: TasksLayoutRect;
+  role: string | null;
+  ariaModal: string | null;
+  ariaLabelledBy: string | null;
+  labelledHeadingMatches: boolean;
+  detailExists: boolean;
+  closeVisible: boolean;
+  panel: TasksLayoutPaneInfo | null;
+  actions: TasksLayoutRect | null;
+  actionsVisible: boolean;
+  actionsInsideModal: boolean;
+}
+
+interface TasksLayoutSheetRail {
+  visible: boolean;
+  rect: TasksLayoutRect | null;
+}
+
 interface TasksLayoutSnapshot {
   viewport: {
     width: number;
@@ -1481,6 +2341,7 @@ interface TasksLayoutSnapshot {
     scrollX: number;
     scrollY: number;
   };
+  sheetRail: TasksLayoutSheetRail;
   documentOverflow: {
     scrollWidth: number;
     scrollHeight: number;
@@ -1494,11 +2355,15 @@ interface TasksLayoutSnapshot {
     clientHeight: number;
   };
   contentRailOpen: string | null;
+  railRole: string | null;
+  railAriaModal: string | null;
+  contentToggleVisible: boolean;
   containerWidth: number;
   stage: TasksLayoutRect | null;
-  listPane: TasksLayoutPaneInfo | null;
-  detailPane: TasksLayoutPaneInfo | null;
+  filters: TasksLayoutRect | null;
+  list: TasksLayoutPaneInfo | null;
   rows: TasksLayoutRowInfo[];
+  modal: TasksLayoutModalInfo | null;
 }
 
 interface TasksLayoutFocusSnapshot {
@@ -1510,25 +2375,22 @@ interface TasksLayoutFocusSnapshot {
 }
 
 interface TasksLayoutEmptyGeometry {
-  listPane: TasksLayoutRect | null;
-  listPaneClient: TasksLayoutRect | null;
-  detailPane: TasksLayoutRect | null;
-  detailPaneClient: TasksLayoutRect | null;
+  stage: TasksLayoutRect | null;
   empty: TasksLayoutRect | null;
-  hint: TasksLayoutRect | null;
-  detailExists: boolean;
+  emptyKind: string | null;
+  listExists: boolean;
+  modalExists: boolean;
   emptyVisible: boolean;
-  hintVisible: boolean;
 }
 
 function createTasksLayoutSeedTasks(): readonly Record<string, unknown>[] {
   const baseTime = Date.parse("2026-12-20T12:00:00.000Z");
   const titles: readonly string[] = [
     TASKS_LAYOUT_LONG_TASK_TITLE,
-    "Verify split pane gutters",
+    "Verify Task modal scroll boundaries",
     "Check keyboard focus ring",
     "Audit filter count badges",
-    "Confirm drawer scroll lock",
+    "Confirm modal scroll lock",
     "Review empty filter copy",
     "Inspect row hit-test coverage",
     "Validate detail tab labels",
@@ -1537,7 +2399,7 @@ function createTasksLayoutSeedTasks(): readonly Record<string, unknown>[] {
     "Verify pointer wheel scroll",
     "Confirm minimum list height",
     "Inspect narrow layout stacking",
-    "Validate pane scroll stability",
+    "Validate modal scroll stability",
     "Check selected row styling",
     "Review description wrapping",
     "Confirm project focus filtering",
@@ -1546,7 +2408,7 @@ function createTasksLayoutSeedTasks(): readonly Record<string, unknown>[] {
   const descriptionParagraphs = Array.from(
     { length: 48 },
     (_, index) =>
-      `Paragraph ${index + 1}: this seeded description is intentionally long so the task overview detail pane must scroll independently from the task list while the surrounding stage geometry stays stable across pointer and keyboard interaction.`,
+      `Paragraph ${index + 1}: this seeded description is intentionally long so the shared Task modal panel must scroll independently from the task list while the surrounding stage geometry stays stable across pointer and keyboard interaction.`,
   );
   const longDescription = descriptionParagraphs.join("\n\n");
 
@@ -1618,10 +2480,44 @@ async function measureTasksLayout(page: Page): Promise<TasksLayoutSnapshot> {
       };
     };
 
+    const isVisible = (el: Element | null): boolean => {
+      if (!(el instanceof HTMLElement)) {
+        return false;
+      }
+      const bounds = el.getBoundingClientRect();
+      const style = window.getComputedStyle(el);
+      return (
+        bounds.width > 0 &&
+        bounds.height > 0 &&
+        style.display !== "none" &&
+        style.visibility !== "hidden" &&
+        Number(style.opacity) > 0
+      );
+    };
+
+    const sheetEl = document.querySelector(".shell-content-sheet");
+    const sheetRailEl =
+      sheetEl === null
+        ? null
+        : sheetEl.querySelector(":scope > .shell-content-rail");
+    let sheetRail: TasksLayoutSheetRail = { visible: false, rect: null };
+    if (
+      sheetEl instanceof HTMLElement &&
+      sheetRailEl instanceof HTMLElement &&
+      window.getComputedStyle(sheetEl).position === "absolute" &&
+      isVisible(sheetEl) &&
+      isVisible(sheetRailEl)
+    ) {
+      sheetRail = {
+        visible: true,
+        rect: toRect(sheetRailEl.getBoundingClientRect()),
+      };
+    }
+
     const stageEl = document.querySelector("[data-tasks-stage]");
     const stageBodyEl = document.querySelector(".shell-stage-body");
-    const listEl = document.querySelector("[data-tasks-list-pane]");
-    const detailEl = document.querySelector("[data-tasks-detail-pane]");
+    const filtersEl = document.querySelector(".tasks-filters");
+    const listEl = document.querySelector("[data-tasks-list]");
     const listPane = toPane(listEl);
     const listClient = listPane?.clientRect ?? null;
     const rowEls =
@@ -1655,8 +2551,47 @@ async function measureTasksLayout(page: Page): Promise<TasksLayoutSnapshot> {
       };
     });
 
+    let modal: TasksLayoutModalInfo | null = null;
+    const modalEl = document.querySelector('[data-detail-modal="task"]');
+    if (modalEl instanceof HTMLElement) {
+      const modalRect = toRect(modalEl.getBoundingClientRect());
+      const labelledBy = modalEl.getAttribute("aria-labelledby");
+      const labelledHeading =
+        labelledBy === null || labelledBy.length === 0
+          ? null
+          : document.getElementById(labelledBy);
+      const closeEl = modalEl.querySelector("[data-detail-modal-close]");
+      const panelEl = modalEl.querySelector("[data-task-panel]");
+      const actionsEl = modalEl.querySelector("[data-task-actions]");
+      const actionsRect =
+        actionsEl instanceof HTMLElement
+          ? toRect(actionsEl.getBoundingClientRect())
+          : null;
+      const modalClient = toClientRect(modalEl);
+      modal = {
+        rect: modalRect,
+        role: modalEl.getAttribute("role"),
+        ariaModal: modalEl.getAttribute("aria-modal"),
+        ariaLabelledBy: labelledBy,
+        labelledHeadingMatches:
+          labelledHeading instanceof HTMLElement &&
+          labelledHeading.matches("h2.tasks-detail-title"),
+        detailExists: modalEl.querySelector("[data-task-detail]") !== null,
+        closeVisible: isVisible(closeEl),
+        panel: toPane(panelEl),
+        actions: actionsRect,
+        actionsVisible: isVisible(actionsEl),
+        actionsInsideModal:
+          actionsRect !== null &&
+          actionsRect.left >= modalClient.left - 1.5 &&
+          actionsRect.right <= modalClient.right + 1.5 &&
+          actionsRect.top >= modalClient.top - 1.5 &&
+          actionsRect.bottom <= modalClient.bottom + 1.5,
+      };
+    }
+
     // Container width is measured on .shell-stage-body, the named container
-    // queried by the Tasks stage two-pane/stacked rules.
+    // queried by the Tasks stage rules.
     const containerWidth =
       stageBodyEl !== null
         ? stageBodyEl.getBoundingClientRect().width
@@ -1664,6 +2599,8 @@ async function measureTasksLayout(page: Page): Promise<TasksLayoutSnapshot> {
           ? stageEl.getBoundingClientRect().width
           : 0;
     const app = document.querySelector(".app");
+    const rail = document.getElementById("shell-content-rail");
+    const contentToggle = document.querySelector("[data-content-toggle]");
     const doc = document.documentElement;
     const body = document.body;
     return {
@@ -1686,11 +2623,19 @@ async function measureTasksLayout(page: Page): Promise<TasksLayoutSnapshot> {
         clientHeight: body.clientHeight,
       },
       contentRailOpen: app?.getAttribute("data-content-rail") ?? null,
+      railRole: rail?.getAttribute("role") ?? null,
+      railAriaModal: rail?.getAttribute("aria-modal") ?? null,
+      contentToggleVisible: isVisible(contentToggle),
+      sheetRail,
       containerWidth,
       stage: stageEl === null ? null : toRect(stageEl.getBoundingClientRect()),
-      listPane,
-      detailPane: toPane(detailEl),
+      filters:
+        filtersEl instanceof HTMLElement
+          ? toRect(filtersEl.getBoundingClientRect())
+          : null,
+      list: listPane,
       rows,
+      modal,
     };
   });
 }
@@ -1705,18 +2650,6 @@ function tasksRectInside(
     inner.right <= outer.right + tolerance &&
     inner.top >= outer.top - tolerance &&
     inner.bottom <= outer.bottom + tolerance
-  );
-}
-
-function tasksRectsIntersect(
-  first: TasksLayoutRect,
-  second: TasksLayoutRect,
-): boolean {
-  return (
-    first.left < second.right &&
-    second.left < first.right &&
-    first.top < second.bottom &&
-    second.top < first.bottom
   );
 }
 
@@ -1745,12 +2678,8 @@ function tasksPaneGeometryStable(
 ): boolean {
   return (
     tasksRectsClose(first.stage, second.stage, tolerance) &&
-    tasksRectsClose(first.listPane?.rect ?? null, second.listPane?.rect ?? null, tolerance) &&
-    tasksRectsClose(
-      first.detailPane?.rect ?? null,
-      second.detailPane?.rect ?? null,
-      tolerance,
-    )
+    tasksRectsClose(first.filters, second.filters, tolerance) &&
+    tasksRectsClose(first.list?.rect ?? null, second.list?.rect ?? null, tolerance)
   );
 }
 
@@ -1759,7 +2688,7 @@ async function readTasksFocusSnapshot(
 ): Promise<TasksLayoutFocusSnapshot> {
   return await page.evaluate((): TasksLayoutFocusSnapshot => {
     const active = document.activeElement;
-    const list = document.querySelector("[data-tasks-list-pane]");
+    const list = document.querySelector("[data-tasks-list]");
     const activeButton =
       active instanceof HTMLButtonElement &&
       active.matches("button[data-task-id]")
@@ -1829,19 +2758,6 @@ async function readTasksEmptyGeometry(
       width: rect.width,
       height: rect.height,
     });
-    const toClientRect = (el: HTMLElement): TasksLayoutRect => {
-      const bounds = el.getBoundingClientRect();
-      const left = bounds.left + el.clientLeft;
-      const top = bounds.top + el.clientTop;
-      return {
-        left,
-        top,
-        right: left + el.clientWidth,
-        bottom: top + el.clientHeight,
-        width: el.clientWidth,
-        height: el.clientHeight,
-      };
-    };
     const visible = (el: Element | null): boolean => {
       if (!(el instanceof HTMLElement)) {
         return false;
@@ -1856,34 +2772,24 @@ async function readTasksEmptyGeometry(
         Number(style.opacity) > 0
       );
     };
-    const listPane = document.querySelector("[data-tasks-list-pane]");
-    const detailPane = document.querySelector("[data-tasks-detail-pane]");
-    const emptyEl = document.querySelector(
-      '[data-tasks-list-empty="filter"]',
-    );
-    const hintEl = document.querySelector("[data-task-select-hint]");
+    const stageEl = document.querySelector("[data-tasks-stage]");
+    const emptyEl =
+      document.querySelector('[data-tasks-list-empty="filter"]') ??
+      document.querySelector('[data-tasks-list-empty="scope"]');
     return {
-      listPane:
-        listPane instanceof HTMLElement
-          ? toRect(listPane.getBoundingClientRect())
+      stage:
+        stageEl instanceof HTMLElement
+          ? toRect(stageEl.getBoundingClientRect())
           : null,
-      listPaneClient:
-        listPane instanceof HTMLElement ? toClientRect(listPane) : null,
-      detailPane:
-        detailPane instanceof HTMLElement
-          ? toRect(detailPane.getBoundingClientRect())
-          : null,
-      detailPaneClient:
-        detailPane instanceof HTMLElement ? toClientRect(detailPane) : null,
       empty:
         emptyEl instanceof HTMLElement
           ? toRect(emptyEl.getBoundingClientRect())
           : null,
-      hint:
-        hintEl instanceof HTMLElement ? toRect(hintEl.getBoundingClientRect()) : null,
-      detailExists: document.querySelector("[data-task-detail]") !== null,
+      emptyKind: emptyEl?.getAttribute("data-tasks-list-empty") ?? null,
+      listExists: document.querySelector("[data-tasks-list]") !== null,
+      modalExists:
+        document.querySelector('[data-detail-modal="task"]') !== null,
       emptyVisible: visible(emptyEl),
-      hintVisible: visible(hintEl),
     };
   });
 }
@@ -1911,38 +2817,95 @@ async function runTasksLayoutChecks(
         if (!ready) {
           return;
         }
-        const panesReady = await waitForCondition(page, async () => {
+        const listReady = await waitForCondition(page, async () => {
           if (!(await waitForVisible(page, "[data-tasks-list]", 5000))) {
             return null;
           }
           const current = await measureTasksLayout(page);
           return current.rows.length >= 18 &&
-            current.listPane !== null &&
-            current.detailPane !== null &&
+            current.list !== null &&
+            current.filters !== null &&
             current.stage !== null
             ? current
             : null;
         }, 8000);
         checker.check(
-          `${label}: task panes and rows ready`,
-          panesReady !== null,
-          JSON.stringify({ rowCount: panesReady?.rows.length ?? 0 }),
+          `${label}: task list and rows ready`,
+          listReady !== null,
+          JSON.stringify({ rowCount: listReady?.rows.length ?? 0 }),
         );
-        if (panesReady === null) {
+        if (listReady === null) {
           return;
         }
-        const initial = panesReady;
+        const initial = listReady;
 
-        if (viewport.width <= 1180) {
+        if (viewport.width <= NARROW_DRAWER_MAX_WIDTH) {
           checker.check(
             `${label}: drawer open at narrow viewport`,
-            initial.contentRailOpen === "open",
+            initial.contentRailOpen === "open" &&
+              initial.railRole === "dialog" &&
+              initial.railAriaModal === "true" &&
+              initial.sheetRail.visible,
             JSON.stringify({
               contentRailOpen: initial.contentRailOpen,
+              railRole: initial.railRole,
+              railAriaModal: initial.railAriaModal,
+              sheetRail: initial.sheetRail,
+              viewport,
+            }),
+          );
+        } else {
+          checker.check(
+            `${label}: content rail is docked without an open sheet or dialog`,
+            initial.contentRailOpen !== "open" &&
+              !initial.sheetRail.visible &&
+              initial.railRole !== "dialog" &&
+              initial.railAriaModal !== "true" &&
+              !initial.contentToggleVisible,
+            JSON.stringify({
+              contentRailOpen: initial.contentRailOpen,
+              sheetRail: initial.sheetRail,
+              railRole: initial.railRole,
+              railAriaModal: initial.railAriaModal,
+              contentToggleVisible: initial.contentToggleVisible,
               viewport,
             }),
           );
         }
+
+        const listCount = await page.locator("[data-tasks-list]").count();
+        const modalCountBeforeSelection = await page
+          .locator('[data-detail-modal="task"]')
+          .count();
+        checker.check(
+          `${label}: Tasks rail uses one list with no open modal`,
+          listCount === 1 && modalCountBeforeSelection === 0,
+          JSON.stringify({ listCount, modalCountBeforeSelection }),
+        );
+
+        const list = initial.list;
+        const filters = initial.filters;
+        const stage = initial.stage;
+        checker.check(
+          `${label}: tasks filters sit fixed above the single scrollable list`,
+          filters !== null &&
+            list !== null &&
+            stage !== null &&
+            tasksRectInside(filters, stage) &&
+            tasksRectInside(list.rect, stage) &&
+            list.rect.top >= filters.bottom - TASKS_LAYOUT_TOLERANCE &&
+            (list.overflowY === "auto" || list.overflowY === "scroll") &&
+            list.scrollHeight > list.clientHeight + 1,
+          JSON.stringify({
+            filters,
+            list: list?.rect ?? null,
+            listClient: list?.clientRect ?? null,
+            listOverflowY: list?.overflowY ?? null,
+            listScrollHeight: list?.scrollHeight ?? null,
+            listClientHeight: list?.clientHeight ?? null,
+            stage,
+          }),
+        );
 
         const containedHitRows = initial.rows.filter(
           (row) =>
@@ -1951,11 +2914,11 @@ async function runTasksLayoutChecks(
             row.centerHitTaskId === row.id,
         );
         checker.check(
-          `${label}: visible task row sits fully inside list pane and hit-test reaches row button`,
+          `${label}: visible task row sits fully inside list and hit-test reaches row button`,
           containedHitRows.length > 0,
           JSON.stringify({
             containerWidth: initial.containerWidth,
-            paneClientRect: initial.listPane?.clientRect ?? null,
+            listClientRect: list?.clientRect ?? null,
             rows: initial.rows.slice(0, 4),
           }),
         );
@@ -1980,83 +2943,34 @@ async function runTasksLayoutChecks(
             bodyOverflow: initial.bodyOverflow,
           }),
         );
-
-        const listPane = initial.listPane;
-        const detailPane = initial.detailPane;
-        const twoPane = initial.containerWidth >= 560;
-        const expectedTwoPane = viewport.width >= 1280;
-        checker.check(
-          `${label}: container width selects expected layout branch`,
-          twoPane === expectedTwoPane,
-          JSON.stringify({
-            containerWidth: initial.containerWidth,
-            twoPane,
-            expectedTwoPane,
-            viewport,
-          }),
-        );
-        if (listPane !== null && detailPane !== null) {
-          if (twoPane) {
-            checker.check(
-              `${label}: two-pane layout has list and detail side by side`,
-              detailPane.rect.left >= listPane.rect.right - 2 &&
-                listPane.rect.width >= 239 &&
-                detailPane.rect.width >= 319 &&
-                listPane.rect.height > 0 &&
-                detailPane.rect.height > 0,
-              JSON.stringify({
-                containerWidth: initial.containerWidth,
-                listPane: listPane.rect,
-                detailPane: detailPane.rect,
-              }),
-            );
-          } else {
-            const listMaxHeight = listPane.maxHeight.trim();
-            checker.check(
-              `${label}: stacked layout keeps bounded list and detail rows`,
-              detailPane.rect.top >= listPane.rect.bottom - 2 &&
-                listPane.rect.height >= 199 &&
-                detailPane.rect.height > 0 &&
-                !listMaxHeight.endsWith("%"),
-              JSON.stringify({
-                containerWidth: initial.containerWidth,
-                listPane: listPane.rect,
-                detailPane: detailPane.rect,
-                listMaxHeight: listPane.maxHeight,
-                listOverflowY: listPane.overflowY,
-              }),
-            );
-          }
+        if (list === null || filters === null) {
+          return;
         }
 
-        // Pointer scrolling over the list pane.
-        const wheelStart = listPane?.scrollTop ?? 0;
+        // Pointer scrolling over the single task list.
+        const wheelStart = list.scrollTop;
         const viewportRowIdsBefore = new Set(
           initial.rows
             .filter((row) => row.fullyInsideList)
             .map((row) => row.id),
         );
-        if (listPane !== null) {
-          const wheelX =
-            listPane.clientRect.left + listPane.clientRect.width / 2;
-          const wheelY =
-            listPane.clientRect.top + listPane.clientRect.height / 2;
-          await page.mouse.move(wheelX, wheelY);
-          await page.mouse.wheel(0, 600);
-        }
+        const wheelX = list.clientRect.left + list.clientRect.width / 2;
+        const wheelY = list.clientRect.top + list.clientRect.height / 2;
+        await page.mouse.move(wheelX, wheelY);
+        await page.mouse.wheel(0, 600);
         const wheeled = await waitForCondition(page, async () => {
           const current = await measureTasksLayout(page);
-          return current.listPane !== null &&
-            current.listPane.scrollTop > wheelStart + 1
+          return current.list !== null &&
+            current.list.scrollTop > wheelStart + 1
             ? current
             : null;
         }, 3000, 50);
         checker.check(
-          `${label}: pointer wheel scrolls list pane`,
+          `${label}: pointer wheel scrolls task list`,
           wheeled !== null,
           JSON.stringify({
             wheelStart,
-            listScrollTop: wheeled?.listPane?.scrollTop ?? null,
+            listScrollTop: wheeled?.list?.scrollTop ?? null,
           }),
         );
         const newlyVisibleRows =
@@ -2076,13 +2990,25 @@ async function runTasksLayoutChecks(
               .map((row) => row.id) ?? [],
           }),
         );
+        checker.check(
+          `${label}: wheel scrolling keeps filters fixed above the list`,
+          wheeled !== null &&
+            tasksRectsClose(wheeled.filters, filters) &&
+            tasksRectsClose(wheeled.list?.rect ?? null, list.rect),
+          JSON.stringify({
+            filtersBefore: filters,
+            filtersAfter: wheeled?.filters ?? null,
+            listBefore: list.rect,
+            listAfter: wheeled?.list?.rect ?? null,
+          }),
+        );
 
         // Keyboard scrolling: reset to top, focus first row, Tab until list scrolls.
-        await setTasksPaneScrollTop(page, "[data-tasks-list-pane]", 0);
+        await setTasksPaneScrollTop(page, "[data-tasks-list]", 0);
         await waitForCondition(page, async () => {
           const current = await measureTasksLayout(page);
-          return current.listPane !== null &&
-            Math.abs(current.listPane.scrollTop) <= 1
+          return current.list !== null &&
+            Math.abs(current.list.scrollTop) <= 1
             ? current
             : null;
         }, 2000, 30);
@@ -2108,19 +3034,19 @@ async function runTasksLayoutChecks(
           JSON.stringify({ focusResult }),
         );
         checker.check(
-          `${label}: keyboard-focused task row fully inside list pane`,
+          `${label}: keyboard-focused task row fully inside list`,
           focusResult !== null &&
             focusResult.focusedIsRow &&
             focusResult.focusedFullyInside,
           JSON.stringify({ focusResult }),
         );
 
-        // Independent pane scrolling and geometry stability.
-        await setTasksPaneScrollTop(page, "[data-tasks-list-pane]", 0);
+        // Task modal and panel scrolling geometry.
+        await setTasksPaneScrollTop(page, "[data-tasks-list]", 0);
         await waitForCondition(page, async () => {
           const current = await measureTasksLayout(page);
-          return current.listPane !== null &&
-            Math.abs(current.listPane.scrollTop) <= 1
+          return current.list !== null &&
+            Math.abs(current.list.scrollTop) <= 1
             ? current
             : null;
         }, 2000, 30);
@@ -2130,204 +3056,321 @@ async function runTasksLayoutChecks(
           .first()
           .click();
         const detailReady = await waitForVisible(page, "[data-task-detail]", 5000);
-        const detailOverflow = await waitForCondition(page, async () => {
+        const modalReady = await waitForCondition(page, async () => {
           const current = await measureTasksLayout(page);
-          const detail = current.detailPane;
-          return detail !== null && detail.scrollHeight > detail.clientHeight + 1
+          const modal = current.modal;
+          return modal !== null &&
+            modal.detailExists &&
+            modal.panel !== null &&
+            modal.panel.scrollHeight > modal.panel.clientHeight + 1
             ? current
             : null;
         }, 5000, 50);
         checker.check(
-          `${label}: long-description task detail overflows detail pane`,
-          detailReady && detailOverflow !== null,
+          `${label}: long-description task opens a scrollable Task modal`,
+          detailReady && modalReady !== null,
           JSON.stringify({
             detailReady,
-            detailPane: detailOverflow?.detailPane ?? null,
+            modal: modalReady?.modal ?? null,
           }),
         );
-        if (detailOverflow === null) {
+        if (modalReady === null) {
           return;
         }
+        const modal = modalReady.modal;
+        if (modal === null) {
+          return;
+        }
+        const sheetRail =
+          modalReady.sheetRail.visible && modalReady.sheetRail.rect !== null
+            ? modalReady.sheetRail.rect
+            : null;
+        const modalContainer: TasksLayoutRect = sheetRail ?? {
+          left: 0,
+          top: 0,
+          right: modalReady.viewport.width,
+          bottom: modalReady.viewport.height,
+          width: modalReady.viewport.width,
+          height: modalReady.viewport.height,
+        };
+        const modalContainerSource =
+          sheetRail === null ? "viewport" : "sheet-rail";
+        const expectedModalWidth = Math.min(modalContainer.width - 32, 768);
+        const expectedModalHeight = modalContainer.height - 32;
         checker.check(
-          `${label}: selecting a task keeps stage and pane rects stable`,
-          tasksPaneGeometryStable(beforeSelection, detailOverflow),
+          `${label}: Task modal is a labelled fill-height dialog`,
+          modal.role === "dialog" &&
+            modal.ariaModal === "true" &&
+            modal.labelledHeadingMatches &&
+            modal.closeVisible,
+          JSON.stringify({
+            role: modal.role,
+            ariaModal: modal.ariaModal,
+            ariaLabelledBy: modal.ariaLabelledBy,
+            labelledHeadingMatches: modal.labelledHeadingMatches,
+            closeVisible: modal.closeVisible,
+          }),
+        );
+        checker.check(
+          `${label}: Task modal width is bounded to min(100%, 768px)`,
+          Math.abs(modal.rect.width - expectedModalWidth) <= 2 &&
+            modal.rect.width <= 768 + TASKS_LAYOUT_TOLERANCE &&
+            tasksRectInside(modal.rect, modalContainer),
+          JSON.stringify({
+            modalWidth: modal.rect.width,
+            expectedModalWidth,
+            modalContainerSource,
+            modalContainer,
+            modalRect: modal.rect,
+            sheetRail: modalReady.sheetRail,
+            viewport,
+          }),
+        );
+        checker.check(
+          `${label}: Task modal fills viewport height inside backdrop padding`,
+          Math.abs(modal.rect.height - expectedModalHeight) <= 2 &&
+            tasksRectInside(modal.rect, modalContainer),
+          JSON.stringify({
+            modalRect: modal.rect,
+            expectedModalHeight,
+            modalContainerSource,
+            modalContainer,
+            sheetRail: modalReady.sheetRail,
+            viewport: modalReady.viewport,
+          }),
+        );
+        checker.check(
+          `${label}: Task modal panel scrolls with pinned actions reachable`,
+          modal.panel !== null &&
+            (modal.panel.overflowY === "auto" ||
+              modal.panel.overflowY === "scroll") &&
+            modal.panel.scrollHeight > modal.panel.clientHeight + 1 &&
+            modal.actions !== null &&
+            modal.actionsVisible &&
+            modal.actionsInsideModal,
+          JSON.stringify({
+            panel: modal.panel,
+            actions: modal.actions,
+            actionsVisible: modal.actionsVisible,
+            actionsInsideModal: modal.actionsInsideModal,
+          }),
+        );
+        checker.check(
+          `${label}: selecting a task keeps stage, filters, and list rects stable`,
+          tasksPaneGeometryStable(beforeSelection, modalReady),
           JSON.stringify({
             before: {
               stage: beforeSelection.stage,
-              list: beforeSelection.listPane?.rect ?? null,
-              detail: beforeSelection.detailPane?.rect ?? null,
+              filters: beforeSelection.filters,
+              list: beforeSelection.list?.rect ?? null,
             },
             after: {
-              stage: detailOverflow.stage,
-              list: detailOverflow.listPane?.rect ?? null,
-              detail: detailOverflow.detailPane?.rect ?? null,
+              stage: modalReady.stage,
+              filters: modalReady.filters,
+              list: modalReady.list?.rect ?? null,
             },
           }),
         );
+        checker.check(
+          `${label}: Task modal open keeps page free of horizontal and vertical overflow`,
+          modalReady.documentOverflow.scrollWidth <=
+            modalReady.viewport.width + 1 &&
+            modalReady.bodyOverflow.scrollWidth <=
+              modalReady.viewport.width + 1 &&
+            modalReady.documentOverflow.scrollHeight <=
+              modalReady.viewport.height + 1 &&
+            modalReady.bodyOverflow.scrollHeight <=
+              modalReady.viewport.height + 1,
+          JSON.stringify({
+            viewport: modalReady.viewport,
+            documentOverflow: modalReady.documentOverflow,
+            bodyOverflow: modalReady.bodyOverflow,
+          }),
+        );
 
-        await setTasksPaneScrollTop(page, "[data-tasks-list-pane]", 0);
-        await setTasksPaneScrollTop(page, "[data-tasks-detail-pane]", 0);
+        const panelSelector = '[data-detail-modal="task"] [data-task-panel]';
+        await setTasksPaneScrollTop(page, panelSelector, 0);
         const baseline = await waitForCondition(page, async () => {
           const current = await measureTasksLayout(page);
-          return current.listPane !== null &&
-            current.detailPane !== null &&
-            Math.abs(current.listPane.scrollTop) <= 1 &&
-            Math.abs(current.detailPane.scrollTop) <= 1
+          return current.modal !== null &&
+            current.modal.panel !== null &&
+            Math.abs(current.modal.panel.scrollTop) <= 1
             ? current
             : null;
         }, 2000, 30);
         checker.check(
-          `${label}: task panes reset to scroll origin`,
+          `${label}: Task modal panel resets to scroll origin`,
           baseline !== null,
           JSON.stringify({
-            listScrollTop: baseline?.listPane?.scrollTop ?? null,
-            detailScrollTop: baseline?.detailPane?.scrollTop ?? null,
+            panelScrollTop: baseline?.modal?.panel?.scrollTop ?? null,
           }),
         );
         if (baseline === null) {
           return;
         }
-
-        const baselineListScroll = baseline.listPane?.scrollTop ?? 0;
-        const baselineDetailScroll = baseline.detailPane?.scrollTop ?? 0;
-        const detailMax = Math.max(
+        const baselineModal = baseline.modal;
+        const baselinePanel = baselineModal?.panel ?? null;
+        const baselineActions = baselineModal?.actions ?? null;
+        if (baselineModal === null || baselinePanel === null) {
+          return;
+        }
+        const baselineListScroll = baseline.list?.scrollTop ?? 0;
+        const panelMax = Math.max(
           0,
-          (baseline.detailPane?.scrollHeight ?? 0) -
-            (baseline.detailPane?.clientHeight ?? 0),
+          baselinePanel.scrollHeight - baselinePanel.clientHeight,
         );
-        const listMax = Math.max(
-          0,
-          (baseline.listPane?.scrollHeight ?? 0) -
-            (baseline.listPane?.clientHeight ?? 0),
-        );
-        const detailFirstTarget = Math.min(detailMax, 60);
-        await setTasksPaneScrollTop(
-          page,
-          "[data-tasks-detail-pane]",
-          detailFirstTarget,
-        );
-        const detailScrolled = await waitForCondition(page, async () => {
+        const panelFirstTarget = Math.min(panelMax, 60);
+        await setTasksPaneScrollTop(page, panelSelector, panelFirstTarget);
+        const panelScrolled = await waitForCondition(page, async () => {
           const current = await measureTasksLayout(page);
-          const detail = current.detailPane;
-          return detail !== null &&
-            Math.abs(detail.scrollTop - detailFirstTarget) <= 1
+          const panel = current.modal?.panel ?? null;
+          return panel !== null &&
+            Math.abs(panel.scrollTop - panelFirstTarget) <= 1
             ? current
             : null;
         }, 2000, 40);
-        const detailAfterFirst = detailScrolled?.detailPane?.scrollTop ?? 0;
+        const panelAfterFirst =
+          panelScrolled?.modal?.panel?.scrollTop ?? 0;
         checker.check(
-          `${label}: detail pane scrolls independently`,
-          detailScrolled !== null &&
-            detailFirstTarget > 0 &&
-            detailAfterFirst > baselineDetailScroll,
+          `${label}: Task modal panel scrolls independently`,
+          panelScrolled !== null &&
+            panelFirstTarget > 0 &&
+            panelAfterFirst > 0,
           JSON.stringify({
-            detailFirstTarget,
-            detailAfterFirst,
-            detailScrollHeight: baseline.detailPane?.scrollHeight ?? null,
-            detailClientHeight: baseline.detailPane?.clientHeight ?? null,
+            panelFirstTarget,
+            panelAfterFirst,
+            panelScrollHeight: baselinePanel.scrollHeight,
+            panelClientHeight: baselinePanel.clientHeight,
           }),
         );
         checker.check(
-          `${label}: scrolling detail pane leaves list pane scroll position unchanged`,
-          detailScrolled !== null &&
-            Math.abs(
-              (detailScrolled.listPane?.scrollTop ?? 0) - baselineListScroll,
-            ) <= 1,
+          `${label}: scrolling Task modal panel leaves list scroll position unchanged`,
+          panelScrolled !== null &&
+            Math.abs((panelScrolled.list?.scrollTop ?? 0) - baselineListScroll) <= 1,
           JSON.stringify({
             baselineListScroll,
-            listScrollAfterDetail: detailScrolled?.listPane?.scrollTop ?? null,
+            listScrollAfterPanel: panelScrolled?.list?.scrollTop ?? null,
+          }),
+        );
+        checker.check(
+          `${label}: scrolling Task modal panel keeps actions pinned and reachable`,
+          panelScrolled !== null &&
+            panelScrolled.modal !== null &&
+            panelScrolled.modal.actionsVisible &&
+            panelScrolled.modal.actionsInsideModal &&
+            tasksRectsClose(panelScrolled.modal.actions, baselineActions),
+          JSON.stringify({
+            actionsBefore: baselineActions,
+            actionsAfter: panelScrolled?.modal?.actions ?? null,
+            actionsVisible: panelScrolled?.modal?.actionsVisible ?? null,
+            actionsInsideModal:
+              panelScrolled?.modal?.actionsInsideModal ?? null,
           }),
         );
 
-        const listTarget = Math.min(
-          listMax,
-          Math.max(90, baselineListScroll + 40),
-        );
-        await setTasksPaneScrollTop(page, "[data-tasks-list-pane]", listTarget);
-        const listScrolled = await waitForCondition(page, async () => {
+        await setTasksPaneScrollTop(page, panelSelector, panelMax);
+        const panelBottom = await waitForCondition(page, async () => {
           const current = await measureTasksLayout(page);
-          const list = current.listPane;
-          return list !== null && Math.abs(list.scrollTop - listTarget) <= 1
+          const panel = current.modal?.panel ?? null;
+          return panel !== null &&
+            Math.abs(panel.scrollTop - panelMax) <= 1
             ? current
             : null;
         }, 2000, 40);
-        const listAfter = listScrolled?.listPane?.scrollTop ?? 0;
         checker.check(
-          `${label}: list pane scrolls independently`,
-          listScrolled !== null && listAfter > baselineListScroll,
+          `${label}: scrolling Task modal panel to bottom keeps actions reachable`,
+          panelBottom !== null &&
+            panelBottom.modal !== null &&
+            panelBottom.modal.actionsVisible &&
+            panelBottom.modal.actionsInsideModal &&
+            tasksRectsClose(panelBottom.modal.actions, baselineActions),
           JSON.stringify({
-            listTarget,
-            listAfter,
-            listScrollHeight: baseline.listPane?.scrollHeight ?? null,
-            listClientHeight: baseline.listPane?.clientHeight ?? null,
+            panelMax,
+            panelScrollTop: panelBottom?.modal?.panel?.scrollTop ?? null,
+            actionsBefore: baselineActions,
+            actionsAfter: panelBottom?.modal?.actions ?? null,
           }),
         );
         checker.check(
-          `${label}: scrolling list pane leaves detail scroll position unchanged`,
-          listScrolled !== null &&
-            Math.abs(
-              (listScrolled.detailPane?.scrollTop ?? 0) - detailAfterFirst,
-            ) <= 1,
+          `${label}: Task modal and stage keep geometry across panel scrolling`,
+          panelBottom !== null &&
+            tasksRectsClose(panelBottom.modal?.rect ?? null, baselineModal.rect) &&
+            tasksPaneGeometryStable(baseline, panelBottom),
           JSON.stringify({
-            detailAfterFirst,
-            detailScrollAfterList:
-              listScrolled?.detailPane?.scrollTop ?? null,
+            modalBefore: baselineModal.rect,
+            modalAfter: panelBottom?.modal?.rect ?? null,
+            stageBefore: baseline.stage,
+            stageAfter: panelBottom?.stage ?? null,
+            filtersBefore: baseline.filters,
+            filtersAfter: panelBottom?.filters ?? null,
+            listBefore: baseline.list?.rect ?? null,
+            listAfter: panelBottom?.list?.rect ?? null,
           }),
         );
 
-        const detailSecondTarget = Math.min(
-          detailMax,
-          Math.max(120, detailAfterFirst + 40),
+        const selectedTaskId = await page.evaluate(
+          () =>
+            document
+              .querySelector("button[data-task-id][data-task-selected]")
+              ?.getAttribute("data-task-id") ?? null,
         );
-        await setTasksPaneScrollTop(
+        await page
+          .locator('[data-detail-modal="task"] [data-detail-modal-close]')
+          .click();
+        const modalClosed = await waitForCondition(page, async () =>
+          (await page.locator('[data-detail-modal="task"]').count()) === 0
+            ? true
+            : null,
+        );
+        checker.check(
+          `${label}: Task modal close control clears the dialog`,
+          modalClosed === true,
+          JSON.stringify({ modalClosed, selectedTaskId }),
+        );
+        const focusReturned = await waitForCondition(
           page,
-          "[data-tasks-detail-pane]",
-          detailSecondTarget,
+          async () =>
+            await page.evaluate((taskId: string) => {
+              const active = document.activeElement;
+              return (
+                active instanceof HTMLElement &&
+                active.matches(`button[data-task-id="${taskId}"]`)
+              );
+            }, TASKS_LAYOUT_LONG_TASK_ID),
         );
-        const detailScrolledAgain = await waitForCondition(page, async () => {
-          const current = await measureTasksLayout(page);
-          const detail = current.detailPane;
-          return detail !== null &&
-            Math.abs(detail.scrollTop - detailSecondTarget) <= 1
-            ? current
-            : null;
-        }, 2000, 40);
-        const detailAfterSecond =
-          detailScrolledAgain?.detailPane?.scrollTop ?? 0;
         checker.check(
-          `${label}: detail pane scrolls again without moving list pane`,
-          detailScrolledAgain !== null &&
-            detailSecondTarget > detailAfterFirst &&
-            detailAfterSecond > detailAfterFirst &&
-            Math.abs(
-              (detailScrolledAgain.listPane?.scrollTop ?? 0) - listAfter,
-            ) <= 1,
-          JSON.stringify({
-            detailSecondTarget,
-            detailAfterSecond,
-            listAfter,
-            listScrollAfterDetail:
-              detailScrolledAgain?.listPane?.scrollTop ?? null,
-          }),
+          `${label}: closing Task modal returns focus to originating row`,
+          selectedTaskId === TASKS_LAYOUT_LONG_TASK_ID &&
+            focusReturned === true,
+          JSON.stringify({ selectedTaskId, focusReturned }),
         );
 
-        const finalSnapshot =
-          detailScrolledAgain ?? listScrolled ?? detailScrolled ?? baseline;
+        await page
+          .locator(`button[data-task-id="${TASKS_LAYOUT_LONG_TASK_ID}"]`)
+          .first()
+          .click();
+        await waitForVisible(page, '[data-detail-modal="task"]', 5000);
+        await page.keyboard.press("Escape");
+        const modalEscaped = await waitForCondition(page, async () =>
+          (await page.locator('[data-detail-modal="task"]').count()) === 0
+            ? true
+            : null,
+        );
+        const focusReturnedOnEscape = await waitForCondition(
+          page,
+          async () =>
+            await page.evaluate((taskId: string) => {
+              const active = document.activeElement;
+              return (
+                active instanceof HTMLElement &&
+                active.matches(`button[data-task-id="${taskId}"]`)
+              );
+            }, TASKS_LAYOUT_LONG_TASK_ID),
+        );
         checker.check(
-          `${label}: stage and panes keep geometry across scrolling`,
-          tasksPaneGeometryStable(baseline, finalSnapshot),
-          JSON.stringify({
-            before: {
-              stage: baseline.stage,
-              list: baseline.listPane?.rect ?? null,
-              detail: baseline.detailPane?.rect ?? null,
-            },
-            after: {
-              stage: finalSnapshot.stage,
-              list: finalSnapshot.listPane?.rect ?? null,
-              detail: finalSnapshot.detailPane?.rect ?? null,
-            },
-          }),
+          `${label}: Escape closes Task modal and restores row focus`,
+          modalEscaped === true && focusReturnedOnEscape === true,
+          JSON.stringify({ modalEscaped, focusReturnedOnEscape }),
         );
       },
     );
@@ -2339,7 +3382,12 @@ async function runTasksLayoutChecks(
       context,
       checker,
       label,
-      { viewport, hubTasks, hubDrones: [] },
+      {
+        viewport,
+        hubTasks,
+        hubProjects: createTasksLayoutSeedProjects(),
+        hubDrones: [],
+      },
       async ({ page }) => {
         const ready = await navigateTo(page, "tasks");
         checker.check(
@@ -2350,13 +3398,59 @@ async function runTasksLayoutChecks(
         if (!ready) {
           return;
         }
-        const hintBefore = await waitForVisible(page, "[data-task-select-hint]", 5000);
-        const detailBefore = await page.locator("[data-task-detail]").count();
-        checker.check(
-          `${label}: fresh Tasks view has no selected task`,
-          hintBefore && detailBefore === 0,
-          JSON.stringify({ hintBefore, detailCount: detailBefore }),
+        const listVisible = await waitForVisible(
+          page,
+          "[data-tasks-list]",
+          5000,
         );
+        const fresh = await measureTasksLayout(page);
+        checker.check(
+          `${label}: fresh Tasks view has a single list and no selected task modal`,
+          listVisible &&
+            fresh.list !== null &&
+            fresh.rows.length > 0 &&
+            fresh.modal === null,
+          JSON.stringify({
+            listVisible,
+            rowCount: fresh.rows.length,
+            modal: fresh.modal,
+          }),
+        );
+
+        const narrow = viewport.width <= NARROW_DRAWER_MAX_WIDTH;
+        if (narrow) {
+          checker.check(
+            `${label}: content rail opens as a sheet at narrow viewport`,
+            fresh.contentRailOpen === "open" &&
+              fresh.railRole === "dialog" &&
+              fresh.railAriaModal === "true" &&
+              fresh.sheetRail.visible,
+            JSON.stringify({
+              contentRailOpen: fresh.contentRailOpen,
+              railRole: fresh.railRole,
+              railAriaModal: fresh.railAriaModal,
+              sheetRail: fresh.sheetRail,
+              viewport,
+            }),
+          );
+        } else {
+          checker.check(
+            `${label}: content rail is docked without an open sheet or dialog`,
+            fresh.contentRailOpen !== "open" &&
+              !fresh.sheetRail.visible &&
+              fresh.railRole !== "dialog" &&
+              fresh.railAriaModal !== "true" &&
+              !fresh.contentToggleVisible,
+            JSON.stringify({
+              contentRailOpen: fresh.contentRailOpen,
+              sheetRail: fresh.sheetRail,
+              railRole: fresh.railRole,
+              railAriaModal: fresh.railAriaModal,
+              contentToggleVisible: fresh.contentToggleVisible,
+              viewport,
+            }),
+          );
+        }
 
         const filterButton = page
           .locator('[data-task-filter="closed"]')
@@ -2365,53 +3459,152 @@ async function runTasksLayoutChecks(
         const emptyReady = await waitForCondition(page, async () => {
           const geometry = await readTasksEmptyGeometry(page);
           return geometry.emptyVisible &&
-            geometry.hintVisible &&
-            geometry.empty !== null &&
-            geometry.hint !== null
+            geometry.emptyKind === "filter" &&
+            geometry.empty !== null
             ? geometry
             : null;
         }, 5000, 50);
         const geometry =
           emptyReady ?? (await readTasksEmptyGeometry(page));
+        const filterSnapshot = await measureTasksLayout(page);
         checker.check(
-          `${label}: Closed filter shows empty list copy and no-selection hint`,
+          `${label}: Closed filter shows empty list copy with no list or modal`,
           geometry.emptyVisible &&
-            geometry.hintVisible &&
+            geometry.emptyKind === "filter" &&
             geometry.empty !== null &&
-            geometry.hint !== null &&
-            !geometry.detailExists,
-          JSON.stringify(geometry),
+            !geometry.listExists &&
+            !geometry.modalExists &&
+            filterSnapshot.modal === null,
+          JSON.stringify({ geometry, modal: filterSnapshot.modal }),
         );
         checker.check(
-          `${label}: empty-filter copy sits inside list pane`,
+          `${label}: empty-filter copy sits inside Tasks stage`,
           geometry.empty !== null &&
-            geometry.listPaneClient !== null &&
-            tasksRectInside(geometry.empty, geometry.listPaneClient),
+            geometry.stage !== null &&
+            tasksRectInside(geometry.empty, geometry.stage),
           JSON.stringify({
             empty: geometry.empty,
-            listPane: geometry.listPane,
-            listPaneClient: geometry.listPaneClient,
+            stage: geometry.stage,
           }),
         );
         checker.check(
-          `${label}: no-selection hint sits inside detail pane`,
-          geometry.hint !== null &&
-            geometry.detailPaneClient !== null &&
-            tasksRectInside(geometry.hint, geometry.detailPaneClient),
+          `${label}: empty-filter state has no page overflow`,
+          filterSnapshot.documentOverflow.scrollWidth <=
+            filterSnapshot.viewport.width + 1 &&
+            filterSnapshot.bodyOverflow.scrollWidth <=
+              filterSnapshot.viewport.width + 1 &&
+            filterSnapshot.documentOverflow.scrollHeight <=
+              filterSnapshot.viewport.height + 1 &&
+            filterSnapshot.bodyOverflow.scrollHeight <=
+              filterSnapshot.viewport.height + 1,
           JSON.stringify({
-            hint: geometry.hint,
-            detailPane: geometry.detailPane,
-            detailPaneClient: geometry.detailPaneClient,
+            viewport: filterSnapshot.viewport,
+            documentOverflow: filterSnapshot.documentOverflow,
+            bodyOverflow: filterSnapshot.bodyOverflow,
+          }),
+        );
+
+        const projectFocus = page.locator("[data-project-focus]").first();
+        if (narrow) {
+          await closeNarrowSheetIfOpen(page);
+          await waitForCondition(page, async () =>
+            await page.evaluate(() => {
+              const app = document.querySelector(".app");
+              const header = document.querySelector("header.shell-header");
+              return (
+                app?.getAttribute("data-content-rail") === "closed" &&
+                header !== null &&
+                header.closest("[inert]") === null
+              );
+            }),
+          );
+        }
+        await projectFocus.selectOption(TASKS_LAYOUT_EMPTY_PROJECT_ID);
+        if (narrow) {
+          await page.locator("[data-content-toggle]").first().click();
+          await waitForCondition(page, async () =>
+            await page.evaluate(() => {
+              const app = document.querySelector(".app");
+              const sheet = document.querySelector(".shell-content-sheet");
+              const rail = document.querySelector("#shell-content-rail");
+              if (
+                app?.getAttribute("data-content-rail") !== "open" ||
+                !(sheet instanceof HTMLElement) ||
+                !(rail instanceof HTMLElement)
+              ) {
+                return false;
+              }
+              const style = window.getComputedStyle(sheet);
+              const railStyle = window.getComputedStyle(rail);
+              let translateX = 0;
+              if (railStyle.transform !== "none") {
+                const match = railStyle.transform.match(
+                  /^matrix(3d)?\((.+)\)$/,
+                );
+                const parts =
+                  match?.[2].split(",").map((part) => Number(part)) ?? [];
+                translateX = match?.[1] === "3d" ? parts[12] : parts[4];
+              }
+              return (
+                style.visibility !== "hidden" &&
+                Number(style.opacity) > 0 &&
+                rail.getAttribute("role") === "dialog" &&
+                railStyle.visibility !== "hidden" &&
+                Number.isFinite(translateX) &&
+                Math.abs(translateX) <= 1
+              );
+            }),
+          );
+          await page.waitForTimeout(30);
+        }
+        const scopeReady = await waitForCondition(page, async () => {
+          const geometry = await readTasksEmptyGeometry(page);
+          return geometry.emptyVisible &&
+            geometry.emptyKind === "scope" &&
+            geometry.empty !== null
+            ? geometry
+            : null;
+        }, 5000, 50);
+        const scopeGeometry =
+          scopeReady ?? (await readTasksEmptyGeometry(page));
+        const scopeSnapshot = await measureTasksLayout(page);
+        checker.check(
+          `${label}: empty project scope shows scope empty copy with no list or modal`,
+          scopeGeometry.emptyVisible &&
+            scopeGeometry.emptyKind === "scope" &&
+            scopeGeometry.empty !== null &&
+            !scopeGeometry.listExists &&
+            !scopeGeometry.modalExists &&
+            scopeSnapshot.modal === null,
+          JSON.stringify({
+            geometry: scopeGeometry,
+            modal: scopeSnapshot.modal,
           }),
         );
         checker.check(
-          `${label}: empty-filter copy and no-selection hint do not overlap`,
-          geometry.empty !== null &&
-            geometry.hint !== null &&
-            !tasksRectsIntersect(geometry.empty, geometry.hint),
+          `${label}: empty-scope copy sits inside Tasks stage`,
+          scopeGeometry.empty !== null &&
+            scopeGeometry.stage !== null &&
+            tasksRectInside(scopeGeometry.empty, scopeGeometry.stage),
           JSON.stringify({
-            empty: geometry.empty,
-            hint: geometry.hint,
+            empty: scopeGeometry.empty,
+            stage: scopeGeometry.stage,
+          }),
+        );
+        checker.check(
+          `${label}: empty-scope state has no page overflow`,
+          scopeSnapshot.documentOverflow.scrollWidth <=
+            scopeSnapshot.viewport.width + 1 &&
+            scopeSnapshot.bodyOverflow.scrollWidth <=
+              scopeSnapshot.viewport.width + 1 &&
+            scopeSnapshot.documentOverflow.scrollHeight <=
+              scopeSnapshot.viewport.height + 1 &&
+            scopeSnapshot.bodyOverflow.scrollHeight <=
+              scopeSnapshot.viewport.height + 1,
+          JSON.stringify({
+            viewport: scopeSnapshot.viewport,
+            documentOverflow: scopeSnapshot.documentOverflow,
+            bodyOverflow: scopeSnapshot.bodyOverflow,
           }),
         );
       },

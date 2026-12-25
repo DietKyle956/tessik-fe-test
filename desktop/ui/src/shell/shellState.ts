@@ -1,14 +1,18 @@
+import type { ActivityEventRecord } from "../activity/activityWire";
 import { SETTINGS_SECTIONS, type SettingsSection } from "../cards/cardWire";
 import type { CardSnapshot } from "../contract/generated";
 import type { MessageId } from "../generated/messages";
 import type { DroneRecord, TaskRecord } from "../tasks/taskWire";
 import {
+  clearModalSelections,
   createShellViewState,
+  patchActivityViewState,
   patchCardsViewState,
   patchConversationViewState,
   patchSettingsViewState,
   patchTasksViewState,
   reconcileShellViewState,
+  type ActivityViewState,
   type CardsViewState,
   type ConversationViewState,
   type ShellViewState,
@@ -59,9 +63,11 @@ export type ShellAction =
   | { type: "escape" }
   | { type: "patchCardsView"; patch: Partial<CardsViewState> }
   | { type: "patchTasksView"; patch: Partial<TasksViewState> }
+  | { type: "patchActivityView"; patch: Partial<ActivityViewState> }
   | { type: "patchConversationView"; patch: Partial<ConversationViewState> }
   | {
       type: "reconcileViewState";
+      events: readonly ActivityEventRecord[];
       cards: readonly CardSnapshot[];
       tasks: readonly TaskRecord[];
       drones: readonly DroneRecord[];
@@ -152,15 +158,19 @@ export function reduceShellState(state: ShellState, action: ShellAction): ShellS
       ) {
         return state;
       }
+      const baseViewState =
+        state.view === action.destination
+          ? state.viewState
+          : clearModalSelections(state.viewState);
       return {
         ...state,
         view: action.destination,
         returnDestination: action.destination,
         settingsSection: settings.section,
         viewState:
-          settings === state.viewState.settings
-            ? state.viewState
-            : { ...state.viewState, settings },
+          settings === baseViewState.settings
+            ? baseViewState
+            : { ...baseViewState, settings },
         paletteOpen: false,
       };
     }
@@ -172,6 +182,7 @@ export function reduceShellState(state: ShellState, action: ShellAction): ShellS
         ...state,
         returnDestination: state.view,
         view: "conversation",
+        viewState: clearModalSelections(state.viewState),
         paletteOpen: false,
       };
     }
@@ -186,7 +197,13 @@ export function reduceShellState(state: ShellState, action: ShellAction): ShellS
       if (state.projectFocus === projectFocus) {
         return state;
       }
-      return { ...state, projectFocus };
+      const cleared = clearModalSelections(state.viewState);
+      const tasks = patchTasksViewState(cleared.tasks, {
+        activeTab: "overview",
+      });
+      const viewState =
+        tasks === cleared.tasks ? cleared : { ...cleared, tasks };
+      return { ...state, projectFocus, viewState };
     }
     case "openPalette": {
       if (state.paletteOpen) {
@@ -226,6 +243,16 @@ export function reduceShellState(state: ShellState, action: ShellAction): ShellS
       }
       return { ...state, viewState: { ...state.viewState, tasks } };
     }
+    case "patchActivityView": {
+      const activity = patchActivityViewState(
+        state.viewState.activity,
+        action.patch,
+      );
+      if (activity === state.viewState.activity) {
+        return state;
+      }
+      return { ...state, viewState: { ...state.viewState, activity } };
+    }
     case "patchConversationView": {
       const conversation = patchConversationViewState(
         state.viewState.conversation,
@@ -238,6 +265,7 @@ export function reduceShellState(state: ShellState, action: ShellAction): ShellS
     }
     case "reconcileViewState": {
       const viewState = reconcileShellViewState(state.viewState, {
+        events: action.events,
         cards: action.cards,
         tasks: action.tasks,
         drones: action.drones,

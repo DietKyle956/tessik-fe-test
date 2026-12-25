@@ -10,7 +10,6 @@ import {
 
 import ActivityStage from "./activity/ActivityStage";
 import { createTransportActivityDataSource } from "./activity/activityDataSource";
-import type { ActivityTarget } from "./activity/activityWire";
 import CardsStage from "./cards/CardsStage";
 import { createTransportCardDataSource } from "./cards/cardDataSource";
 import type { CardEffectIntent } from "./cards/cardWire";
@@ -103,7 +102,7 @@ import {
 
 const EMPTY_ACTIVITY: readonly ShellActivityItem[] = [];
 
-const CONTENT_RAIL_MEDIA_QUERY = "(max-width: 1180px)";
+const CONTENT_RAIL_MEDIA_QUERY = "(max-width: 860px)";
 
 function isNarrowContentRail(): boolean {
   return (
@@ -517,8 +516,8 @@ export default function App({
             cardsRef.current,
             resolved.cardId,
           );
-          dispatchShell({ type: "patchCardsView", patch: nextCards });
           dispatchShellWithRail({ type: "navigate", destination: "cards" });
+          dispatchShell({ type: "patchCardsView", patch: nextCards });
           break;
         }
         case "conversation": {
@@ -564,8 +563,9 @@ export default function App({
       cards,
       tasks: taskRecords,
       drones: droneRecords,
+      events: activityEvents,
     });
-  }, [cards, taskRecords, droneRecords, shellState.projectFocus]);
+  }, [cards, taskRecords, droneRecords, activityEvents, shellState.projectFocus]);
   const [isMac] = useState(() => detectMacPlatform());
   const [draft, setDraft] = useState("");
   const draftRef = useRef(draft);
@@ -908,14 +908,6 @@ export default function App({
     }
   }
 
-  function handleOpenActivityTarget(target: ActivityTarget) {
-    if (target.kind === "card") {
-      navigateToTarget({ kind: "card", cardId: target.cardId });
-      return;
-    }
-    navigateToTarget({ kind: "task", taskId: target.taskId });
-  }
-
   function handleOpenTask(taskId: string) {
     navigateToTarget({ kind: "task", taskId });
   }
@@ -1043,7 +1035,12 @@ export default function App({
             cards={cards}
             tasks={taskRecords}
             drones={droneRecords}
+            projects={projectOptions}
             projectFocus={shellState.projectFocus}
+            viewState={shellState.viewState.activity}
+            onViewStateChange={(patch) =>
+              dispatchShell({ type: "patchActivityView", patch })
+            }
             loading={stageLoading || activityLoading}
             error={stageError || activityError}
             onRetry={() => {
@@ -1053,7 +1050,16 @@ export default function App({
                 void loadActivity();
               }
             }}
-            onOpenTarget={handleOpenActivityTarget}
+            taskDataSource={taskDataSource}
+            cardDataSource={cardDataSource}
+            onAnnounce={announce}
+            onCardDetail={(card) => store.getState().applyCardDetail(card)}
+            onCardEffect={handleCardEffect}
+            onInsertDraft={handleInsertDraft}
+            onOpenExternalLink={handleOpenExternalLink}
+            onOpenProject={handleOpenProject}
+            onOpenTask={handleOpenTask}
+            onOpenDrone={handleOpenDrone}
           />
         }
         particleState={snapshot.state}
@@ -1100,6 +1106,14 @@ export default function App({
               dispatchShell({ type: "patchTasksView", patch })
             }
             onAnnounce={announce}
+            cardDataSource={cardDataSource}
+            onCardDetail={(card) => store.getState().applyCardDetail(card)}
+            onCardEffect={handleCardEffect}
+            onOpenExternalLink={handleOpenExternalLink}
+            onInsertDraft={handleInsertDraft}
+            onOpenProject={handleOpenProject}
+            onOpenTask={handleOpenTask}
+            onOpenDrone={handleOpenDrone}
           />
         }
         conversationContent={

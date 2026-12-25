@@ -55,6 +55,12 @@ const STAGE_LOADING_SELECTORS: Record<ViewName, readonly string[]> = {
   settings: ["[data-settings-loading]"],
 };
 
+const CARD_MODAL_SELECTOR = '[data-detail-modal="card"]';
+const CARD_CLOSE_SELECTOR = "[data-detail-modal-close]";
+const CARD_WITHDRAW_CONFIRM_SELECTOR = "[data-withdraw-confirm-dialog]";
+const TASK_MODAL_SELECTOR = '[data-detail-modal="task"]';
+const TASK_CLOSE_SELECTOR = `${TASK_MODAL_SELECTOR} [data-detail-modal-close]`;
+
 const CONVERSATION_TIMESTAMP_FIXTURE = {
   citizenMessageId: "0190d8f0-0000-7000-8000-000000000502",
   mindMessageId: "0190d8f0-0000-7000-8000-000000000504",
@@ -75,7 +81,8 @@ interface ActiveElementInfo {
   cardFindOpen: boolean;
   cardFindInput: boolean;
   historyToggle: boolean;
-  pagerPrev: boolean;
+  cardRow: boolean;
+  cardRowId: string | null;
   cardWithdraw: boolean;
   cardAction: boolean;
   cardId: string | null;
@@ -94,6 +101,38 @@ interface ActiveElementInfo {
 interface TabTraversal {
   entries: ActiveElementInfo[];
   cycleDetected: boolean;
+}
+
+interface CardModalSnapshot {
+  role: string | null;
+  ariaModal: string | null;
+  labelledBy: string | null;
+  labelText: string;
+  titleText: string;
+  hostCardId: string | null;
+  closePresent: boolean;
+  closeText: string;
+  currentRowId: string | null;
+  focusInside: boolean;
+  headerInert: boolean;
+  modalInert: boolean;
+  footerInModalFooter: boolean;
+}
+
+interface TaskModalSnapshot {
+  role: string | null;
+  ariaModal: string | null;
+  labelledBy: string | null;
+  labelText: string;
+  titleText: string;
+  taskKey: string | null;
+  closePresent: boolean;
+  closeText: string;
+  currentRowId: string | null;
+  detailPresent: boolean;
+  focusInside: boolean;
+  headerInert: boolean;
+  modalInert: boolean;
 }
 
 interface Requirement {
@@ -174,6 +213,230 @@ async function waitForNoSelector(
     await page.waitForTimeout(60);
   }
   return (await page.locator(selector).count()) === 0;
+}
+
+async function readCardModalSnapshot(
+  page: Page,
+): Promise<CardModalSnapshot | null> {
+  return await page.evaluate(() => {
+    const modal = document.querySelector('[data-detail-modal="card"]');
+    if (!(modal instanceof HTMLElement)) {
+      return null;
+    }
+    const host = modal.querySelector(".card-host[data-card-id]");
+    const title = modal.querySelector("h2[data-card-title]");
+    const close = modal.querySelector("[data-detail-modal-close]");
+    const footer = modal.querySelector(
+      "[data-detail-modal-footer] footer.card-footer[data-card-footer]",
+    );
+    const labelledBy = modal.getAttribute("aria-labelledby");
+    const label =
+      labelledBy === null ? null : document.getElementById(labelledBy);
+    const active = document.activeElement;
+    const currentRow = document.querySelector(
+      'button[data-card-row][aria-current="true"]',
+    );
+    const header = document.querySelector("header.shell-header");
+    const isInert = (element: Element | null): boolean =>
+      element !== null &&
+      (element.hasAttribute("inert") || element.closest("[inert]") !== null);
+    return {
+      role: modal.getAttribute("role"),
+      ariaModal: modal.getAttribute("aria-modal"),
+      labelledBy,
+      labelText:
+        label instanceof HTMLElement ? (label.textContent ?? "").trim() : "",
+      titleText:
+        title instanceof HTMLElement ? (title.textContent ?? "").trim() : "",
+      hostCardId:
+        host instanceof HTMLElement ? host.getAttribute("data-card-id") : null,
+      closePresent: close instanceof HTMLElement,
+      closeText:
+        close instanceof HTMLElement ? (close.textContent ?? "").trim() : "",
+      currentRowId:
+        currentRow instanceof HTMLElement
+          ? currentRow.getAttribute("data-card-id")
+          : null,
+      focusInside:
+        active !== null && modal.contains(active),
+      headerInert: isInert(header),
+      modalInert: isInert(modal),
+      footerInModalFooter: footer instanceof HTMLElement,
+    };
+  });
+}
+
+async function waitForCardModalSnapshot(
+  page: Page,
+  expected: { cardId?: string; title?: string } = {},
+  timeoutMs = 5000,
+): Promise<CardModalSnapshot | null> {
+  return await waitForCondition(page, async () => {
+    const snapshot = await readCardModalSnapshot(page);
+    if (snapshot === null) {
+      return null;
+    }
+    if (
+      expected.cardId !== undefined &&
+      snapshot.hostCardId !== expected.cardId
+    ) {
+      return null;
+    }
+    if (
+      expected.title !== undefined &&
+      snapshot.titleText !== expected.title
+    ) {
+      return null;
+    }
+    if (!snapshot.focusInside || snapshot.modalInert) {
+      return null;
+    }
+    return snapshot;
+  }, timeoutMs);
+}
+
+async function closeCardModalWithButton(
+  page: Page,
+  timeoutMs = 3000,
+): Promise<boolean> {
+  const close = page.locator(CARD_CLOSE_SELECTOR).first();
+  if ((await close.count()) === 0) {
+    return false;
+  }
+  await close.click({ timeout: 2000 }).catch(() => undefined);
+  return await waitForDetached(page, CARD_MODAL_SELECTOR, timeoutMs);
+}
+
+async function ensureCardModalClosed(page: Page): Promise<boolean> {
+  const confirm = page.locator(CARD_WITHDRAW_CONFIRM_SELECTOR);
+  if ((await confirm.count()) > 0) {
+    await page.keyboard.press("Escape").catch(() => undefined);
+    await waitForDetached(page, CARD_WITHDRAW_CONFIRM_SELECTOR, 2000);
+  }
+  if ((await page.locator(CARD_MODAL_SELECTOR).count()) > 0) {
+    const close = page.locator(CARD_CLOSE_SELECTOR).first();
+    let closed = false;
+    if ((await close.count()) > 0) {
+      await close.click({ timeout: 2000 }).catch(() => undefined);
+      closed = await waitForDetached(page, CARD_MODAL_SELECTOR, 2000);
+    }
+    if (!closed) {
+      await page.keyboard.press("Escape").catch(() => undefined);
+      closed = await waitForDetached(page, CARD_MODAL_SELECTOR, 2000);
+    }
+  }
+  return await waitForDetached(page, CARD_MODAL_SELECTOR, 3000);
+}
+
+async function readTaskModalSnapshot(
+  page: Page,
+): Promise<TaskModalSnapshot | null> {
+  return await page.evaluate(() => {
+    const modal = document.querySelector('[data-detail-modal="task"]');
+    if (!(modal instanceof HTMLElement)) {
+      return null;
+    }
+    const title = modal.querySelector("h2");
+    const close = modal.querySelector("[data-detail-modal-close]");
+    const labelledBy = modal.getAttribute("aria-labelledby");
+    const label =
+      labelledBy === null ? null : document.getElementById(labelledBy);
+    const active = document.activeElement;
+    const currentRow = document.querySelector(
+      'button[data-task-id][aria-current="true"]',
+    );
+    const header = document.querySelector("header.shell-header");
+    const isInert = (element: Element | null): boolean =>
+      element !== null &&
+      (element.hasAttribute("inert") || element.closest("[inert]") !== null);
+    return {
+      role: modal.getAttribute("role"),
+      ariaModal: modal.getAttribute("aria-modal"),
+      labelledBy,
+      labelText:
+        label instanceof HTMLElement ? (label.textContent ?? "").trim() : "",
+      titleText:
+        title instanceof HTMLElement ? (title.textContent ?? "").trim() : "",
+      taskKey:
+        modal.querySelector("[data-task-detail-key]")?.textContent?.trim() ??
+        null,
+      closePresent: close instanceof HTMLElement,
+      closeText:
+        close instanceof HTMLElement ? (close.textContent ?? "").trim() : "",
+      currentRowId:
+        currentRow instanceof HTMLElement
+          ? currentRow.getAttribute("data-task-id")
+          : null,
+      detailPresent: modal.querySelector("[data-task-detail]") !== null,
+      focusInside: active !== null && modal.contains(active),
+      headerInert: isInert(header),
+      modalInert: isInert(modal),
+    };
+  });
+}
+
+async function waitForTaskModalSnapshot(
+  page: Page,
+  expected: { taskId?: string; title?: string } = {},
+  timeoutMs = 5000,
+): Promise<TaskModalSnapshot | null> {
+  return await waitForCondition(page, async () => {
+    const snapshot = await readTaskModalSnapshot(page);
+    if (snapshot === null) {
+      return null;
+    }
+    if (
+      expected.taskId !== undefined &&
+      snapshot.currentRowId !== expected.taskId
+    ) {
+      return null;
+    }
+    if (
+      expected.taskId !== undefined &&
+      snapshot.labelText.length === 0
+    ) {
+      return null;
+    }
+    if (expected.title !== undefined && snapshot.titleText !== expected.title) {
+      return null;
+    }
+    if (
+      !snapshot.focusInside ||
+      snapshot.modalInert ||
+      !snapshot.detailPresent
+    ) {
+      return null;
+    }
+    return snapshot;
+  }, timeoutMs);
+}
+
+async function closeTaskModalWithButton(
+  page: Page,
+  timeoutMs = 3000,
+): Promise<boolean> {
+  const close = page.locator(TASK_CLOSE_SELECTOR).first();
+  if ((await close.count()) === 0) {
+    return false;
+  }
+  await close.click({ timeout: 2000 }).catch(() => undefined);
+  return await waitForDetached(page, TASK_MODAL_SELECTOR, timeoutMs);
+}
+
+async function ensureTaskModalClosed(page: Page): Promise<boolean> {
+  if ((await page.locator(TASK_MODAL_SELECTOR).count()) > 0) {
+    const close = page.locator(TASK_CLOSE_SELECTOR).first();
+    let closed = false;
+    if ((await close.count()) > 0) {
+      await close.click({ timeout: 2000 }).catch(() => undefined);
+      closed = await waitForDetached(page, TASK_MODAL_SELECTOR, 2500);
+    }
+    if (!closed) {
+      await page.keyboard.press("Escape").catch(() => undefined);
+      closed = await waitForDetached(page, TASK_MODAL_SELECTOR, 2500);
+    }
+  }
+  return await waitForDetached(page, TASK_MODAL_SELECTOR, 3000);
 }
 
 async function waitForStageReady(
@@ -266,7 +529,8 @@ async function activeElementInfo(page: Page): Promise<ActiveElementInfo> {
         cardFindOpen: false,
         cardFindInput: false,
         historyToggle: false,
-        pagerPrev: false,
+        cardRow: false,
+        cardRowId: null,
         cardWithdraw: false,
         cardAction: false,
         cardId: null,
@@ -303,7 +567,12 @@ async function activeElementInfo(page: Page): Promise<ActiveElementInfo> {
       outlineWidth >= 2;
     const shadowOk =
       style.boxShadow !== "none" && style.boxShadow.trim().length > 0;
-    const card = el.closest("[data-card-id]");
+    const card =
+      el.closest("[data-card-id]") ??
+      el
+        .closest('[data-detail-modal="card"]')
+        ?.querySelector(".card-host[data-card-id]") ??
+      null;
     return {
       tag: el.tagName.toLowerCase(),
       focusId,
@@ -315,14 +584,19 @@ async function activeElementInfo(page: Page): Promise<ActiveElementInfo> {
       cardFindOpen: el.matches("[data-card-find-open]"),
       cardFindInput: el.matches("[data-card-find-input]"),
       historyToggle: el.matches("[data-history-toggle]"),
-      pagerPrev: el.matches("[data-pager-prev]"),
+      cardRow: el.matches("button[data-card-row]"),
+      cardRowId: el.matches("button[data-card-row]")
+        ? el.getAttribute("data-card-id")
+        : null,
       cardWithdraw: el.matches("[data-card-withdraw]"),
       cardAction: el.matches("[data-card-action]"),
       cardId: card === null ? null : card.getAttribute("data-card-id"),
       taskFilter: el.getAttribute("data-task-filter"),
       taskId: el.getAttribute("data-task-id"),
       taskTab: el.getAttribute("data-task-tab"),
-      activityLine: el.matches("button[data-activity-line]"),
+      activityLine: el.matches(
+        "button[data-activity-line][data-activity-id]",
+      ),
       settingsTab: el.getAttribute("data-settings-tab"),
       settingsHubInput: el.matches("[data-settings-hub-name-input]"),
       settingsErase: el.matches("[data-settings-erase]"),
@@ -645,14 +919,82 @@ async function runAxeChecks(
       .first()
       .innerText()
       .catch(() => "");
+    const cardsRailState = await page.evaluate(() => {
+      const stage = document.querySelector("[data-cards-stage]");
+      const list = stage?.querySelector("[data-cards-list]") ?? null;
+      return {
+        listPresent: list instanceof HTMLElement,
+        rowCount: stage?.querySelectorAll("button[data-card-row]").length ?? 0,
+        modalOpen: document.querySelector('[data-detail-modal="card"]') !== null,
+      };
+    });
     checker.check(
       "seeded Cards render a known seed Card",
       cardsText.includes(SEED_TEXT.cardDecisionTitle) ||
         cardsText.includes(SEED_TEXT.cardNoteTitle),
       `stage text: ${cardsText.slice(0, 180)}`,
     );
+    checker.check(
+      "axe setup: Cards rail list renders rows with no modal initially",
+      cardsRailState.listPresent &&
+        cardsRailState.rowCount > 0 &&
+        !cardsRailState.modalOpen,
+      JSON.stringify(cardsRailState),
+    );
     if (axeReady) {
       await runAxeScan(context, page, checker, "Cards");
+    }
+
+    const cardRow = page.locator("button[data-card-row]").first();
+    if ((await cardRow.count()) === 0) {
+      checker.fail(
+        "axe setup: Card modal opens from rail row",
+        "no button[data-card-row] control",
+      );
+    } else {
+      const cardId = await cardRow.getAttribute("data-card-id");
+      const cardTitle = (
+        await cardRow
+          .locator(".rail-row-title")
+          .first()
+          .innerText()
+          .catch(() => "")
+      ).trim();
+      await cardRow.click();
+      const cardModal = await waitForCardModalSnapshot(
+        page,
+        { cardId: cardId ?? undefined, title: cardTitle },
+        5000,
+      );
+      checker.check(
+        "axe setup: Card modal opens from rail row with dialog semantics",
+        cardModal !== null &&
+          cardModal.role === "dialog" &&
+          cardModal.ariaModal === "true" &&
+          cardModal.labelledBy !== null &&
+          cardModal.labelText === cardTitle &&
+          cardModal.titleText === cardTitle &&
+          cardModal.closeText === "Close Card" &&
+          cardModal.focusInside &&
+          cardModal.headerInert &&
+          !cardModal.modalInert &&
+          cardModal.footerInModalFooter,
+        JSON.stringify({ cardModal, cardId, cardTitle }),
+      );
+      if (cardModal !== null) {
+        await waitForNoSelector(page, "[data-card-loading]", 5000);
+      }
+      if (axeReady && cardModal !== null) {
+        await runAxeScan(context, page, checker, "Cards modal");
+      }
+      if (cardModal !== null) {
+        const closed = await closeCardModalWithButton(page);
+        checker.check(
+          "axe setup: Card modal closes before continuing scans",
+          closed,
+        );
+      }
+      await ensureCardModalClosed(page);
     }
 
     const tasksReady = await navigateViaRail(page, "tasks");
@@ -675,6 +1017,56 @@ async function runAxeChecks(
       );
       if (axeReady) {
         await runAxeScan(context, page, checker, "Tasks");
+      }
+      const taskRow = page.locator("button[data-task-id]:visible").first();
+      if ((await taskRow.count()) === 0) {
+        checker.fail(
+          "axe setup: Task modal opens from rail row",
+          "no visible button[data-task-id] control",
+        );
+      } else {
+        const taskId = await taskRow.getAttribute("data-task-id");
+        const taskTitle = (
+          await taskRow
+            .locator(".rail-row-title")
+            .first()
+            .innerText()
+            .catch(() => "")
+        ).trim();
+        await taskRow.click();
+        const taskModal = await waitForTaskModalSnapshot(
+          page,
+          { taskId: taskId ?? undefined, title: taskTitle },
+          5000,
+        );
+        checker.check(
+          "axe setup: Task modal opens from rail row with dialog semantics",
+          taskModal !== null &&
+            taskModal.role === "dialog" &&
+            taskModal.ariaModal === "true" &&
+            taskModal.labelledBy !== null &&
+            taskModal.labelText === taskTitle &&
+            taskModal.titleText === taskTitle &&
+            taskModal.closePresent &&
+            taskModal.closeText === "Close Task" &&
+            taskModal.currentRowId === taskId &&
+            taskModal.focusInside &&
+            taskModal.headerInert &&
+            !taskModal.modalInert &&
+            taskModal.detailPresent,
+          JSON.stringify({ taskModal, taskId, taskTitle }),
+        );
+        if (axeReady && taskModal !== null) {
+          await runAxeScan(context, page, checker, "Tasks modal");
+        }
+        if (taskModal !== null) {
+          const closed = await closeTaskModalWithButton(page);
+          checker.check(
+            "axe setup: Task modal closes before continuing scans",
+            closed,
+          );
+        }
+        await ensureTaskModalClosed(page);
       }
     }
 
@@ -764,7 +1156,7 @@ async function runNarrowDrawerAxeChecks(
   checker: Checker,
 ): Promise<void> {
   const handle = await context.openApp({
-    viewport: { width: 1024, height: 768 },
+    viewport: { width: 820, height: 768 },
     reducedMotion: "reduce",
   });
   const { page } = handle;
@@ -790,6 +1182,112 @@ async function runNarrowDrawerAxeChecks(
     );
     if (axeReady && cardsReady && sheetReady === true) {
       await runAxeScan(context, page, checker, "NarrowDrawer");
+    }
+    if (cardsReady && sheetReady === true) {
+      const cardRow = page.locator("button[data-card-row]").first();
+      if ((await cardRow.count()) === 0) {
+        checker.fail(
+          "axe setup: narrow Card modal opens above the destination sheet",
+          "no button[data-card-row] control inside the narrow sheet",
+        );
+      } else {
+        const cardId = await cardRow.getAttribute("data-card-id");
+        const cardTitle = (
+          await cardRow
+            .locator(".rail-row-title")
+            .first()
+            .innerText()
+            .catch(() => "")
+        ).trim();
+        await cardRow.click();
+        const cardModal = await waitForCardModalSnapshot(
+          page,
+          { cardId: cardId ?? undefined, title: cardTitle },
+          5000,
+        );
+        const stacking = await page.evaluate(() => {
+          const sheet = document.querySelector(
+            'main[data-shell-content-rail][role="dialog"]',
+          );
+          const modal = document.querySelector('[data-detail-modal="card"]');
+          const header = document.querySelector("header.shell-header");
+          const isInert = (element: Element | null): boolean =>
+            element !== null &&
+            (element.hasAttribute("inert") ||
+              element.closest("[inert]") !== null);
+          return {
+            sheetOpen:
+              document.querySelector(".app")?.getAttribute("data-content-rail") ===
+                "open" &&
+              sheet instanceof HTMLElement &&
+              sheet.getAttribute("aria-modal") === "true",
+            modalInsideSheet:
+              sheet instanceof HTMLElement &&
+              modal instanceof HTMLElement &&
+              sheet.contains(modal),
+            openDialogCount: document.querySelectorAll(
+              '[role="dialog"][aria-modal="true"]',
+            ).length,
+            headerInert: isInert(header),
+          };
+        });
+        checker.check(
+          "axe setup: narrow Card modal stacks above the destination sheet",
+          cardModal !== null &&
+            cardModal.role === "dialog" &&
+            cardModal.ariaModal === "true" &&
+            cardModal.focusInside &&
+            !cardModal.modalInert &&
+            stacking.sheetOpen &&
+            stacking.modalInsideSheet &&
+            stacking.openDialogCount >= 2 &&
+            stacking.headerInert,
+          JSON.stringify({ cardModal, stacking }),
+        );
+        if (cardModal !== null) {
+          await waitForNoSelector(page, "[data-card-loading]", 5000);
+        }
+        if (axeReady && cardModal !== null) {
+          await runAxeScan(
+            context,
+            page,
+            checker,
+            "NarrowDrawerCardModal",
+          );
+        }
+        if (cardModal !== null) {
+          await page.keyboard.press("Escape");
+          const closed = await waitForDetached(
+            page,
+            CARD_MODAL_SELECTOR,
+            3000,
+          );
+          const afterClose = await page.evaluate(() => {
+            const sheet = document.querySelector(
+              'main[data-shell-content-rail][role="dialog"]',
+            );
+            const active = document.activeElement;
+            return {
+              sheetStillOpen:
+                document.querySelector(".app")?.getAttribute("data-content-rail") ===
+                  "open" &&
+                sheet instanceof HTMLElement &&
+                sheet.getAttribute("aria-modal") === "true",
+              rowFocused:
+                active instanceof HTMLElement &&
+                active.matches("button[data-card-row]"),
+            };
+          });
+          checker.check(
+            "axe setup: narrow Escape closes only the Card modal and keeps the sheet open",
+            closed &&
+              afterClose.sheetStillOpen &&
+              afterClose.rowFocused,
+            JSON.stringify({ closed, afterClose }),
+          );
+        }
+        await ensureCardModalClosed(page);
+      }
     }
   } catch (error) {
     checker.fail("narrow drawer axe suite unexpected error", String(error));
@@ -840,6 +1338,68 @@ async function runBehaviorChecks(
         landmarks.mainPresent &&
         landmarks.mainLabelledBy === "shell-stage-heading",
       JSON.stringify(landmarks),
+    );
+
+    const cardsStructure = await page.evaluate(() => {
+      const stage = document.querySelector("[data-cards-stage]");
+      const list = stage?.querySelector("[data-cards-list]") ?? null;
+      const rows = Array.from(
+        list?.querySelectorAll("button[data-card-row]") ?? [],
+      );
+      const rowSnapshots = rows.map((row) => ({
+        id: row.getAttribute("data-card-id"),
+        kind: row.getAttribute("data-card-kind"),
+        title: (row.querySelector(".rail-row-title")?.textContent ?? "").trim(),
+        type: (row.querySelector(".rail-row-type")?.textContent ?? "").trim(),
+        status: (row.querySelector(".rail-row-status")?.textContent ?? "").trim(),
+        statusKind:
+          row
+            .querySelector(".rail-row-status[data-rail-status]")
+            ?.getAttribute("data-rail-status") ?? null,
+        unread: row.getAttribute("data-rail-unread") === "true",
+        current: row.getAttribute("aria-current") === "true",
+      }));
+      return {
+        listPresent: list instanceof HTMLElement,
+        rows: rowSnapshots,
+        modalOpen:
+          document.querySelector('[data-detail-modal="card"]') !== null,
+        inlineWithdrawCount:
+          stage?.querySelectorAll("[data-card-withdraw]").length ?? 0,
+        expandCount: document.querySelectorAll("[data-card-expand]").length,
+        pagerCount: document.querySelectorAll(
+          "[data-pager-prev], [data-pager-next]",
+        ).length,
+      };
+    });
+    checker.check(
+      "cards: rail list renders structured row buttons with no modal or inline card chrome",
+      cardsStructure.listPresent &&
+        cardsStructure.rows.length > 0 &&
+        cardsStructure.rows.every(
+          (row) =>
+            row.id !== null &&
+            (row.kind === "decision" || row.kind === "note") &&
+            row.title.length > 0 &&
+            row.type.length > 0 &&
+            row.status.length > 0 &&
+            row.statusKind !== null &&
+            ["unread", "open", "answered", "withdrawn"].includes(
+              row.statusKind,
+            ),
+        ) &&
+        cardsStructure.rows.some(
+          (row) => row.kind === "decision" && row.type === "Decision",
+        ) &&
+        cardsStructure.rows.some(
+          (row) => row.kind === "note" && row.type === "Note",
+        ) &&
+        cardsStructure.rows.some((row) => row.unread) &&
+        !cardsStructure.modalOpen &&
+        cardsStructure.inlineWithdrawCount === 0 &&
+        cardsStructure.expandCount === 0 &&
+        cardsStructure.pagerCount === 0,
+      JSON.stringify(cardsStructure),
     );
 
     let currentView: ViewName = "cards";
@@ -948,13 +1508,18 @@ async function runBehaviorChecks(
           label: "card history toggle",
           predicate: (entry) => entry.historyToggle,
         });
-        const withdrawVisible = await page
-          .locator("[data-card-withdraw]:visible")
+        const cardRowCount = await page
+          .locator("button[data-card-row]:visible")
           .count();
-        if (withdrawVisible > 0) {
+        checker.check(
+          "cards: seeded card rows are visible",
+          cardRowCount > 0,
+          `found ${cardRowCount} card row(s)`,
+        );
+        if (cardRowCount > 0) {
           required.push({
-            label: "card withdraw button",
-            predicate: (entry) => entry.cardWithdraw,
+            label: "card row button",
+            predicate: (entry) => entry.cardRow,
           });
         }
       } else if (view === "tasks") {
@@ -977,21 +1542,25 @@ async function runBehaviorChecks(
           });
         }
       } else if (view === "activity") {
+        const stageCount = await page.locator("[data-activity-stage]").count();
+        checker.check(
+          "activity: stage region is present",
+          stageCount > 0,
+          "missing [data-activity-stage]",
+        );
         const activityButtons = await page
-          .locator("button[data-activity-line]:visible")
+          .locator("button[data-activity-line][data-activity-id]:visible")
           .count();
+        checker.check(
+          "activity: seeded shared rail rows are visible",
+          activityButtons > 0,
+          `found ${activityButtons} activity row(s)`,
+        );
         if (activityButtons > 0) {
           required.push({
-            label: "activity line button",
+            label: "activity row button",
             predicate: (entry) => entry.activityLine,
           });
-        } else {
-          const stageCount = await page.locator("[data-activity-stage]").count();
-          checker.check(
-            "activity: stage region is present",
-            stageCount > 0,
-            "missing [data-activity-stage]",
-          );
         }
       } else if (view === "conversation") {
         const stageCount = await page
@@ -1317,6 +1886,7 @@ async function runBehaviorChecks(
 
     await page.keyboard.press("Control+1");
     const cardsShortcutReady = await waitForStageReady(page, "cards");
+    const modalBeforeFind = await page.locator(CARD_MODAL_SELECTOR).count();
     const findCountBefore = await page.locator("[data-card-find-input]").count();
     await page.keyboard.press("Control+F");
     const findOpen = await waitForVisible(page, "[data-card-find-input]", 3000);
@@ -1330,10 +1900,27 @@ async function runBehaviorChecks(
           ),
         1500,
       )) === true;
+    const railFindState = await page.evaluate(() => {
+      const input = document.querySelector("[data-card-find-input]");
+      return {
+        modalOpen:
+          document.querySelector('[data-detail-modal="card"]') !== null,
+        railFind:
+          input instanceof HTMLElement &&
+          input.closest("[data-cards-stage]") !== null,
+        listPresent: document.querySelector("[data-cards-list]") !== null,
+      };
+    });
     checker.check(
       "Ctrl+F opens Card find on Cards",
-      cardsShortcutReady && findCountBefore === 0 && findOpen,
-      `ready=${cardsShortcutReady} before=${findCountBefore} open=${findOpen}`,
+      cardsShortcutReady &&
+        modalBeforeFind === 0 &&
+        findCountBefore === 0 &&
+        findOpen &&
+        railFindState.railFind &&
+        railFindState.listPresent &&
+        !railFindState.modalOpen,
+      `ready=${cardsShortcutReady} modalBefore=${modalBeforeFind} before=${findCountBefore} open=${findOpen} state=${JSON.stringify(railFindState)}`,
     );
     checker.check("Card find focuses its input", findFocused);
     await page.keyboard.press("Escape");
@@ -1352,76 +1939,257 @@ async function runBehaviorChecks(
           ),
         1500,
       )) === true;
+    const findRestoreState = await page.evaluate(() => ({
+      modalOpen: document.querySelector('[data-detail-modal="card"]') !== null,
+      listPresent: document.querySelector("[data-cards-list]") !== null,
+      rowCount: document.querySelectorAll("button[data-card-row]").length,
+    }));
     checker.check(
       "Escape closes Card find and restores focus to its trigger",
-      findClosed && findTriggerFocused,
-      `closed=${findClosed} restored=${findTriggerFocused}`,
+      findClosed &&
+        findTriggerFocused &&
+        !findRestoreState.modalOpen &&
+        findRestoreState.listPresent &&
+        findRestoreState.rowCount > 0,
+      `closed=${findClosed} restored=${findTriggerFocused} state=${JSON.stringify(findRestoreState)}`,
     );
 
-    const bracketStartId = await page.evaluate(
-      () =>
-        document.querySelector("[data-card-id]")?.getAttribute("data-card-id") ??
-        null,
-    );
-    await page.locator("[data-composer-input]").first().focus();
-    await page.keyboard.press("]");
-    await page.waitForTimeout(100);
-    const bracketAfterComposer = await page.evaluate(
-      () =>
-        document.querySelector("[data-card-id]")?.getAttribute("data-card-id") ??
-        null,
-    );
-    await page.evaluate(() => {
-      const editable = document.createElement("div");
-      editable.contentEditable = "true";
-      editable.textContent = "editable";
-      editable.setAttribute("data-bracket-editable", "");
-      document.body.append(editable);
-      editable.focus();
-    });
-    await page.keyboard.press("]");
-    await page.waitForTimeout(100);
-    const bracketAfterContentEditable = await page.evaluate(
-      () =>
-        document.querySelector("[data-card-id]")?.getAttribute("data-card-id") ??
-        null,
-    );
-    await page.evaluate(() => {
-      document.querySelectorAll("[data-bracket-editable]").forEach((el) => {
-        el.remove();
+    const readBracketState = async () =>
+      await page.evaluate(() => {
+        const modal = document.querySelector('[data-detail-modal="card"]');
+        const host = modal?.querySelector(".card-host[data-card-id]");
+        const title = modal?.querySelector("h2[data-card-title]");
+        return {
+          modalOpen: modal instanceof HTMLElement,
+          modalCardId:
+            host instanceof HTMLElement ? host.getAttribute("data-card-id") : null,
+          modalTitle:
+            title instanceof HTMLElement
+              ? (title.textContent ?? "").trim()
+              : null,
+          currentRows: Array.from(
+            document.querySelectorAll(
+              'button[data-card-row][aria-current="true"]',
+            ),
+          ).map((row) => row.getAttribute("data-card-id")),
+          inertCount: document.querySelectorAll("[inert]").length,
+        };
       });
-      const active = document.activeElement;
-      if (active instanceof HTMLElement) {
-        active.blur();
-      }
+    const readClosedModalState = async (expectedRowId: string) =>
+      await page.evaluate((expectedId: string) => {
+        const active = document.activeElement;
+        const header = document.querySelector("header.shell-header");
+        return {
+          modalGone: document.querySelector('[data-detail-modal="card"]') === null,
+          rowFocused:
+            active instanceof HTMLElement &&
+            active.matches("button[data-card-row]") &&
+            active.getAttribute("data-card-id") === expectedId,
+          headerInert:
+            header !== null &&
+            (header.hasAttribute("inert") || header.closest("[inert]") !== null),
+          inertCount: document.querySelectorAll("[inert]").length,
+        };
+      }, expectedRowId);
+    const bracketRows = await page.evaluate(() => {
+      const rows = Array.from(document.querySelectorAll("button[data-card-row]"));
+      return rows
+        .map((row) => {
+          const id = row.getAttribute("data-card-id");
+          if (id === null) {
+            return null;
+          }
+          return {
+            id,
+            title: (row.querySelector(".rail-row-title")?.textContent ?? "").trim(),
+          };
+        })
+        .filter((row): row is { id: string; title: string } => row !== null);
     });
-    await page.keyboard.press("]");
-    await page.waitForTimeout(100);
-    const bracketAfterOutside = await page.evaluate(
-      () =>
-        document.querySelector("[data-card-id]")?.getAttribute("data-card-id") ??
-        null,
-    );
     checker.check(
-      "Bracket navigation is guarded in editable targets and works outside",
-      bracketStartId !== null &&
-        bracketAfterComposer === bracketStartId &&
-        bracketAfterContentEditable === bracketStartId &&
-        bracketAfterOutside !== null &&
-        bracketAfterOutside !== bracketStartId,
-      `start=${bracketStartId} composer=${bracketAfterComposer} editable=${bracketAfterContentEditable} outside=${bracketAfterOutside}`,
+      "Bracket navigation setup: at least two Card rows are available",
+      bracketRows.length >= 2,
+      `rows=${JSON.stringify(bracketRows)}`,
     );
-    await page.keyboard.press("[");
-    await page.waitForTimeout(100);
-    const bracketRestored = await page.evaluate(
-      () =>
-        document.querySelector("[data-card-id]")?.getAttribute("data-card-id") ??
-        null,
-    );
+    if (bracketRows.length >= 2) {
+      const firstBracket = bracketRows[0];
+      const secondBracket = bracketRows[1];
+      const lastBracket = bracketRows[bracketRows.length - 1];
+      await page.locator("[data-composer-input]").first().focus();
+      await page.keyboard.press("]");
+      await page.keyboard.press("[");
+      await page.waitForTimeout(100);
+      const bracketAfterComposer = await readBracketState();
+      await page.evaluate(() => {
+        document
+          .querySelectorAll("[data-bracket-editable]")
+          .forEach((el) => el.remove());
+        const editable = document.createElement("div");
+        editable.contentEditable = "true";
+        editable.textContent = "editable";
+        editable.setAttribute("data-bracket-editable", "");
+        document.body.append(editable);
+        editable.focus();
+      });
+      await page.keyboard.press("]");
+      await page.keyboard.press("[");
+      await page.waitForTimeout(100);
+      const bracketAfterContentEditable = await readBracketState();
+      await page.evaluate(() => {
+        document
+          .querySelectorAll("[data-bracket-editable]")
+          .forEach((el) => el.remove());
+        const active = document.activeElement;
+        if (active instanceof HTMLElement) {
+          active.blur();
+        }
+      });
+      const bracketGuardOk =
+        !bracketAfterComposer.modalOpen &&
+        bracketAfterComposer.currentRows.length === 0 &&
+        !bracketAfterContentEditable.modalOpen &&
+        bracketAfterContentEditable.currentRows.length === 0;
+      await page.keyboard.press("]");
+      const firstBracketModal = await waitForCardModalSnapshot(
+        page,
+        { cardId: firstBracket.id, title: firstBracket.title },
+        3000,
+      );
+      const firstBracketState = await readBracketState();
+      checker.check(
+        "Bracket navigation is guarded in editable targets and opens the first Card modal outside",
+        bracketGuardOk &&
+          firstBracketModal !== null &&
+          firstBracketState.modalOpen &&
+          firstBracketState.modalCardId === firstBracket.id &&
+          firstBracketState.modalTitle === firstBracket.title &&
+          firstBracketState.currentRows.length === 1 &&
+          firstBracketState.currentRows[0] === firstBracket.id,
+        JSON.stringify({
+          bracketGuardOk,
+          bracketAfterComposer,
+          bracketAfterContentEditable,
+          firstBracketModal,
+          firstBracketState,
+        }),
+      );
+      await page.keyboard.press("]");
+      const secondBracketModal = await waitForCardModalSnapshot(
+        page,
+        { cardId: secondBracket.id, title: secondBracket.title },
+        3000,
+      );
+      const secondBracketState = await readBracketState();
+      checker.check(
+        "Bracket navigation inside the Card modal advances the title and current row",
+        secondBracketModal !== null &&
+          secondBracketState.modalOpen &&
+          secondBracketState.modalCardId === secondBracket.id &&
+          secondBracketState.modalTitle === secondBracket.title &&
+          secondBracketState.currentRows.length === 1 &&
+          secondBracketState.currentRows[0] === secondBracket.id,
+        JSON.stringify({ secondBracketModal, secondBracketState }),
+      );
+      await page.keyboard.press("[");
+      const backBracketModal = await waitForCardModalSnapshot(
+        page,
+        { cardId: firstBracket.id, title: firstBracket.title },
+        3000,
+      );
+      const backBracketState = await readBracketState();
+      checker.check(
+        "Bracket navigation inside the Card modal moves back and updates the current row",
+        backBracketModal !== null &&
+          backBracketState.modalOpen &&
+          backBracketState.modalCardId === firstBracket.id &&
+          backBracketState.modalTitle === firstBracket.title &&
+          backBracketState.currentRows.length === 1 &&
+          backBracketState.currentRows[0] === firstBracket.id,
+        JSON.stringify({ backBracketModal, backBracketState }),
+      );
+      await page.keyboard.press("Escape");
+      const bracketEscapeClosed = await waitForDetached(
+        page,
+        CARD_MODAL_SELECTOR,
+        3000,
+      );
+      const afterBracketEscape = await readClosedModalState(firstBracket.id);
+      checker.check(
+        "Escape closes the bracketed Card modal and returns focus to the current row",
+        bracketEscapeClosed &&
+          afterBracketEscape.modalGone &&
+          afterBracketEscape.rowFocused,
+        JSON.stringify({ bracketEscapeClosed, afterBracketEscape }),
+      );
+      checker.check(
+        "Card modal Escape cleanup removes inert from the background",
+        !afterBracketEscape.headerInert && afterBracketEscape.inertCount === 0,
+        JSON.stringify(afterBracketEscape),
+      );
+      await page.keyboard.press("[");
+      const lastBracketModal = await waitForCardModalSnapshot(
+        page,
+        { cardId: lastBracket.id, title: lastBracket.title },
+        3000,
+      );
+      const lastBracketState = await readBracketState();
+      checker.check(
+        "Bracket '[' from the default Cards rail opens the last Card modal",
+        lastBracketModal !== null &&
+          lastBracketState.modalOpen &&
+          lastBracketState.modalCardId === lastBracket.id &&
+          lastBracketState.modalTitle === lastBracket.title &&
+          lastBracketState.currentRows.length === 1 &&
+          lastBracketState.currentRows[0] === lastBracket.id,
+        JSON.stringify({ lastBracketModal, lastBracketState }),
+      );
+      const lastBracketClosed = await closeCardModalWithButton(page);
+      const afterLastClose = await readClosedModalState(lastBracket.id);
+      checker.check(
+        "Close Card closes the Card modal and returns focus to the originating row",
+        lastBracketClosed &&
+          afterLastClose.modalGone &&
+          afterLastClose.rowFocused &&
+          !afterLastClose.headerInert &&
+          afterLastClose.inertCount === 0,
+        JSON.stringify({ lastBracketClosed, afterLastClose }),
+      );
+      await page.keyboard.press("]");
+      const backdropModal = await waitForCardModalSnapshot(
+        page,
+        { cardId: firstBracket.id, title: firstBracket.title },
+        3000,
+      );
+      let backdropClosed = false;
+      if (backdropModal !== null) {
+        const backdrop = page
+          .locator("[data-detail-modal-backdrop]")
+          .first();
+        if ((await backdrop.count()) > 0) {
+          await backdrop
+            .click({ position: { x: 4, y: 4 }, timeout: 2000 })
+            .catch(() => undefined);
+        }
+        backdropClosed = await waitForDetached(
+          page,
+          CARD_MODAL_SELECTOR,
+          3000,
+        );
+      }
+      const afterBackdrop = await readClosedModalState(firstBracket.id);
+      checker.check(
+        "Backdrop click closes the Card modal and returns focus to the originating row",
+        backdropModal !== null &&
+          backdropClosed &&
+          afterBackdrop.modalGone &&
+          afterBackdrop.rowFocused,
+        JSON.stringify({ backdropModal, backdropClosed, afterBackdrop }),
+      );
+    }
+    const modalClosedBeforeComposer = await ensureCardModalClosed(page);
     checker.check(
-      "Bracket navigation returns to the original Card",
-      bracketRestored === bracketStartId,
-      `expected=${bracketStartId} restored=${bracketRestored}`,
+      "Cards: no Card modal remains open before composer shortcut guards",
+      modalClosedBeforeComposer,
     );
 
     const composerInput = page.locator("[data-composer-input]").first();
@@ -1459,6 +2227,7 @@ async function runBehaviorChecks(
       return {
         prevented: state.__tessikModFPrevented === true,
         findOpen: document.querySelector("[data-card-find-input]") !== null,
+        modalOpen: document.querySelector('[data-detail-modal="card"]') !== null,
         focused:
           document.activeElement?.matches("[data-composer-input]") ?? false,
       };
@@ -1467,8 +2236,9 @@ async function runBehaviorChecks(
       "Ctrl+F stays native in the composer and does not open Card find",
       !composerModF.prevented &&
         !composerModF.findOpen &&
+        !composerModF.modalOpen &&
         composerModF.focused,
-      `prevented=${composerModF.prevented} findOpen=${composerModF.findOpen} focused=${composerModF.focused}`,
+      `prevented=${composerModF.prevented} findOpen=${composerModF.findOpen} modalOpen=${composerModF.modalOpen} focused=${composerModF.focused}`,
     );
     await page.evaluate(() => {
       const state = window as typeof window & {
@@ -1485,6 +2255,7 @@ async function runBehaviorChecks(
       return {
         prevented: state.__tessikModFPrevented === true,
         findOpen: document.querySelector("[data-card-find-input]") !== null,
+        modalOpen: document.querySelector('[data-detail-modal="card"]') !== null,
         focused:
           document.activeElement?.matches("[data-composer-input]") ?? false,
       };
@@ -1493,8 +2264,9 @@ async function runBehaviorChecks(
       "Meta+F stays native in the composer and does not open Card find",
       !composerMetaF.prevented &&
         !composerMetaF.findOpen &&
+        !composerMetaF.modalOpen &&
         composerMetaF.focused,
-      `prevented=${composerMetaF.prevented} findOpen=${composerMetaF.findOpen} focused=${composerMetaF.focused}`,
+      `prevented=${composerMetaF.prevented} findOpen=${composerMetaF.findOpen} modalOpen=${composerMetaF.modalOpen} focused=${composerMetaF.focused}`,
     );
     const paletteBeforeSuppressed = await page
       .locator("[data-command-palette]")
@@ -1578,6 +2350,7 @@ async function runBehaviorChecks(
         return {
           prevented: state.__tessikModFPrevented === true,
           findOpen: document.querySelector("[data-card-find-input]") !== null,
+          modalOpen: document.querySelector('[data-detail-modal="card"]') !== null,
           focused:
             document.activeElement?.getAttribute("data-test-editable-target") ===
             targetKind,
@@ -1588,8 +2361,9 @@ async function runBehaviorChecks(
         focusedBefore &&
           !guard.prevented &&
           !guard.findOpen &&
+          !guard.modalOpen &&
           guard.focused,
-        `focusedBefore=${focusedBefore} prevented=${guard.prevented} findOpen=${guard.findOpen} focused=${guard.focused}`,
+        `focusedBefore=${focusedBefore} prevented=${guard.prevented} findOpen=${guard.findOpen} modalOpen=${guard.modalOpen} focused=${guard.focused}`,
       );
       await page.evaluate(() => {
         const state = window as typeof window & {
@@ -1606,6 +2380,7 @@ async function runBehaviorChecks(
         return {
           prevented: state.__tessikModFPrevented === true,
           findOpen: document.querySelector("[data-card-find-input]") !== null,
+          modalOpen: document.querySelector('[data-detail-modal="card"]') !== null,
           focused:
             document.activeElement?.getAttribute("data-test-editable-target") ===
             targetKind,
@@ -1616,8 +2391,9 @@ async function runBehaviorChecks(
         focusedBefore &&
           !metaGuard.prevented &&
           !metaGuard.findOpen &&
+          !metaGuard.modalOpen &&
           metaGuard.focused,
-        `focusedBefore=${focusedBefore} prevented=${metaGuard.prevented} findOpen=${metaGuard.findOpen} focused=${metaGuard.focused}`,
+        `focusedBefore=${focusedBefore} prevented=${metaGuard.prevented} findOpen=${metaGuard.findOpen} modalOpen=${metaGuard.modalOpen} focused=${metaGuard.focused}`,
       );
     }
     await page.evaluate(() => {
@@ -1719,169 +2495,304 @@ async function runBehaviorChecks(
         .join(",")} draft=${JSON.stringify(draftAfterSend)}`,
     );
 
-    const cardTriggerCount = await page
-      .locator("[data-card-withdraw]:visible")
-      .count();
-    if (cardTriggerCount === 0) {
+    await ensureCardModalClosed(page);
+    const decisionRow = page
+      .locator('button[data-card-row][data-card-kind="decision"]')
+      .first();
+    const decisionRowCount = await decisionRow.count();
+    if (decisionRowCount === 0) {
       checker.fail(
-        "Cards: open Card with actions is available",
-        "no visible [data-card-withdraw] control",
+        "Cards: decision Card row is available to open",
+        'no button[data-card-row][data-card-kind="decision"] control',
       );
     } else {
-      const cardTrigger = page
-        .locator("[data-card-withdraw]:visible")
-        .first();
-      await cardTrigger.focus();
-      const focusedInCard = await page.evaluate(() => {
-        const active = document.activeElement;
-        return (
-          active instanceof HTMLElement &&
-          active.closest("[data-card-id]") !== null
+      const decisionRowId = await decisionRow.getAttribute("data-card-id");
+      const decisionRowTitle = (
+        await decisionRow
+          .locator(".rail-row-title")
+          .first()
+          .innerText()
+          .catch(() => "")
+      ).trim();
+      await decisionRow.click();
+      const decisionModal = await waitForCardModalSnapshot(
+        page,
+        {
+          cardId: decisionRowId ?? undefined,
+          title: decisionRowTitle,
+        },
+        5000,
+      );
+      if (decisionModal !== null) {
+        await waitForNoSelector(page, "[data-card-loading]", 5000);
+      }
+      checker.check(
+        "Cards: decision row opens a labelled Card modal with focus inside",
+        decisionModal !== null &&
+          decisionModal.role === "dialog" &&
+          decisionModal.ariaModal === "true" &&
+          decisionModal.labelledBy !== null &&
+          decisionModal.labelText === decisionRowTitle &&
+          decisionModal.titleText === decisionRowTitle &&
+          decisionModal.closeText === "Close Card" &&
+          decisionModal.focusInside &&
+          decisionModal.headerInert &&
+          !decisionModal.modalInert,
+        JSON.stringify({ decisionModal, decisionRowId, decisionRowTitle }),
+      );
+      checker.check(
+        "Cards: modal renders the complete Card with pinned footer",
+        decisionModal !== null &&
+          decisionModal.hostCardId === decisionRowId &&
+          decisionModal.footerInModalFooter,
+        JSON.stringify(decisionModal),
+      );
+      const withdrawLocator = page.locator(
+        `${CARD_MODAL_SELECTOR} [data-detail-modal-footer] [data-card-footer] [data-card-withdraw]`,
+      );
+      const cardTriggerCount = await withdrawLocator.count();
+      if (cardTriggerCount === 0) {
+        checker.fail(
+          "Cards: open decision Card exposes Withdraw in the pinned footer",
+          "no [data-card-withdraw] control in [data-detail-modal-footer]",
         );
-      });
-      checker.check(
-        "Card control receives focus inside the Card region",
-        focusedInCard,
-      );
-      const countBeforeDigits = (await handle.getCommandRequests()).length;
-      await page.keyboard.press("1");
-      await page.keyboard.press("2");
-      await page.keyboard.press("3");
-      await page.waitForTimeout(150);
-      const requestsAfterDigits = await handle.getCommandRequests();
-      const newDigitRequests = requestsAfterDigits.slice(countBeforeDigits);
-      checker.check(
-        "digit keys on a focused Card do not send answer_card",
-        newDigitRequests.length === 0 &&
-          !requestsAfterDigits.some(
-            (request) => request.command.type === "answer_card",
-          ),
-        `new=${newDigitRequests.length} types=${newDigitRequests
-          .map((request) => request.command.type)
-          .join(",")}`,
-      );
-      checker.check(
-        "digit keys on a focused Card do not open the withdraw dialog",
-        (await page.locator("[data-withdraw-confirm-dialog]").count()) === 0,
-      );
+        await ensureCardModalClosed(page);
+      } else {
+        const cardTrigger = withdrawLocator.first();
+        await cardTrigger.focus();
+        const focusedInCard = await page.evaluate(() => {
+          const active = document.activeElement;
+          const modal = document.querySelector('[data-detail-modal="card"]');
+          const footer = document.querySelector("[data-detail-modal-footer]");
+          return {
+            matchesWithdraw:
+              active instanceof HTMLElement &&
+              active.matches("[data-card-withdraw]"),
+            insideModal:
+              active !== null &&
+              modal instanceof HTMLElement &&
+              modal.contains(active),
+            insideFooter:
+              active !== null &&
+              footer instanceof HTMLElement &&
+              footer.contains(active),
+          };
+        });
+        checker.check(
+          "Card control receives focus inside the modal footer",
+          focusedInCard.matchesWithdraw &&
+            focusedInCard.insideModal &&
+            focusedInCard.insideFooter,
+          JSON.stringify(focusedInCard),
+        );
+        const countBeforeDigits = (await handle.getCommandRequests()).length;
+        await page.keyboard.press("1");
+        await page.keyboard.press("2");
+        await page.keyboard.press("3");
+        await page.waitForTimeout(150);
+        const requestsAfterDigits = await handle.getCommandRequests();
+        const newDigitRequests = requestsAfterDigits.slice(countBeforeDigits);
+        checker.check(
+          "digit keys on a focused Card do not send answer_card",
+          newDigitRequests.length === 0 &&
+            !requestsAfterDigits.some(
+              (request) => request.command.type === "answer_card",
+            ),
+          `new=${newDigitRequests.length} types=${newDigitRequests
+            .map((request) => request.command.type)
+            .join(",")}`,
+        );
+        checker.check(
+          "digit keys on a focused Card do not open the withdraw dialog",
+          (await page.locator(CARD_WITHDRAW_CONFIRM_SELECTOR).count()) === 0,
+        );
 
-      await cardTrigger.focus();
-      await page.keyboard.press("Enter");
-      const withdrawVisible = await waitForVisible(
-        page,
-        "[data-withdraw-confirm-dialog]",
-        3000,
-      );
-      const withdrawDialog = await page.evaluate(() => {
-        const dialog = document.querySelector(
-          "[data-withdraw-confirm-dialog]",
+        await cardTrigger.focus();
+        await page.keyboard.press("Enter");
+        const withdrawVisible = await waitForVisible(
+          page,
+          CARD_WITHDRAW_CONFIRM_SELECTOR,
+          3000,
         );
-        if (!(dialog instanceof HTMLElement)) {
-          return null;
-        }
-        const active = document.activeElement;
-        const header = document.querySelector("header.shell-header");
-        const announcer = document.querySelector("[data-live-announcer]");
-        return {
-          role: dialog.getAttribute("role"),
-          ariaModal: dialog.getAttribute("aria-modal"),
-          focusInside: active !== null && dialog.contains(active),
-          dialogInert:
-            dialog.hasAttribute("inert") ||
-            dialog.closest("[inert]") !== null,
-          inertCount: document.querySelectorAll("[inert]").length,
-          headerInert:
-            header !== null &&
-            (header.hasAttribute("inert") ||
-              header.closest("[inert]") !== null),
-          announcerInert:
-            announcer !== null && announcer.closest("[inert]") !== null,
-        };
-      });
-      checker.check(
-        "Card Withdraw opens a role=dialog confirmation",
-        withdrawVisible &&
+        const withdrawDialog = await page.evaluate(() => {
+          const dialog = document.querySelector(
+            "[data-withdraw-confirm-dialog]",
+          );
+          if (!(dialog instanceof HTMLElement)) {
+            return null;
+          }
+          const cardModal = document.querySelector(
+            '[data-detail-modal="card"]',
+          );
+          const active = document.activeElement;
+          const header = document.querySelector("header.shell-header");
+          const announcer = document.querySelector("[data-live-announcer]");
+          const labelledBy = dialog.getAttribute("aria-labelledby");
+          const label =
+            labelledBy === null ? null : document.getElementById(labelledBy);
+          const isInert = (element: Element | null): boolean =>
+            element !== null &&
+            (element.hasAttribute("inert") ||
+              element.closest("[inert]") !== null);
+          return {
+            role: dialog.getAttribute("role"),
+            ariaModal: dialog.getAttribute("aria-modal"),
+            labelledBy,
+            labelText:
+              label instanceof HTMLElement
+                ? (label.textContent ?? "").trim()
+                : "",
+            focusInside: active !== null && dialog.contains(active),
+            dialogInert: isInert(dialog),
+            cardModalPresent: cardModal instanceof HTMLElement,
+            cardModalInert: isInert(cardModal),
+            inertCount: document.querySelectorAll("[inert]").length,
+            headerInert: isInert(header),
+            announcerInert: isInert(announcer),
+          };
+        });
+        checker.check(
+          "Card Withdraw opens a nested role=dialog confirmation",
+          withdrawVisible &&
+            withdrawDialog !== null &&
+            withdrawDialog.role === "dialog" &&
+            withdrawDialog.ariaModal === "true" &&
+            withdrawDialog.labelledBy !== null &&
+            withdrawDialog.labelText.length > 0 &&
+            withdrawDialog.cardModalPresent,
+          JSON.stringify(withdrawDialog),
+        );
+        checker.check(
+          "Card Withdraw dialog receives focus inside the dialog",
+          withdrawDialog !== null && withdrawDialog.focusInside,
+          JSON.stringify(withdrawDialog),
+        );
+        checker.check(
+          "Card Withdraw dialog marks the Card modal and background inert",
           withdrawDialog !== null &&
-          withdrawDialog.role === "dialog" &&
-          withdrawDialog.ariaModal === "true",
-        JSON.stringify(withdrawDialog),
-      );
-      checker.check(
-        "Card Withdraw dialog receives focus inside the dialog",
-        withdrawDialog !== null && withdrawDialog.focusInside,
-        JSON.stringify(withdrawDialog),
-      );
-      checker.check(
-        "Card Withdraw dialog marks background content inert",
-        withdrawDialog !== null &&
-          withdrawDialog.inertCount > 0 &&
-          withdrawDialog.headerInert &&
-          !withdrawDialog.dialogInert &&
-          !withdrawDialog.announcerInert,
-        JSON.stringify(withdrawDialog),
-      );
-      let withdrawTrapOk = true;
-      for (let index = 0; index < 4; index += 1) {
-        await page.keyboard.press("Tab");
-        const inside = await page.evaluate(() => {
-          const dialog = document.querySelector(
-            "[data-withdraw-confirm-dialog]",
-          );
-          return (
-            dialog instanceof HTMLElement &&
-            document.activeElement !== null &&
-            dialog.contains(document.activeElement)
-          );
-        });
-        if (!inside) {
-          withdrawTrapOk = false;
+            withdrawDialog.inertCount > 0 &&
+            withdrawDialog.headerInert &&
+            withdrawDialog.cardModalInert &&
+            !withdrawDialog.dialogInert &&
+            !withdrawDialog.announcerInert,
+          JSON.stringify(withdrawDialog),
+        );
+        let withdrawTrapOk = true;
+        for (let index = 0; index < 4; index += 1) {
+          await page.keyboard.press("Tab");
+          const inside = await page.evaluate(() => {
+            const dialog = document.querySelector(
+              "[data-withdraw-confirm-dialog]",
+            );
+            return (
+              dialog instanceof HTMLElement &&
+              document.activeElement !== null &&
+              dialog.contains(document.activeElement)
+            );
+          });
+          if (!inside) {
+            withdrawTrapOk = false;
+          }
         }
-      }
-      for (let index = 0; index < 2; index += 1) {
-        await page.keyboard.press("Shift+Tab");
-        const inside = await page.evaluate(() => {
-          const dialog = document.querySelector(
-            "[data-withdraw-confirm-dialog]",
-          );
-          return (
-            dialog instanceof HTMLElement &&
-            document.activeElement !== null &&
-            dialog.contains(document.activeElement)
-          );
-        });
-        if (!inside) {
-          withdrawTrapOk = false;
+        for (let index = 0; index < 2; index += 1) {
+          await page.keyboard.press("Shift+Tab");
+          const inside = await page.evaluate(() => {
+            const dialog = document.querySelector(
+              "[data-withdraw-confirm-dialog]",
+            );
+            return (
+              dialog instanceof HTMLElement &&
+              document.activeElement !== null &&
+              dialog.contains(document.activeElement)
+            );
+          });
+          if (!inside) {
+            withdrawTrapOk = false;
+          }
         }
+        checker.check(
+          "Card Withdraw dialog traps Tab and Shift+Tab inside",
+          withdrawTrapOk,
+        );
+        await page.keyboard.press("Escape");
+        const withdrawClosed = await waitForDetached(
+          page,
+          CARD_WITHDRAW_CONFIRM_SELECTOR,
+          3000,
+        );
+        const afterConfirmEscape = await page.evaluate(() => {
+          const active = document.activeElement;
+          const cardModal = document.querySelector(
+            '[data-detail-modal="card"]',
+          );
+          const header = document.querySelector("header.shell-header");
+          const announcer = document.querySelector("[data-live-announcer]");
+          const isInert = (element: Element | null): boolean =>
+            element !== null &&
+            (element.hasAttribute("inert") ||
+              element.closest("[inert]") !== null);
+          return {
+            confirmGone:
+              document.querySelector("[data-withdraw-confirm-dialog]") === null,
+            cardModalOpen: cardModal instanceof HTMLElement,
+            cardModalInert: isInert(cardModal),
+            restoredWithdraw:
+              active instanceof HTMLElement &&
+              active.matches("[data-card-withdraw]"),
+            headerInert: isInert(header),
+            announcerInert: isInert(announcer),
+          };
+        });
+        checker.check(
+          "Escape closes only the Withdraw confirmation, keeps the Card modal open, and restores focus to Withdraw",
+          withdrawClosed &&
+            afterConfirmEscape.confirmGone &&
+            afterConfirmEscape.cardModalOpen &&
+            !afterConfirmEscape.cardModalInert &&
+            afterConfirmEscape.restoredWithdraw &&
+            afterConfirmEscape.headerInert &&
+            !afterConfirmEscape.announcerInert,
+          JSON.stringify({ withdrawClosed, afterConfirmEscape }),
+        );
+        const decisionModalClosed = await closeCardModalWithButton(page);
+        const afterWithdrawModalClose = await page.evaluate(
+          (expectedRowId: string | null) => {
+            const active = document.activeElement;
+            const header = document.querySelector("header.shell-header");
+            return {
+              modalGone:
+                document.querySelector('[data-detail-modal="card"]') === null,
+              rowFocused:
+                active instanceof HTMLElement &&
+                active.matches("button[data-card-row]") &&
+                active.getAttribute("data-card-id") === expectedRowId,
+              headerInert:
+                header !== null &&
+                (header.hasAttribute("inert") ||
+                  header.closest("[inert]") !== null),
+              inertCount: document.querySelectorAll("[inert]").length,
+            };
+          },
+          decisionRowId,
+        );
+        checker.check(
+          "Close Card closes the Card modal and returns focus to the originating decision row",
+          decisionModalClosed &&
+            afterWithdrawModalClose.modalGone &&
+            afterWithdrawModalClose.rowFocused,
+          JSON.stringify({
+            decisionModalClosed,
+            afterWithdrawModalClose,
+          }),
+        );
+        checker.check(
+          "Card Withdraw modal cleanup removes inert from the background",
+          !afterWithdrawModalClose.headerInert &&
+            afterWithdrawModalClose.inertCount === 0,
+          JSON.stringify(afterWithdrawModalClose),
+        );
       }
-      checker.check(
-        "Card Withdraw dialog traps Tab and Shift+Tab inside",
-        withdrawTrapOk,
-      );
-      await page.keyboard.press("Escape");
-      const withdrawClosed = await waitForDetached(
-        page,
-        "[data-withdraw-confirm-dialog]",
-        3000,
-      );
-      const withdrawRestore = await page.evaluate(() => {
-        const active = document.activeElement;
-        return {
-          restored:
-            active instanceof HTMLElement &&
-            active.matches("[data-card-withdraw]"),
-          inertCount: document.querySelectorAll("[inert]").length,
-        };
-      });
-      checker.check(
-        "Escape closes Card Withdraw and restores focus to its trigger",
-        withdrawClosed && withdrawRestore.restored,
-        JSON.stringify(withdrawRestore),
-      );
-      checker.check(
-        "Card Withdraw modal cleanup removes inert from the background",
-        withdrawRestore.inertCount === 0,
-        `remaining inert=${withdrawRestore.inertCount}`,
-      );
+      await ensureCardModalClosed(page);
     }
 
     const settingsDialogReady = await navigateViaRail(page, "settings");
@@ -2264,37 +3175,92 @@ async function runCardFrameLanguageChecks(
       return;
     }
 
-    const frameState = await waitForCondition(page, async () => {
-      const locator = page
-        .locator(".card-body-frame .card-frame-iframe")
-        .first();
-      if ((await locator.count()) === 0) {
-        return null;
-      }
-      const iframe = await locator.elementHandle();
-      if (iframe === null) {
-        return null;
-      }
-      const title = await iframe.getAttribute("title");
-      const sandbox = await iframe.getAttribute("sandbox");
-      const hasSrcdoc = (await iframe.getAttribute("srcdoc")) !== null;
-      const frame = await iframe.contentFrame();
-      if (frame === null) {
-        return null;
-      }
-      let lang: string | null = null;
-      try {
-        lang = await frame.evaluate(() =>
-          document.documentElement.getAttribute("lang"),
-        );
-      } catch {
-        return null;
-      }
-      if (lang === null) {
-        return null;
-      }
-      return { title, sandbox, hasSrcdoc, lang };
-    });
+    const cardRow = page.locator("button[data-card-row]").first();
+    const cardRowCount = await cardRow.count();
+    let cardRowId: string | null = null;
+    let cardRowTitle = "";
+    let modalOpened = false;
+    if (cardRowCount === 0) {
+      checker.fail(
+        "card frame language setup: Card modal opened from rail row",
+        "no button[data-card-row] control",
+      );
+    } else {
+      cardRowId = await cardRow.getAttribute("data-card-id");
+      cardRowTitle = (
+        await cardRow
+          .locator(".rail-row-title")
+          .first()
+          .innerText()
+          .catch(() => "")
+      ).trim();
+      await cardRow.click();
+      const modal = await waitForCardModalSnapshot(
+        page,
+        { cardId: cardRowId ?? undefined, title: cardRowTitle },
+        5000,
+      );
+      modalOpened =
+        modal !== null &&
+        modal.role === "dialog" &&
+        modal.ariaModal === "true";
+      checker.check(
+        "card frame language setup: Card modal opened from rail row",
+        modalOpened &&
+          modal !== null &&
+          modal.focusInside &&
+          modal.headerInert &&
+          !modal.modalInert,
+        JSON.stringify(modal),
+      );
+    }
+
+    const frameState = modalOpened
+      ? await waitForCondition(page, async () => {
+          const locator = page
+            .locator(
+              `${CARD_MODAL_SELECTOR} [data-card-body] .card-body-frame .card-frame-iframe`,
+            )
+            .first();
+          if ((await locator.count()) === 0) {
+            return null;
+          }
+          const iframe = await locator.elementHandle();
+          if (iframe === null) {
+            return null;
+          }
+          const title = await iframe.getAttribute("title");
+          const sandbox = await iframe.getAttribute("sandbox");
+          const hasSrcdoc = (await iframe.getAttribute("srcdoc")) !== null;
+          const containment = await iframe.evaluate((element) => ({
+            insideCardModal:
+              element.closest('[data-detail-modal="card"]') !== null,
+            insideCardBody: element.closest("[data-card-body]") !== null,
+            insideCardHost:
+              element.closest(".card-host[data-card-id]") !== null,
+            hostCardId:
+              element
+                .closest(".card-host[data-card-id]")
+                ?.getAttribute("data-card-id") ?? null,
+          }));
+          const frame = await iframe.contentFrame();
+          if (frame === null) {
+            return null;
+          }
+          let lang: string | null = null;
+          try {
+            lang = await frame.evaluate(() =>
+              document.documentElement.getAttribute("lang"),
+            );
+          } catch {
+            return null;
+          }
+          if (lang === null) {
+            return null;
+          }
+          return { title, sandbox, hasSrcdoc, lang, containment };
+        })
+      : null;
 
     checker.check(
       "card frame language: generated frame document declares lang en",
@@ -2313,6 +3279,36 @@ async function runCardFrameLanguageChecks(
         frameState.hasSrcdoc,
       JSON.stringify(frameState),
     );
+    checker.check(
+      "card frame language: frame is contained within the open Card modal and body",
+      frameState !== null &&
+        frameState.containment.insideCardModal &&
+        frameState.containment.insideCardBody &&
+        frameState.containment.insideCardHost &&
+        frameState.containment.hostCardId === cardRowId,
+      JSON.stringify(frameState),
+    );
+
+    if (modalOpened) {
+      const modalClosed = await closeCardModalWithButton(page);
+      const afterClose = await page.evaluate((expectedRowId: string | null) => {
+        const active = document.activeElement;
+        return {
+          modalGone:
+            document.querySelector('[data-detail-modal="card"]') === null,
+          rowFocused:
+            active instanceof HTMLElement &&
+            active.matches("button[data-card-row]") &&
+            active.getAttribute("data-card-id") === expectedRowId,
+        };
+      }, cardRowId);
+      checker.check(
+        "card frame language: Card modal closes and returns focus to the row",
+        modalClosed && afterClose.modalGone && afterClose.rowFocused,
+        JSON.stringify({ modalClosed, afterClose }),
+      );
+    }
+    await ensureCardModalClosed(page);
   } catch (error) {
     checker.fail("card frame language suite unexpected error", String(error));
   } finally {
@@ -2368,6 +3364,7 @@ async function runMacModFChecks(
         active.blur();
       }
     });
+    const modalBeforeFind = await page.locator(CARD_MODAL_SELECTOR).count();
     const findCountBefore = await page.locator("[data-card-find-input]").count();
     await page.keyboard.press("Meta+F");
     const findOpen = await waitForVisible(page, "[data-card-find-input]", 3000);
@@ -2381,10 +3378,26 @@ async function runMacModFChecks(
           ),
         1500,
       )) === true;
+    const railFindState = await page.evaluate(() => {
+      const input = document.querySelector("[data-card-find-input]");
+      return {
+        modalOpen:
+          document.querySelector('[data-detail-modal="card"]') !== null,
+        railFind:
+          input instanceof HTMLElement &&
+          input.closest("[data-cards-stage]") !== null,
+        listPresent: document.querySelector("[data-cards-list]") !== null,
+      };
+    });
     checker.check(
       "Meta+F opens Card find on Cards",
-      findCountBefore === 0 && findOpen,
-      `before=${findCountBefore} open=${findOpen}`,
+      modalBeforeFind === 0 &&
+        findCountBefore === 0 &&
+        findOpen &&
+        railFindState.railFind &&
+        railFindState.listPresent &&
+        !railFindState.modalOpen,
+      `modalBefore=${modalBeforeFind} before=${findCountBefore} open=${findOpen} state=${JSON.stringify(railFindState)}`,
     );
     checker.check("Meta+F Card find focuses its input", findFocused);
     await page.keyboard.press("Escape");
@@ -2403,10 +3416,19 @@ async function runMacModFChecks(
           ),
         1500,
       )) === true;
+    const findRestoreState = await page.evaluate(() => ({
+      modalOpen: document.querySelector('[data-detail-modal="card"]') !== null,
+      listPresent: document.querySelector("[data-cards-list]") !== null,
+      rowCount: document.querySelectorAll("button[data-card-row]").length,
+    }));
     checker.check(
       "Escape closes Meta+F Card find and restores focus to its trigger",
-      findClosed && findTriggerFocused,
-      `closed=${findClosed} restored=${findTriggerFocused}`,
+      findClosed &&
+        findTriggerFocused &&
+        !findRestoreState.modalOpen &&
+        findRestoreState.listPresent &&
+        findRestoreState.rowCount > 0,
+      `closed=${findClosed} restored=${findTriggerFocused} state=${JSON.stringify(findRestoreState)}`,
     );
 
     const composerInput = page.locator("[data-composer-input]").first();
@@ -2443,6 +3465,7 @@ async function runMacModFChecks(
       return {
         prevented: state.__tessikModFPrevented === true,
         findOpen: document.querySelector("[data-card-find-input]") !== null,
+        modalOpen: document.querySelector('[data-detail-modal="card"]') !== null,
         focused:
           document.activeElement?.matches("[data-composer-input]") ?? false,
       };
@@ -2451,10 +3474,74 @@ async function runMacModFChecks(
       "Meta+F stays native in the composer and does not open Card find",
       !composerMetaF.prevented &&
         !composerMetaF.findOpen &&
+        !composerMetaF.modalOpen &&
         composerMetaF.focused,
-      `prevented=${composerMetaF.prevented} findOpen=${composerMetaF.findOpen} focused=${composerMetaF.focused}`,
+      `prevented=${composerMetaF.prevented} findOpen=${composerMetaF.findOpen} modalOpen=${composerMetaF.modalOpen} focused=${composerMetaF.focused}`,
     );
+    for (const kind of ["input", "select", "contenteditable"] as const) {
+      await page.evaluate((targetKind: string) => {
+        document.querySelectorAll("[data-test-editable-target]").forEach((el) => {
+          el.remove();
+        });
+        let target: HTMLElement;
+        if (targetKind === "input") {
+          const input = document.createElement("input");
+          input.type = "text";
+          input.value = "editable";
+          target = input;
+        } else if (targetKind === "select") {
+          const select = document.createElement("select");
+          const option = document.createElement("option");
+          option.textContent = "Option";
+          select.append(option);
+          target = select;
+        } else {
+          const editable = document.createElement("div");
+          editable.contentEditable = "true";
+          editable.textContent = "editable";
+          target = editable;
+        }
+        target.setAttribute("data-test-editable-target", targetKind);
+        document.body.append(target);
+        target.focus();
+        (window as typeof window & { __tessikModFPrevented?: boolean }).__tessikModFPrevented =
+          undefined;
+      }, kind);
+      const focusedBefore = await page.evaluate(
+        (targetKind: string) =>
+          document.activeElement?.getAttribute("data-test-editable-target") ===
+          targetKind,
+        kind,
+      );
+      await page.keyboard.press("Meta+F");
+      await page.waitForTimeout(100);
+      const guard = await page.evaluate((targetKind: string) => {
+        const state = window as typeof window & {
+          __tessikModFPrevented?: boolean;
+        };
+        return {
+          prevented: state.__tessikModFPrevented === true,
+          findOpen: document.querySelector("[data-card-find-input]") !== null,
+          modalOpen: document.querySelector('[data-detail-modal="card"]') !== null,
+          focused:
+            document.activeElement?.getAttribute("data-test-editable-target") ===
+            targetKind,
+        };
+      }, kind);
+      checker.check(
+        `Meta+F stays native in a ${kind} editable target`,
+        focusedBefore &&
+          !guard.prevented &&
+          !guard.findOpen &&
+          !guard.modalOpen &&
+          guard.focused,
+        `focusedBefore=${focusedBefore} prevented=${guard.prevented} findOpen=${guard.findOpen} modalOpen=${guard.modalOpen} focused=${guard.focused}`,
+      );
+    }
     await page.evaluate(() => {
+      document.querySelectorAll("[data-test-editable-target]").forEach((el) => {
+        el.remove();
+      });
       (
         window as typeof window & {
           __tessikModFCleanup?: () => void;

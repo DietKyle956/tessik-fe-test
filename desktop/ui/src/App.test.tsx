@@ -90,7 +90,7 @@ function withMatchMediaWindow<T>(matches: boolean, run: () => T): T {
   const previousWindow = globalScope.window;
   const mediaQueryList = {
     matches,
-    media: "(max-width: 1180px)",
+    media: "(max-width: 860px)",
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
   };
@@ -401,20 +401,21 @@ describe("App shell", () => {
     expect(html).not.toContain("data-activity-error");
   });
 
-  test("renders the first open decision card through CardsStage from the view store", () => {
+  test("renders the first open decision card as a Cards rail row with the detail modal closed by default", () => {
     const store = createViewStore();
     store.getState().applySnapshot(seededSnapshot());
-    const action = decisionCardFixture.actions[0]!;
 
     const html = renderApp(store);
 
     expect(html).toContain("data-cards-stage");
+    expect(html).toContain("data-cards-list");
+    expect(html).toContain("data-card-row");
+    expect(html).toContain(`data-card-id="${decisionCardFixture.id}"`);
     expect(html).toContain(decisionCardFixture.title);
     expect(html).toContain(`data-card-kind="decision"`);
     expect(html).toContain(getMessage("cards.kind.decision"));
-    expect(html).toContain(`data-card-action="${action.id}"`);
-    expect(html).toContain(action.label);
-    expect(html).not.toContain("data-cards-list");
+    expect(html).not.toContain('data-detail-modal="card"');
+    expect(html).not.toContain("data-card-action=");
     expect(html).toContain(`data-shell-view="cards"`);
   });
 
@@ -570,7 +571,7 @@ describe("App shell", () => {
     expect(html).not.toContain("data-cards-error");
   });
 
-  test("renders human-readable clickable project, task, and drone scope chips", () => {
+  test("renders a scoped card as a Cards rail row without leaking raw ids (scope chips covered in CardsStage modal tests)", () => {
     const rawProject = {
       id: "0190d8f0-0000-7000-8000-000000000003",
       key: "CORE",
@@ -624,12 +625,12 @@ describe("App shell", () => {
 
     const html = renderApp(store);
 
-    expect(html).toContain(`data-scope-project="${rawProject.id}"`);
-    expect(html).toContain(">Project: Core</button>");
-    expect(html).toContain(`data-scope-task="${rawTask.id}"`);
-    expect(html).toContain(">Task: CORE-7 Scope fixture task</button>");
-    expect(html).toContain(`data-scope-drone="${rawDrone.id}"`);
-    expect(html).toContain(">Drone: CORE-7 Scope fixture task</button>");
+    expect(html).toContain("data-cards-list");
+    expect(html).toContain("data-card-row");
+    expect(html).toContain(`data-card-id="${scopedCard.id}"`);
+    expect(html).toContain(decisionCardFixture.title);
+    expect(html).toContain(getMessage("cards.kind.decision"));
+    expect(html).not.toContain('data-detail-modal="card"');
     expect(html).not.toContain(`>${rawProject.id}<`);
     expect(html).not.toContain(`>${rawTask.id}<`);
     expect(html).not.toContain(`>${rawDrone.id}<`);

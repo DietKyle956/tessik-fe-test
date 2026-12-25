@@ -96,6 +96,8 @@ export type ActivityTarget =
   | { kind: "task"; taskId: string }
   | { kind: "card"; cardId: string };
 
+export type ActivityFeedCategory = "card" | "task" | "drone" | "turn";
+
 export interface ActivityFeedItem {
   id: string;
   seq: number;
@@ -103,9 +105,14 @@ export interface ActivityFeedItem {
   createdAt: string;
   dayKey: string;
   timeLabel: string;
+  exactTimestamp: string;
   text: string;
+  category: ActivityFeedCategory;
+  actorKind: ActivityActorKind;
   projectId: string | null;
+  projectLabel: string | null;
   target: ActivityTarget | null;
+  targetLabel: string | null;
 }
 
 export interface ActivityFeedDay {

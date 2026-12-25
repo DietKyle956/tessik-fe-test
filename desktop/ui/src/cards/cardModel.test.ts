@@ -638,9 +638,15 @@ describe("orderHistoryCards", () => {
 });
 
 describe("reconcileCardSelection", () => {
-  test("returns null for an empty current list", () => {
-    expect(reconcileCardSelection(["a"], "a", [])).toBeNull();
+  test("keeps a null selection as null even with a non-empty current list", () => {
+    expect(reconcileCardSelection([], null, ["x", "y"])).toBeNull();
+    expect(reconcileCardSelection(["a"], null, ["a", "b"])).toBeNull();
     expect(reconcileCardSelection([], null, [])).toBeNull();
+  });
+
+  test("clears a non-null selection for an empty current list", () => {
+    expect(reconcileCardSelection(["a"], "a", [])).toBeNull();
+    expect(reconcileCardSelection([], "missing", [])).toBeNull();
   });
 
   test("keeps a selected card that still exists", () => {
@@ -656,9 +662,8 @@ describe("reconcileCardSelection", () => {
     expect(reconcileCardSelection(["a", "b", "c"], "c", ["a", "b"])).toBe("b");
   });
 
-  test("falls back to the first card for unknown or null selections", () => {
+  test("falls back to the first card for an unknown non-null selection", () => {
     expect(reconcileCardSelection(["a"], "missing", ["x", "y"])).toBe("x");
-    expect(reconcileCardSelection([], null, ["x", "y"])).toBe("x");
   });
 });
 

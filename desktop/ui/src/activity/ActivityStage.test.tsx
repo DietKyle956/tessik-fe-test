@@ -7,12 +7,14 @@ import {
   type CardSnapshot,
 } from "../contract/generated";
 import { getMessage } from "../generated/messages";
+import { formatDate, formatTime } from "../lib/format";
 import type { DroneRecord, TaskRecord } from "../tasks/taskWire";
 import ActivityStage, {
   type ActivityStageProps,
 } from "./ActivityStage";
 import {
   createEmptyActivityPayload,
+  type ActivityActorKind,
   type ActivityEventPayload,
   type ActivityEventRecord,
 } from "./activityWire";
@@ -70,6 +72,7 @@ interface EventInput {
   seq: number;
   type: ActivityEventRecord["type"];
   createdAt: string;
+  actorKind?: ActivityActorKind;
   projectId?: string | null;
   taskId?: string | null;
   droneId?: string | null;
@@ -87,7 +90,7 @@ function makeEvent(input: EventInput): ActivityEventRecord {
     seq: input.seq,
     type: input.type,
     createdAt: input.createdAt,
-    actorKind: "host",
+    actorKind: input.actorKind ?? "host",
     refs: {
       projectId,
       taskId,
@@ -119,14 +122,26 @@ function stageProps(
   };
 }
 
-function itemMarkup(html: string, seq: number): string {
+function rowMarkup(html: string, id: string): string {
   const match = html.match(
     new RegExp(
-      `<li[^>]*data-activity-seq="${seq}"[^>]*>[\\s\\S]*?<\\/li>`,
+      `<button[^>]*data-activity-id="${id}"[^>]*>[\\s\\S]*?<\\/button>`,
     ),
   );
   expect(match).not.toBeNull();
   return match![0];
+}
+
+function modalMarkup(html: string): string {
+  const match = html.match(
+    /<div[^>]*data-detail-modal="activity"[\s\S]*$/,
+  );
+  expect(match).not.toBeNull();
+  return match![0];
+}
+
+function visibleText(markup: string): string {
+  return markup.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 }
 
 describe("ActivityStage", () => {
@@ -260,7 +275,12 @@ describe("ActivityStage", () => {
     expect(html).not.toContain('data-activity-seq="10"');
     expect(html).not.toContain("Quiet card");
 
-    expect((html.match(/class="activity-item"/g) ?? []).length).toBe(4);
+    expect((html.match(/data-activity-line=""/g) ?? []).length).toBe(4);
+    expect((html.match(/<ul class="activity-list"/g) ?? []).length).toBe(3);
+    expect(
+      (html.match(/<li class="rail-row-item" data-rail-row-item="">/g) ?? [])
+        .length,
+    ).toBe(4);
   });
 
   test("filters rendered activity by project focus", () => {
@@ -302,7 +322,7 @@ describe("ActivityStage", () => {
     expect(betaHtml).not.toContain('data-activity-seq="1"');
   });
 
-  test("renders targeted lines as buttons and targetless lines as spans", () => {
+  test("renders every row as an activatable RailRow with label and category", () => {
     const task = makeTask("t1", "Target task");
     const card = makeCard("c1", "Target card");
     const events: readonly ActivityEventRecord[] = [
@@ -344,58 +364,205 @@ describe("ActivityStage", () => {
       />,
     );
 
-    const taskItem = itemMarkup(html, 1);
-    expect(taskItem).toContain("<button");
-    expect(taskItem).toContain('type="button"');
-    expect(taskItem).toContain('class="activity-line"');
-    expect(taskItem).toContain('data-activity-line=""');
-    expect(taskItem).toContain('data-activity-target="task:t1"');
-    expect(taskItem).toContain('class="activity-time"');
-    expect(taskItem).toContain('<span class="activity-line-label">');
-    expect(taskItem).toContain("T1 Target task");
-    expect(taskItem).toMatch(
-      /<span class="activity-open-indicator" data-activity-open-indicator="" aria-hidden="true"><svg[^>]*aria-hidden="true"[^>]*focusable="false"[^>]*>[\s\S]*?<\/svg><\/span>/,
+    const taskRow = rowMarkup(html, "activity-seq-1");
+    expect(taskRow).toContain('data-rail-row=""');
+    expect(taskRow).toContain('type="button"');
+    expect(taskRow).toContain('data-activity-line=""');
+    expect(taskRow).toContain('data-activity-seq="1"');
+    expect(taskRow).toContain('data-activity-category="task"');
+    expect(taskRow).toContain('data-activity-target="task:t1"');
+    expect(taskRow).toContain('<span class="rail-row-title">');
+    expect(taskRow).toContain("T1 Target task");
+    expect(taskRow).toContain('<span class="rail-row-type">');
+    expect(taskRow).toContain(getMessage("activity.category.task"));
+    expect(taskRow).not.toContain("activity-time");
+    expect(taskRow).not.toContain("<time");
+
+    const cardRow = rowMarkup(html, "activity-seq-2");
+    expect(cardRow).toContain('data-rail-row=""');
+    expect(cardRow).toContain("Target card");
+    expect(cardRow).toContain('data-activity-category="card"');
+    expect(cardRow).toContain('data-activity-target="card:c1"');
+    expect(cardRow).toContain(getMessage("activity.category.card"));
+
+    const targetlessRow = rowMarkup(html, "activity-seq-3");
+    expect(targetlessRow).toContain('data-rail-row=""');
+    expect(targetlessRow).toContain('type="button"');
+    expect(targetlessRow).toContain('data-activity-line=""');
+    expect(targetlessRow).toContain('data-activity-category="drone"');
+    expect(targetlessRow).not.toContain("data-activity-target");
+    expect(targetlessRow).toContain(getMessage("activity.category.drone"));
+    expect(targetlessRow).not.toContain("<time");
+
+    expect((html.match(/<button[^>]*data-activity-line=""/g) ?? []).length).toBe(
+      3,
+    );
+    expect(html).not.toContain("activity-time");
+    expect(html).not.toContain("activity-open-indicator");
+    expect(html).not.toContain("<time");
+  });
+
+  test("marks the selected row and renders the Activity modal fields", () => {
+    const task = makeTask("t1", "Target task");
+    const createdAt = localIso(2026, 11, 20, 10, 15);
+    const events: readonly ActivityEventRecord[] = [
+      makeEvent({
+        seq: 1,
+        type: "task_created",
+        createdAt,
+        actorKind: "mind",
+        projectId: "p1",
+        taskId: "t1",
+        payload: {
+          taskKey: "T-1",
+          taskTitle: "Target task",
+          cardStatus: "open",
+        },
+      }),
+    ];
+
+    const html = renderToStaticMarkup(
+      <ActivityStage
+        {...stageProps(events)}
+        tasks={[task]}
+        projects={[{ id: "p1", name: "Alpha Project" }]}
+        now={NOW}
+        viewState={{ selectedEventId: "activity-seq-1" }}
+      />,
     );
 
-    const cardItem = itemMarkup(html, 2);
-    expect(cardItem).toContain("<button");
-    expect(cardItem).toContain('type="button"');
-    expect(cardItem).toContain('class="activity-line"');
-    expect(cardItem).toContain('data-activity-target="card:c1"');
-    expect(cardItem).toContain('class="activity-time"');
-    expect(cardItem).toContain('<span class="activity-line-label">');
-    expect(cardItem).toContain("Target card");
-    expect(cardItem).toMatch(
-      /<span class="activity-open-indicator" data-activity-open-indicator="" aria-hidden="true"><svg[^>]*>[\s\S]*?<\/svg><\/span>/,
+    const row = rowMarkup(html, "activity-seq-1");
+    expect(row).toContain('data-activity-selected=""');
+    expect(row).toContain('aria-current="true"');
+
+    const modal = modalMarkup(html);
+    expect(modal).toContain('role="dialog"');
+    expect(modal).toContain('data-detail-modal="activity"');
+    expect(modal).toContain('aria-labelledby="activity-title-1"');
+    expect(modal).toContain(getMessage("activity.modal.close"));
+    expect(modal).toContain(
+      '<h2 id="activity-title-1" class="activity-detail-title" data-activity-modal-title="">Task created: T1 Target task</h2>',
     );
 
-    const targetlessItem = itemMarkup(html, 3);
-    expect(targetlessItem).toContain('<span class="activity-line">');
-    expect(targetlessItem).not.toContain("<button");
-    expect(targetlessItem).not.toContain("data-activity-target");
-    expect(targetlessItem).not.toContain("data-activity-open-indicator");
-    expect(targetlessItem).not.toContain("activity-line-label");
-    expect(targetlessItem).not.toContain("activity-open-indicator");
-    expect(targetlessItem).toContain('class="activity-line"');
-    expect(targetlessItem).toContain('class="activity-time"');
+    expect(modal).toContain('data-activity-modal-field="timestamp"');
+    expect(modal).toContain('data-activity-modal-field="actor"');
+    expect(modal).toContain('data-activity-modal-field="project"');
+    expect(modal).toContain('data-activity-modal-field="target"');
 
-    expect((html.match(/class="activity-line"/g) ?? []).length).toBe(3);
-    const clickableButtons = html.match(
-      /<button[^>]*class="activity-line"/g,
-    ) ?? [];
-    expect(clickableButtons.length).toBe(2);
-    expect(
-      (html.match(/<span class="activity-line">/g) ?? []).length,
-    ).toBe(1);
-    expect(
-      (html.match(/<span class="activity-line-label">/g) ?? []).length,
-    ).toBe(clickableButtons.length);
-    expect(
-      (html.match(/data-activity-open-indicator=""/g) ?? []).length,
-    ).toBe(clickableButtons.length);
-    expect(
-      (html.match(/aria-hidden="true"><svg/g) ?? []).length,
-    ).toBe(clickableButtons.length);
+    const expectedTimestamp = `${formatDate(createdAt)} ${formatTime(createdAt)}`;
+    expect(modal).toMatch(
+      new RegExp(
+        `<time data-activity-modal-timestamp="" dateTime="${createdAt}">${expectedTimestamp.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</time>`,
+      ),
+    );
+
+    const text = visibleText(modal);
+    expect(text).toContain(getMessage("activity.modal.timestamp"));
+    expect(text).toContain(getMessage("activity.modal.actor"));
+    expect(text).toContain(getMessage("activity.modal.project"));
+    expect(text).toContain(getMessage("activity.modal.target"));
+    expect(text).toContain(getMessage("activity.actor.mind"));
+    expect(text).toContain("Alpha Project");
+    expect(text).toContain("T1 Target task");
+    expect(text).not.toContain("task_created");
+    expect(text).not.toContain("cardStatus");
+    expect(text).not.toContain("card_status");
+    expect(text).not.toContain("activity-seq-1");
+    expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+    expect(text).not.toMatch(/\bt1\b/);
+
+    expect(modal).toMatch(
+      /<button[^>]*data-activity-open-target="task:t1"[^>]*>Open Task<\/button>/,
+    );
+    expect(modal).toContain(getMessage("activity.modal.openTask"));
+  });
+
+  test("renders Open Card for card targets above the Activity modal", () => {
+    const card = makeCard("c1", "Target card");
+    const events: readonly ActivityEventRecord[] = [
+      makeEvent({
+        seq: 2,
+        type: "card_created",
+        createdAt: localIso(2026, 11, 20, 9, 10),
+        cardId: "c1",
+        projectId: "p1",
+        payload: {
+          cardId: "c1",
+          cardTitle: "Target card",
+          cardStatus: "open",
+        },
+      }),
+    ];
+
+    const html = renderToStaticMarkup(
+      <ActivityStage
+        {...stageProps(events)}
+        cards={[card]}
+        projects={[{ id: "p1", name: "Alpha Project" }]}
+        now={NOW}
+        viewState={{ selectedEventId: "activity-seq-2" }}
+      />,
+    );
+
+    const modal = modalMarkup(html);
+    expect(modal).toMatch(
+      /<button[^>]*data-activity-open-target="card:c1"[^>]*>Open Card<\/button>/,
+    );
+    expect(visibleText(modal)).toContain("Target card");
+    expect(visibleText(modal)).toContain("Alpha Project");
+  });
+
+  test("omits the Open action for targetless events and labels absent project/target", () => {
+    const events: readonly ActivityEventRecord[] = [
+      makeEvent({
+        seq: 3,
+        type: "drone_dispatched",
+        createdAt: localIso(2026, 11, 20, 9, 20),
+        droneId: "d1",
+        payload: { droneId: "d1", summary: "Drone report" },
+      }),
+    ];
+
+    const html = renderToStaticMarkup(
+      <ActivityStage
+        {...stageProps(events)}
+        now={NOW}
+        viewState={{ selectedEventId: "activity-seq-3" }}
+      />,
+    );
+
+    const modal = modalMarkup(html);
+    expect(modal).not.toContain("data-activity-open-target");
+    expect(modal).not.toContain(getMessage("activity.modal.openTask"));
+    expect(modal).not.toContain(getMessage("activity.modal.openCard"));
+    expect(modal).not.toContain("activity-detail-action");
+    expect(visibleText(modal)).toContain(getMessage("activity.modal.noProject"));
+    expect(visibleText(modal)).toContain(getMessage("activity.modal.noTarget"));
+  });
+
+  test("labels an unresolved project as unknown", () => {
+    const events: readonly ActivityEventRecord[] = [
+      makeEvent({
+        seq: 4,
+        type: "task_created",
+        createdAt: localIso(2026, 11, 20, 9),
+        projectId: "missing-project",
+        payload: { taskKey: "T-1", taskTitle: "Orphan task" },
+      }),
+    ];
+
+    const html = renderToStaticMarkup(
+      <ActivityStage
+        {...stageProps(events)}
+        projects={[{ id: "p1", name: "Alpha Project" }]}
+        now={NOW}
+        viewState={{ selectedEventId: "activity-seq-4" }}
+      />,
+    );
+
+    expect(visibleText(modalMarkup(html))).toContain(
+      getMessage("activity.modal.unknownProject"),
+    );
   });
 
   test("renders no inline editing controls", () => {
@@ -409,7 +576,11 @@ describe("ActivityStage", () => {
     ];
 
     const html = renderToStaticMarkup(
-      <ActivityStage {...stageProps(events)} now={NOW} />,
+      <ActivityStage
+        {...stageProps(events)}
+        now={NOW}
+        viewState={{ selectedEventId: "activity-seq-1" }}
+      />,
     );
 
     expect(html).not.toMatch(/<(input|textarea|form)\b/i);

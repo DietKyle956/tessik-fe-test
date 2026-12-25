@@ -16,6 +16,14 @@ const HOVER_SETTLE_MS = 250;
 
 const EXPECTED_BORDER_COLOR = "rgb(122, 120, 115)";
 const HOVER_VIEWPORT = { width: 1440, height: 900 };
+const CARD_MODAL_SELECTOR = '[data-detail-modal="card"]';
+const TASK_MODAL_SELECTOR = '[data-detail-modal="task"]';
+const CARDS_DESTINATION_SELECTOR =
+  'button[data-shell-destination="cards"]';
+
+function cardRowSelector(cardId: string): string {
+  return `button[data-card-row][data-card-id="${cardId}"][data-card-kind]`;
+}
 
 const CONVERSATION_CARD_ID = "0190d8f0-0000-7000-8000-000000000701";
 const CONVERSATION_CARD_REVISION_ID =
@@ -128,11 +136,34 @@ async function waitForDetailTitle(
   title: string,
 ): Promise<boolean> {
   const result = await waitForCondition(page, async () => {
-    const detail = page.locator("[data-task-detail]").first();
+    const modal = page.locator(TASK_MODAL_SELECTOR).first();
+    if ((await modal.count()) === 0 || !(await modal.isVisible())) {
+      return false;
+    }
+    const detail = modal.locator("[data-task-detail]").first();
     if ((await detail.count()) === 0 || !(await detail.isVisible())) {
       return false;
     }
     return (await detail.innerText()).includes(title);
+  });
+  return result === true;
+}
+
+async function waitForCardRowTitle(
+  page: Page,
+  cardId: string,
+  title: string,
+): Promise<boolean> {
+  const result = await waitForCondition(page, async () => {
+    const row = page.locator(cardRowSelector(cardId)).first();
+    if ((await row.count()) === 0 || !(await row.isVisible())) {
+      return false;
+    }
+    const heading = row.locator(".rail-row-title").first();
+    if ((await heading.count()) === 0) {
+      return false;
+    }
+    return (await heading.innerText()).includes(title);
   });
   return result === true;
 }
@@ -143,15 +174,87 @@ async function waitForCardTitle(
   title: string,
 ): Promise<boolean> {
   const result = await waitForCondition(page, async () => {
-    const card = page.locator(`[data-card-id="${cardId}"]`).first();
+    const modal = page.locator(CARD_MODAL_SELECTOR).first();
+    if ((await modal.count()) === 0 || !(await modal.isVisible())) {
+      return false;
+    }
+    const card = modal.locator(`.card-host[data-card-id="${cardId}"]`).first();
     if ((await card.count()) === 0 || !(await card.isVisible())) {
       return false;
     }
-    const heading = card.locator("[data-card-title]").first();
-    if ((await heading.count()) === 0) {
+    const heading = modal.locator("h2[data-card-title]").first();
+    if ((await heading.count()) === 0 || !(await heading.isVisible())) {
       return false;
     }
     return (await heading.innerText()).includes(title);
+  });
+  return result === true;
+}
+
+async function openCardModal(
+  page: Page,
+  cardId: string,
+  title: string,
+): Promise<boolean> {
+  const row = page.locator(cardRowSelector(cardId)).first();
+  if ((await row.count()) === 0 || !(await row.isVisible())) {
+    return false;
+  }
+  await row.click();
+  return await waitForCardTitle(page, cardId, title);
+}
+
+async function waitForCardModalClosed(page: Page): Promise<boolean> {
+  const result = await waitForCondition(
+    page,
+    async () => !(await isVisible(page, CARD_MODAL_SELECTOR)),
+  );
+  return result === true;
+}
+
+async function closeCardModal(page: Page): Promise<boolean> {
+  if (await isVisible(page, CARD_MODAL_SELECTOR)) {
+    const close = page
+      .locator(`${CARD_MODAL_SELECTOR} [data-detail-modal-close]`)
+      .first();
+    if ((await close.count()) === 0 || !(await close.isVisible())) {
+      return false;
+    }
+    await close.click();
+  }
+  return await waitForCardModalClosed(page);
+}
+
+async function closeTaskModalForRail(page: Page): Promise<boolean> {
+  if (await isVisible(page, TASK_MODAL_SELECTOR)) {
+    const close = page
+      .locator(`${TASK_MODAL_SELECTOR} [data-detail-modal-close]`)
+      .first();
+    if ((await close.count()) === 0 || !(await close.isVisible())) {
+      return false;
+    }
+    await close.click();
+  }
+  const result = await waitForCondition(page, async () => {
+    if (await isVisible(page, TASK_MODAL_SELECTOR)) {
+      return false;
+    }
+    return await page.evaluate((selector: string) => {
+      const destination = document.querySelector(selector);
+      if (!(destination instanceof HTMLElement)) {
+        return false;
+      }
+      const rail = document.querySelector(".shell-content-rail");
+      if (!(rail instanceof HTMLElement)) {
+        return false;
+      }
+      const destinationInert =
+        destination.hasAttribute("inert") ||
+        destination.closest("[inert]") !== null;
+      const railInert =
+        rail.hasAttribute("inert") || rail.closest("[inert]") !== null;
+      return !destinationInert && !railInert;
+    }, CARDS_DESTINATION_SELECTOR);
   });
   return result === true;
 }
@@ -299,21 +402,38 @@ export const cardConversationMetadataSuite: BrowserSuite = {
           await waitForShellView(page, "cards"),
         );
         checker.check(
-          "card-conversation-metadata: seeded card renders",
-          await waitForCardTitle(
+          "card-conversation-metadata: seeded card renders as rail row",
+          await waitForCardRowTitle(
+            page,
+            CONVERSATION_CARD_ID,
+            CONVERSATION_CARD_TITLE,
+          ),
+        );
+        const initialModalCount = await page
+          .locator(CARD_MODAL_SELECTOR)
+          .count();
+        checker.check(
+          "card-conversation-metadata: no card modal before row selection",
+          initialModalCount === 0,
+          `modal count=${initialModalCount}`,
+        );
+        checker.check(
+          "card-conversation-metadata: rail row opens card modal",
+          await openCardModal(
             page,
             CONVERSATION_CARD_ID,
             CONVERSATION_CARD_TITLE,
           ),
         );
 
-        const conversationChip = "[data-scope-conversation]";
+        const cardModalPrefix = `${CARD_MODAL_SELECTOR} `;
+        const conversationChip = `${cardModalPrefix}[data-scope-conversation]`;
         checker.check(
           "card-conversation-metadata: conversation chip visible",
           await waitForVisible(page, conversationChip),
         );
         const conversationButtonCount = await page
-          .locator("button[data-scope-conversation]")
+          .locator(`${cardModalPrefix}button[data-scope-conversation]`)
           .count();
         checker.check(
           "card-conversation-metadata: conversation chip is not a button",
@@ -348,7 +468,9 @@ export const cardConversationMetadataSuite: BrowserSuite = {
         );
 
         const cardText = await page
-          .locator(`[data-card-id="${CONVERSATION_CARD_ID}"]`)
+          .locator(
+            `${cardModalPrefix}.card-host[data-card-id="${CONVERSATION_CARD_ID}"]`,
+          )
           .first()
           .innerText();
         checker.check(
@@ -361,14 +483,16 @@ export const cardConversationMetadataSuite: BrowserSuite = {
 
         const authorColor = await page.evaluate(() => {
           const author = document.querySelector<HTMLElement>(
-            "[data-card-author]",
+            '[data-detail-modal="card"] [data-card-author]',
           );
           return author === null
             ? ""
             : window.getComputedStyle(author).color;
         });
         const titleColor = await page.evaluate(() => {
-          const title = document.querySelector<HTMLElement>("[data-card-title]");
+          const title = document.querySelector<HTMLElement>(
+            '[data-detail-modal="card"] h2[data-card-title]',
+          );
           return title === null
             ? ""
             : window.getComputedStyle(title).color;
@@ -426,15 +550,15 @@ export const cardConversationMetadataSuite: BrowserSuite = {
         const scopeButtons: Array<{ label: string; selector: string }> = [
           {
             label: "project",
-            selector: `[data-project-chip][data-scope-project="${SEED_IDS.projectCore}"]`,
+            selector: `${cardModalPrefix}[data-project-chip][data-scope-project="${SEED_IDS.projectCore}"]`,
           },
           {
             label: "task",
-            selector: `button[data-scope-task="${SEED_IDS.taskBuild}"]`,
+            selector: `${cardModalPrefix}button[data-scope-task="${SEED_IDS.taskBuild}"]`,
           },
           {
             label: "drone",
-            selector: `button[data-scope-drone="${SEED_IDS.droneRunning}"]`,
+            selector: `${cardModalPrefix}button[data-scope-drone="${SEED_IDS.droneRunning}"]`,
           },
         ];
         for (const { label, selector } of scopeButtons) {
@@ -510,7 +634,9 @@ export const cardConversationMetadataSuite: BrowserSuite = {
         }
 
         await page
-          .locator(`button[data-scope-task="${SEED_IDS.taskBuild}"]`)
+          .locator(
+            `${cardModalPrefix}button[data-scope-task="${SEED_IDS.taskBuild}"]`,
+          )
           .first()
           .click();
         checker.check(
@@ -518,22 +644,39 @@ export const cardConversationMetadataSuite: BrowserSuite = {
           await waitForShellView(page, "tasks"),
         );
         checker.check(
+          "card-conversation-metadata: task chip closes card modal",
+          await waitForCardModalClosed(page),
+        );
+        checker.check(
           "card-conversation-metadata: task chip shows taskBuild detail",
           await waitForDetailTitle(page, SEED_TEXT.taskBuildTitle),
           `expected task detail title ${SEED_TEXT.taskBuildTitle}`,
         );
+        checker.check(
+          "card-conversation-metadata: task modal closes before returning to Cards",
+          await closeTaskModalForRail(page),
+        );
 
-        await page
-          .locator('button[data-shell-destination="cards"]')
-          .first()
-          .click();
+        await page.locator(CARDS_DESTINATION_SELECTOR).first().click();
         checker.check(
           "card-conversation-metadata: rail returns to Cards after task chip",
           await waitForShellView(page, "cards"),
         );
         checker.check(
-          "card-conversation-metadata: card renders after task chip return",
-          await waitForCardTitle(
+          "card-conversation-metadata: card modal closes after task chip return",
+          await closeCardModal(page),
+        );
+        checker.check(
+          "card-conversation-metadata: card row renders after task chip return",
+          await waitForCardRowTitle(
+            page,
+            CONVERSATION_CARD_ID,
+            CONVERSATION_CARD_TITLE,
+          ),
+        );
+        checker.check(
+          "card-conversation-metadata: row reopens modal for drone chip",
+          await openCardModal(
             page,
             CONVERSATION_CARD_ID,
             CONVERSATION_CARD_TITLE,
@@ -541,12 +684,18 @@ export const cardConversationMetadataSuite: BrowserSuite = {
         );
 
         await page
-          .locator(`button[data-scope-drone="${SEED_IDS.droneRunning}"]`)
+          .locator(
+            `${cardModalPrefix}button[data-scope-drone="${SEED_IDS.droneRunning}"]`,
+          )
           .first()
           .click();
         checker.check(
           "card-conversation-metadata: drone chip opens Tasks view",
           await waitForShellView(page, "tasks"),
+        );
+        checker.check(
+          "card-conversation-metadata: drone chip closes card modal",
+          await waitForCardModalClosed(page),
         );
         checker.check(
           "card-conversation-metadata: drone chip activates drones panel",
@@ -568,18 +717,31 @@ export const cardConversationMetadataSuite: BrowserSuite = {
           await waitForDetailTitle(page, SEED_TEXT.taskBlockedTitle),
           `expected task detail title ${SEED_TEXT.taskBlockedTitle}`,
         );
+        checker.check(
+          "card-conversation-metadata: drone task modal closes before returning to Cards",
+          await closeTaskModalForRail(page),
+        );
 
-        await page
-          .locator('button[data-shell-destination="cards"]')
-          .first()
-          .click();
+        await page.locator(CARDS_DESTINATION_SELECTOR).first().click();
         checker.check(
           "card-conversation-metadata: rail returns to Cards after drone chip",
           await waitForShellView(page, "cards"),
         );
         checker.check(
-          "card-conversation-metadata: card renders after drone chip return",
-          await waitForCardTitle(
+          "card-conversation-metadata: card modal closes after drone chip return",
+          await closeCardModal(page),
+        );
+        checker.check(
+          "card-conversation-metadata: card row renders after drone chip return",
+          await waitForCardRowTitle(
+            page,
+            CONVERSATION_CARD_ID,
+            CONVERSATION_CARD_TITLE,
+          ),
+        );
+        checker.check(
+          "card-conversation-metadata: row reopens modal for project chip",
+          await openCardModal(
             page,
             CONVERSATION_CARD_ID,
             CONVERSATION_CARD_TITLE,
@@ -588,13 +750,17 @@ export const cardConversationMetadataSuite: BrowserSuite = {
 
         await page
           .locator(
-            `[data-project-chip][data-scope-project="${SEED_IDS.projectCore}"]`,
+            `${cardModalPrefix}[data-project-chip][data-scope-project="${SEED_IDS.projectCore}"]`,
           )
           .first()
           .click();
         checker.check(
           "card-conversation-metadata: project chip opens Tasks view",
           await waitForShellView(page, "tasks"),
+        );
+        checker.check(
+          "card-conversation-metadata: project chip closes card modal",
+          await waitForCardModalClosed(page),
         );
         const focusCore = await waitForCondition(
           page,

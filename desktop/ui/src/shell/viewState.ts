@@ -1,4 +1,10 @@
-import { orderHistoryCards, orderOpenCards } from "../cards/cardModel";
+import { buildActivityFeed } from "../activity/activityModel";
+import type { ActivityEventRecord } from "../activity/activityWire";
+import {
+  orderHistoryCards,
+  orderOpenCards,
+  reconcileCardSelection,
+} from "../cards/cardModel";
 import {
   SETTINGS_SECTIONS,
   type SettingsSection,
@@ -37,6 +43,10 @@ export interface ConversationViewState {
   pinnedToBottom: boolean;
 }
 
+export interface ActivityViewState {
+  selectedEventId: string | null;
+}
+
 export interface SettingsViewState {
   section: SettingsSection;
 }
@@ -44,6 +54,7 @@ export interface SettingsViewState {
 export interface ShellViewState {
   cards: CardsViewState;
   tasks: TasksViewState;
+  activity: ActivityViewState;
   conversation: ConversationViewState;
   settings: SettingsViewState;
 }
@@ -63,6 +74,10 @@ export const DEFAULT_TASKS_VIEW_STATE: TasksViewState = Object.freeze({
   activeTab: "overview",
 });
 
+export const DEFAULT_ACTIVITY_VIEW_STATE: ActivityViewState = Object.freeze({
+  selectedEventId: null,
+});
+
 export const DEFAULT_CONVERSATION_VIEW_STATE: ConversationViewState =
   Object.freeze({
     scrollTop: 0,
@@ -76,6 +91,7 @@ export const DEFAULT_SETTINGS_VIEW_STATE: SettingsViewState = Object.freeze({
 export const DEFAULT_SHELL_VIEW_STATE: ShellViewState = Object.freeze({
   cards: DEFAULT_CARDS_VIEW_STATE,
   tasks: DEFAULT_TASKS_VIEW_STATE,
+  activity: DEFAULT_ACTIVITY_VIEW_STATE,
   conversation: DEFAULT_CONVERSATION_VIEW_STATE,
   settings: DEFAULT_SETTINGS_VIEW_STATE,
 });
@@ -134,6 +150,7 @@ export function createShellViewState(initial?: {
   return {
     cards: { ...DEFAULT_CARDS_VIEW_STATE },
     tasks: { ...DEFAULT_TASKS_VIEW_STATE },
+    activity: { ...DEFAULT_ACTIVITY_VIEW_STATE },
     conversation: { ...DEFAULT_CONVERSATION_VIEW_STATE },
     settings: { section },
   };
@@ -221,6 +238,23 @@ export function patchTasksViewState(
   return { filter, selectedTaskId, activeTab };
 }
 
+export function patchActivityViewState(
+  state: ActivityViewState,
+  patch: Partial<ActivityViewState>,
+): ActivityViewState {
+  const selectedEventId = normalizeSelectedId(
+    patch.selectedEventId !== undefined
+      ? patch.selectedEventId
+      : state.selectedEventId,
+  );
+
+  if (state.selectedEventId === selectedEventId) {
+    return state;
+  }
+
+  return { selectedEventId };
+}
+
 export function patchConversationViewState(
   state: ConversationViewState,
   patch: Partial<ConversationViewState>,
@@ -271,15 +305,16 @@ export function reconcileCardsViewState(
 ): CardsViewState {
   const openIds = orderOpenCards(cards).map((card) => card.id);
   const historyIds = orderHistoryCards(cards).map((card) => card.id);
-  const openSelectedId =
-    view.openSelectedId !== null && openIds.includes(view.openSelectedId)
-      ? view.openSelectedId
-      : (openIds[0] ?? null);
-  const historySelectedId =
-    view.historySelectedId !== null &&
-    historyIds.includes(view.historySelectedId)
-      ? view.historySelectedId
-      : (historyIds[0] ?? null);
+  const openSelectedId = reconcileCardSelection(
+    openIds,
+    view.openSelectedId,
+    openIds,
+  );
+  const historySelectedId = reconcileCardSelection(
+    historyIds,
+    view.historySelectedId,
+    historyIds,
+  );
   return patchCardsViewState(view, {
     openSelectedId,
     historySelectedId,
@@ -312,9 +347,42 @@ export function reconcileTasksViewState(
   return next;
 }
 
+export function reconcileActivityViewState(
+  view: ActivityViewState,
+  context: {
+    events: readonly ActivityEventRecord[];
+    cards: readonly CardSnapshot[];
+    tasks: readonly TaskRecord[];
+    drones: readonly DroneRecord[];
+    projectFocus: string | null;
+  },
+): ActivityViewState {
+  const selectedEventId = view.selectedEventId;
+  if (selectedEventId === null) {
+    return view;
+  }
+  const feed = buildActivityFeed(
+    context.events,
+    {
+      cards: context.cards,
+      tasks: context.tasks,
+      drones: context.drones,
+    },
+    { projectFocus: context.projectFocus },
+  );
+  const present = feed.days.some((day) =>
+    day.items.some((item) => item.id === selectedEventId),
+  );
+  if (present) {
+    return view;
+  }
+  return patchActivityViewState(view, { selectedEventId: null });
+}
+
 export function reconcileShellViewState(
   view: ShellViewState,
   context: {
+    events: readonly ActivityEventRecord[];
     cards: readonly CardSnapshot[];
     tasks: readonly TaskRecord[];
     drones: readonly DroneRecord[];
@@ -327,12 +395,49 @@ export function reconcileShellViewState(
     drones: context.drones,
     projectFocus: context.projectFocus,
   });
-  if (cards === view.cards && tasks === view.tasks) {
+  const activity = reconcileActivityViewState(view.activity, {
+    events: context.events,
+    cards: context.cards,
+    tasks: context.tasks,
+    drones: context.drones,
+    projectFocus: context.projectFocus,
+  });
+  if (
+    cards === view.cards &&
+    tasks === view.tasks &&
+    activity === view.activity
+  ) {
     return view;
   }
   return {
     cards,
     tasks,
+    activity,
+    conversation: view.conversation,
+    settings: view.settings,
+  };
+}
+
+export function clearModalSelections(view: ShellViewState): ShellViewState {
+  const cards = patchCardsViewState(view.cards, {
+    openSelectedId: null,
+    historySelectedId: null,
+  });
+  const tasks = patchTasksViewState(view.tasks, { selectedTaskId: null });
+  const activity = patchActivityViewState(view.activity, {
+    selectedEventId: null,
+  });
+  if (
+    cards === view.cards &&
+    tasks === view.tasks &&
+    activity === view.activity
+  ) {
+    return view;
+  }
+  return {
+    cards,
+    tasks,
+    activity,
     conversation: view.conversation,
     settings: view.settings,
   };
@@ -347,12 +452,14 @@ export function applyCardNavigationToViewState(
     return patchCardsViewState(view, {
       historyMode: false,
       openSelectedId: cardId,
+      historySelectedId: null,
     });
   }
   if (orderHistoryCards(cards).some((card) => card.id === cardId)) {
     return patchCardsViewState(view, {
       historyMode: true,
       historySelectedId: cardId,
+      openSelectedId: null,
     });
   }
   return view;

@@ -1040,4 +1040,106 @@ describe("buildActivityFeed", () => {
     };
     expect(buildActivityFeed([quietForcedVisible], makeLookups()).itemCount).toBe(0);
   });
+
+  test("derives category, actor, timestamp, project and target labels", () => {
+    const lookups = makeLookups({
+      projects: [{ id: "proj-1", name: "Alpha" }],
+      tasks: [
+        makeTask({
+          id: "task-1",
+          projectId: "proj-1",
+          key: "APP-1",
+          title: "Fix login",
+        }),
+      ],
+      cards: [
+        makeCard({
+          id: "card-1",
+          title: "Renew TLS certificate",
+          projectId: "proj-1",
+        }),
+      ],
+      drones: [makeDrone({ id: "drone-1", taskId: "task-1" })],
+    });
+    const createdAt = localIso(2026, 12, 20, 9, 30);
+    const events = parseAllOk([
+      makeRawEvent({
+        seq: 1,
+        type: "task_created",
+        actor: { kind: "host" },
+        createdAt,
+        refs: { projectId: "proj-1", taskId: "task-1" },
+      }),
+      makeRawEvent({
+        seq: 2,
+        type: "card_created",
+        actor: { kind: "mind" },
+        createdAt,
+        refs: { projectId: "proj-1", cardId: "card-1" },
+      }),
+      makeRawEvent({
+        seq: 3,
+        type: "drone_reported",
+        actor: { kind: "drone" },
+        createdAt,
+        refs: { projectId: "proj-1", droneId: "drone-1" },
+      }),
+      makeRawEvent({
+        seq: 4,
+        type: "turn_cutoff_dismissed",
+        actor: { kind: "other" },
+        createdAt,
+        refs: {},
+      }),
+      makeRawEvent({
+        seq: 5,
+        type: "task_created",
+        createdAt,
+        refs: { projectId: "proj-missing", taskId: "task-1" },
+      }),
+      makeRawEvent({
+        seq: 6,
+        type: "card_withdrawn",
+        createdAt,
+        refs: {},
+      }),
+    ]);
+
+    const result = buildActivityFeed(events, lookups, {
+      locale: "en",
+      now: new Date(2026, 11, 20, 15, 0, 0),
+    });
+    const bySeq = new Map(
+      result.days.flatMap((day) => day.items).map((item) => [item.seq, item]),
+    );
+
+    expect(bySeq.get(1)?.category).toBe("task");
+    expect(bySeq.get(1)?.actorKind).toBe("host");
+    expect(bySeq.get(1)?.exactTimestamp).toBe(
+      `${formatDate(createdAt, "en")} ${formatTime(createdAt, "en")}`,
+    );
+    expect(bySeq.get(1)?.projectLabel).toBe("Alpha");
+    expect(bySeq.get(1)?.targetLabel).toBe("APP-1 Fix login");
+
+    expect(bySeq.get(2)?.category).toBe("card");
+    expect(bySeq.get(2)?.actorKind).toBe("mind");
+    expect(bySeq.get(2)?.targetLabel).toBe("Renew TLS certificate");
+
+    expect(bySeq.get(3)?.category).toBe("drone");
+    expect(bySeq.get(3)?.actorKind).toBe("drone");
+    expect(bySeq.get(3)?.targetLabel).toBe("APP-1 Fix login");
+
+    expect(bySeq.get(4)?.category).toBe("turn");
+    expect(bySeq.get(4)?.actorKind).toBe("other");
+    expect(bySeq.get(4)?.projectLabel).toBeNull();
+    expect(bySeq.get(4)?.targetLabel).toBeNull();
+
+    expect(bySeq.get(5)?.projectLabel).toBe(
+      getMessage("activity.modal.unknownProject"),
+    );
+
+    expect(bySeq.get(6)?.category).toBe("card");
+    expect(bySeq.get(6)?.projectLabel).toBeNull();
+    expect(bySeq.get(6)?.targetLabel).toBeNull();
+  });
 });

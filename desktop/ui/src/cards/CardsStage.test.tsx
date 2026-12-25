@@ -11,7 +11,6 @@ import { formatMessage, getMessage } from "../generated/messages";
 import type { ProjectOption } from "../shell/shellData";
 import type { DroneRecord, TaskRecord } from "../tasks/taskWire";
 import type { CardEvidence, CardMessage } from "./cardWire";
-import { buildCardFindModel } from "./cardFind";
 import {
   planCardAction,
   planCardWithdraw,
@@ -19,7 +18,8 @@ import {
 import { formatReplyTimestamp } from "../lib/format";
 import CardsStage, {
   CardHostChrome,
-  cardsFindIndexResetPatch,
+  cardsBracketKeySelection,
+  cardsCloseSelectionPatch,
   cardsFindQueryPatch,
   cardsFindStepIndex,
   cardsHistoryTogglePatch,
@@ -169,8 +169,8 @@ describe("CardsStage empty state", () => {
   });
 });
 
-describe("CardsStage seeded cards without a data source", () => {
-  test("renders the first open decision oldest-first with host chrome", () => {
+describe("CardsStage rail list without a data source", () => {
+  test("lists open Cards as rail rows without opening a modal", () => {
     const cards: readonly CardSnapshot[] = [
       makeCard({
         id: "note-1",
@@ -219,48 +219,50 @@ describe("CardsStage seeded cards without a data source", () => {
       <CardsStage cards={cards} projects={PROJECTS} isMac={false} />,
     );
 
-    expect(html).toContain('data-card-id="dec-1"');
-    expect(html).toContain("Older decision");
-    expect(html).not.toContain("Newer decision");
-    expect(html).not.toContain("Older note");
-    expect(html).not.toContain("Closed card");
+    expect(html).toContain('data-cards-list=""');
+    expect(html).toContain(
+      `aria-label="${getMessage("cards.list.label")}"`,
+    );
+    const dec1Index = html.indexOf('data-card-id="dec-1"');
+    const dec2Index = html.indexOf('data-card-id="dec-2"');
+    const noteIndex = html.indexOf('data-card-id="note-1"');
+    expect(dec1Index).toBeGreaterThan(-1);
+    expect(dec2Index).toBeGreaterThan(dec1Index);
+    expect(noteIndex).toBeGreaterThan(dec2Index);
+    expect(html).not.toContain('data-card-id="hist-1"');
+    expect(html).not.toContain('data-card-id="hist-2"');
+    expect(html).toContain('data-rail-row=""');
+    expect(html).not.toContain('data-detail-modal="card"');
+    expect(html).not.toContain("card-host");
+    expect(html).not.toContain("data-card-expand");
+    expect(html).not.toContain("data-card-pager");
+    expect(html).not.toContain("data-pager-prev");
+    expect(html).not.toContain("data-pager-next");
+    expect(html).not.toContain("data-pager-position");
+    expect(html).not.toContain("data-card-action");
     expect(html).toContain('data-card-kind="decision"');
-    expect(html).toContain('data-card-chip=""');
     expect(html).toContain(getMessage("cards.kind.decision"));
-    expect(html).toContain(getMessage("speakers.mind"));
-    expect(html).toContain(
-      formatMessage("shell.card.projectChip", { project: "Alpha" }),
-    );
-    expect(html).toContain(
-      formatMessage("cards.pager.position", { current: 1, total: 3 }),
-    );
+    expect(html).toContain(getMessage("cards.row.unread"));
+    expect(html).toContain('data-rail-status="unread"');
+    expect(html).toContain('data-rail-unread="true"');
+    expect(html).toContain('class="rail-row-unread-dot"');
     expect(html).toContain("data-history-toggle");
     expect(html).toContain('aria-pressed="false"');
     expect(html).toContain(getMessage("cards.history.show"));
-    expect(html).toMatch(
-      /<button(?=[^>]*class="card-action card-action-default")(?=[^>]*data-card-action="act-wait")[^>]*>/,
+    expect(html).toContain("data-card-find-open");
+    expect(html).toContain(getMessage("cards.find.open"));
+    expect(html).toContain(
+      '<span class="rail-row-title">Older decision</span>',
     );
-    expect(html).toMatch(
-      /<button(?=[^>]*class="card-action card-action-danger")(?=[^>]*data-card-action="act-retry")(?=[^>]*data-action-effect="retry_turn")[^>]*>/,
-    );
-    expect(html).toContain('data-action-effect="reply"');
-    expect(html).toContain("data-reply-input");
-    expect(html).toContain("data-reply-submit");
-    expect(html).toMatch(
-      /<button(?=[^>]*data-reply-submit="")(?=[^>]*disabled="")[^>]*>/,
-    );
-    expect(html).toContain(getMessage("cards.replies.heading"));
-    expect(html).toContain(getMessage("cards.replies.submit"));
-    expect(html).toContain("data-card-withdraw");
-    expect(html).toContain(getMessage("cards.action.withdraw"));
   });
 
-  test("derives the Note chip only from an empty action list", () => {
+  test("derives the Note chip and read Open status from the Card", () => {
     const note = makeCard({
       id: "note-2",
       title: "A quiet note",
       author: CardAuthor.Drone,
       actions: [],
+      readAt: "2026-12-16T11:00:00.000Z",
     });
     const html = renderToStaticMarkup(
       <CardsStage cards={[note]} projects={PROJECTS} isMac={false} />,
@@ -269,21 +271,58 @@ describe("CardsStage seeded cards without a data source", () => {
     expect(html).toContain('data-card-kind="note"');
     expect(html).toContain(getMessage("cards.kind.note"));
     expect(html).not.toContain('data-card-kind="decision"');
-    expect(html).toContain(getMessage("speakers.drone"));
-    expect(html).toContain(
-      formatMessage("cards.pager.position", { current: 1, total: 1 }),
+    expect(html).toContain(getMessage("cards.status.open"));
+    expect(html).toContain('data-rail-status="open"');
+    expect(html).not.toContain('data-rail-unread="true"');
+    expect(html).not.toContain("data-card-pager");
+    expect(html).not.toContain("data-detail-modal");
+  });
+
+  test("renders history rows with Answered and Withdrawn status chips", () => {
+    const cards: readonly CardSnapshot[] = [
+      makeCard({
+        id: "hist-1",
+        title: "Closed card",
+        status: CardStatus.Answered,
+        answeredAt: "2026-12-16T12:00:00.000Z",
+      }),
+      makeCard({
+        id: "hist-2",
+        title: "Withdrawn card",
+        status: CardStatus.Withdrawn,
+        withdrawnAt: "2026-12-16T13:00:00.000Z",
+      }),
+    ];
+    const html = renderToStaticMarkup(
+      <CardsStage
+        cards={cards}
+        projects={PROJECTS}
+        isMac={false}
+        viewState={{
+          historyMode: true,
+          openSelectedId: null,
+          historySelectedId: null,
+          findOpen: false,
+          findQuery: "",
+          findIndex: 0,
+        }}
+      />,
     );
+
+    expect(html).toContain('data-card-history="true"');
+    expect(html).toContain(getMessage("cards.status.answered"));
+    expect(html).toContain('data-rail-status="answered"');
+    expect(html).toContain(getMessage("cards.status.withdrawn"));
+    expect(html).toContain('data-rail-status="withdrawn"');
     expect(html).toMatch(
-      /<button(?=[^>]*data-pager-prev="")(?=[^>]*disabled="")[^>]*>/,
+      /<button(?=[^>]*data-history-toggle="")(?=[^>]*aria-pressed="true")[^>]*>/,
     );
-    expect(html).toMatch(
-      /<button(?=[^>]*data-pager-next="")(?=[^>]*disabled="")[^>]*>/,
-    );
+    expect(html).not.toContain("data-detail-modal");
   });
 });
 
 describe("CardsStage initial card selection", () => {
-  test("selects a later open card matched by initialCardId", () => {
+  test("opens a later open card matched by initialCardId in the detail modal", () => {
     const cards: readonly CardSnapshot[] = [
       makeCard({
         id: "open-1",
@@ -306,12 +345,26 @@ describe("CardsStage initial card selection", () => {
       />,
     );
 
-    expect(html).toContain('data-card-id="open-2"');
-    expect(html).toContain("Second open");
-    expect(html).not.toContain("First open");
-    expect(html).toContain(
-      formatMessage("cards.pager.position", { current: 2, total: 2 }),
+    expect(html).toContain('data-cards-list=""');
+    expect(html).toMatch(
+      /<button(?=[^>]*data-card-id="open-1")(?=[^>]*data-card-row="")[^>]*>/,
     );
+    expect(html).toMatch(
+      /<button(?=[^>]*data-card-id="open-2")(?=[^>]*data-rail-current="true")[^>]*>/,
+    );
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('aria-modal="true"');
+    expect(html).toContain('data-detail-modal="card"');
+    expect(html).toContain('aria-labelledby="card-title-open-2"');
+    expect(html).toContain(
+      '<h2 id="card-title-open-2" class="card-title" data-card-title="">Second open</h2>',
+    );
+    expect(html).toContain(getMessage("cards.modal.close"));
+    expect(html).toContain('data-detail-modal-close=""');
+    expect(html).toContain('data-card-footer=""');
+    expect(html).toContain("data-card-withdraw");
+    expect(html).not.toContain("data-card-pager");
+    expect(html).not.toContain("data-card-expand");
     expect(html).toContain('aria-pressed="false"');
     expect(html).toContain(getMessage("cards.history.show"));
   });
@@ -340,10 +393,17 @@ describe("CardsStage initial card selection", () => {
       />,
     );
 
+    expect(html).not.toContain('data-card-id="open-1"');
     expect(html).toContain('data-card-id="hist-2"');
     expect(html).toContain('data-card-history="true"');
-    expect(html).toContain("Closed target");
-    expect(html).not.toContain("Open card");
+    expect(html).toContain(
+      '<h2 id="card-title-hist-2" class="card-title" data-card-title="">Closed target</h2>',
+    );
+    expect(html).toContain('aria-labelledby="card-title-hist-2"');
+    expect(html).not.toContain('data-detail-modal-footer=""');
+    expect(html).not.toContain('data-card-footer=""');
+    expect(html).not.toContain("data-card-action");
+    expect(html).not.toContain("data-card-withdraw");
     expect(html).toMatch(
       /<button(?=[^>]*data-history-toggle="")(?=[^>]*aria-pressed="true")[^>]*>/,
     );
@@ -374,8 +434,11 @@ describe("CardsStage initial card selection", () => {
       />,
     );
 
-    expect(html).toContain('data-card-id="open-2"');
-    expect(html).not.toContain("First open");
+    expect(html).toContain('data-card-id="open-1"');
+    expect(html).toContain('aria-labelledby="card-title-open-2"');
+    expect(html).toContain(
+      '<h2 id="card-title-open-2" class="card-title" data-card-title="">Second open</h2>',
+    );
   });
 });
 
@@ -399,6 +462,21 @@ describe("CardsStage controlled view state", () => {
     }),
   ];
 
+  const historyCards: readonly CardSnapshot[] = [
+    makeCard({
+      id: "hist-1",
+      title: "Closed card",
+      status: CardStatus.Answered,
+      answeredAt: "2026-12-16T12:00:00.000Z",
+    }),
+    makeCard({
+      id: "hist-2",
+      title: "Withdrawn card",
+      status: CardStatus.Withdrawn,
+      withdrawnAt: "2026-12-16T13:00:00.000Z",
+    }),
+  ];
+
   test("renders the controlled open selection without initialCardId", () => {
     const html = renderToStaticMarkup(
       <CardsStage
@@ -416,13 +494,20 @@ describe("CardsStage controlled view state", () => {
       />,
     );
 
-    expect(html).toContain('data-card-id="open-2"');
-    expect(html).toContain("Second open");
-    expect(html).not.toContain("First open");
-    expect(html).not.toContain("Closed card");
-    expect(html).toContain(
-      formatMessage("cards.pager.position", { current: 2, total: 2 }),
+    expect(html).toMatch(
+      /<button(?=[^>]*data-card-id="open-1")(?=[^>]*data-card-row="")[^>]*>/,
     );
+    expect(html).toMatch(
+      /<button(?=[^>]*data-card-id="open-2")(?=[^>]*data-rail-current="true")[^>]*>/,
+    );
+    expect(html).not.toContain('data-card-id="hist-1"');
+    expect(html).toContain('aria-labelledby="card-title-open-2"');
+    expect(html).toContain(
+      '<h2 id="card-title-open-2" class="card-title" data-card-title="">Second open</h2>',
+    );
+    expect(html).toContain('data-card-footer=""');
+    expect(html).toContain("data-card-withdraw");
+    expect(html).not.toContain("data-card-pager");
   });
 
   test("renders the controlled history selection and history mode without initialCardId", () => {
@@ -444,8 +529,15 @@ describe("CardsStage controlled view state", () => {
 
     expect(html).toContain('data-card-id="hist-1"');
     expect(html).toContain('data-card-history="true"');
-    expect(html).toContain("Closed card");
-    expect(html).not.toContain("Second open");
+    expect(html).not.toContain('data-card-id="open-1"');
+    expect(html).not.toContain('data-card-id="open-2"');
+    expect(html).toContain('aria-labelledby="card-title-hist-1"');
+    expect(html).toContain(
+      '<h2 id="card-title-hist-1" class="card-title" data-card-title="">Closed card</h2>',
+    );
+    expect(html).not.toContain('data-detail-modal-footer=""');
+    expect(html).not.toContain('data-card-footer=""');
+    expect(html).not.toContain("data-card-action");
     expect(html).toMatch(
       /<button(?=[^>]*data-history-toggle="")(?=[^>]*aria-pressed="true")[^>]*>/,
     );
@@ -470,12 +562,14 @@ describe("CardsStage controlled view state", () => {
       />,
     );
 
-    expect(html).toContain('data-card-id="open-1"');
-    expect(html).toContain("First open");
-    expect(html).not.toContain("Second open");
+    expect(html).toContain('aria-labelledby="card-title-open-1"');
+    expect(html).not.toContain('aria-labelledby="card-title-open-2"');
+    expect(html).toMatch(
+      /<button(?=[^>]*data-card-id="open-1")(?=[^>]*data-rail-current="true")[^>]*>/,
+    );
   });
 
-  test("renders controlled find state and query", () => {
+  test("renders controlled find state filtered by title with clamped count", () => {
     const html = renderToStaticMarkup(
       <CardsStage
         cards={cards}
@@ -486,21 +580,210 @@ describe("CardsStage controlled view state", () => {
           openSelectedId: "open-1",
           historySelectedId: null,
           findOpen: true,
-          findQuery: "alpha",
-          findIndex: 1,
+          findQuery: "Second",
+          findIndex: 5,
         }}
       />,
     );
 
     expect(html).toContain('data-card-find=""');
+    const searchTag = html.match(
+      /<div(?=[^>]*role="search")[^>]*>/,
+    )?.[0];
+    expect(searchTag).toBeDefined();
+    expect(searchTag).toContain(
+      `aria-label="${getMessage("cards.find.label")}"`,
+    );
     const inputTag = html.match(
       /<input(?=[^>]*data-card-find-input="")[^>]*>/,
     )?.[0];
     expect(inputTag).toBeDefined();
-    expect(inputTag).toContain('value="alpha"');
+    expect(inputTag).toContain('value="Second"');
+    expect(inputTag).toContain(
+      `placeholder="${getMessage("cards.find.placeholder")}"`,
+    );
+    expect(html).toMatch(
+      /<button(?=[^>]*data-card-id="open-2")(?=[^>]*data-find-current="")[^>]*>/,
+    );
+    expect(html).not.toMatch(
+      /<button(?=[^>]*data-card-row="")(?=[^>]*data-card-id="open-1")[^>]*>/,
+    );
+    expect(html).toContain(
+      formatMessage("cards.find.count", { current: 1, total: 1 }),
+    );
   });
 
-  test("computes expected patches for history toggle, pager, and find callbacks", () => {
+  test("renders the selected open rail row as current with the detail modal open", () => {
+    const html = renderToStaticMarkup(
+      <CardsStage
+        cards={cards}
+        projects={PROJECTS}
+        isMac={false}
+        viewState={{
+          historyMode: false,
+          openSelectedId: "open-2",
+          historySelectedId: null,
+          findOpen: false,
+          findQuery: "",
+          findIndex: 0,
+        }}
+      />,
+    );
+
+    expect(html).toMatch(
+      /<button(?=[^>]*data-card-id="open-2")(?=[^>]*aria-current="true")[^>]*>/,
+    );
+    expect(html).toContain('data-detail-modal="card"');
+    expect(html).toContain('aria-labelledby="card-title-open-2"');
+    expect(html).toContain(
+      '<h2 id="card-title-open-2" class="card-title" data-card-title="">Second open</h2>',
+    );
+  });
+
+  test("renders the selected history rail row and modal without unread markers", () => {
+    const html = renderToStaticMarkup(
+      <CardsStage
+        cards={historyCards}
+        projects={PROJECTS}
+        isMac={false}
+        viewState={{
+          historyMode: true,
+          openSelectedId: null,
+          historySelectedId: "hist-1",
+          findOpen: false,
+          findQuery: "",
+          findIndex: 0,
+        }}
+      />,
+    );
+
+    expect(html).toMatch(
+      /<button(?=[^>]*data-card-id="hist-1")(?=[^>]*aria-current="true")(?=[^>]*data-card-history="true")[^>]*>/,
+    );
+    expect(html).toContain('data-detail-modal="card"');
+    expect(html).toContain('aria-labelledby="card-title-hist-1"');
+    expect(html).toContain(getMessage("cards.status.answered"));
+    expect(html).toContain('data-rail-status="answered"');
+    expect(html).toContain(getMessage("cards.status.withdrawn"));
+    expect(html).toContain('data-rail-status="withdrawn"');
+    expect(html).not.toContain("data-rail-unread");
+    expect(html).not.toContain('data-rail-status="unread"');
+  });
+
+  test("filters history rows with controlled find query and clamped index", () => {
+    const html = renderToStaticMarkup(
+      <CardsStage
+        cards={historyCards}
+        projects={PROJECTS}
+        isMac={false}
+        viewState={{
+          historyMode: true,
+          openSelectedId: null,
+          historySelectedId: null,
+          findOpen: true,
+          findQuery: "Closed",
+          findIndex: 5,
+        }}
+      />,
+    );
+
+    expect(html).toMatch(
+      /<button(?=[^>]*data-card-id="hist-1")(?=[^>]*data-find-current="")[^>]*>/,
+    );
+    expect(html).not.toMatch(
+      /<button(?=[^>]*data-card-id="hist-2")[^>]*>/,
+    );
+    expect(html).toContain(
+      formatMessage("cards.find.count", { current: 1, total: 1 }),
+    );
+  });
+
+  test("filters rail rows by metadata and reports no matches", () => {
+    const metaCards: readonly CardSnapshot[] = [
+      makeCard({
+        id: "meta-1",
+        title: "Parser card",
+        author: CardAuthor.Mind,
+        createdAt: "2026-12-15T09:00:00.000Z",
+      }),
+      makeCard({
+        id: "meta-2",
+        title: "Other card",
+        author: CardAuthor.Drone,
+        createdAt: "2026-12-16T09:00:00.000Z",
+      }),
+    ];
+    const matched = renderToStaticMarkup(
+      <CardsStage
+        cards={metaCards}
+        projects={PROJECTS}
+        isMac={false}
+        viewState={{
+          historyMode: false,
+          openSelectedId: null,
+          historySelectedId: null,
+          findOpen: true,
+          findQuery: getMessage("speakers.mind"),
+          findIndex: 0,
+        }}
+      />,
+    );
+    expect(matched).toMatch(
+      /<button(?=[^>]*data-card-id="meta-1")(?=[^>]*data-find-current="")[^>]*>/,
+    );
+    expect(matched).not.toMatch(
+      /<button(?=[^>]*data-card-row="")(?=[^>]*data-card-id="meta-2")[^>]*>/,
+    );
+
+    const missing = renderToStaticMarkup(
+      <CardsStage
+        cards={metaCards}
+        projects={PROJECTS}
+        isMac={false}
+        viewState={{
+          historyMode: false,
+          openSelectedId: null,
+          historySelectedId: null,
+          findOpen: true,
+          findQuery: "zzz",
+          findIndex: 0,
+        }}
+      />,
+    );
+    expect(missing).toContain(getMessage("cards.find.none"));
+    expect(missing).not.toContain('data-rail-row=""');
+  });
+
+  test("renders empty-query find count without filtering rows", () => {
+    const html = renderToStaticMarkup(
+      <CardsStage
+        cards={cards}
+        projects={PROJECTS}
+        isMac={false}
+        viewState={{
+          historyMode: false,
+          openSelectedId: null,
+          historySelectedId: null,
+          findOpen: true,
+          findQuery: "",
+          findIndex: 0,
+        }}
+      />,
+    );
+
+    expect(html).toContain(
+      formatMessage("cards.find.count", { current: 0, total: 0 }),
+    );
+    expect(html).not.toContain('data-find-current=""');
+    expect(html).toMatch(
+      /<button(?=[^>]*data-card-id="open-1")(?=[^>]*data-card-row="")[^>]*>/,
+    );
+    expect(html).toMatch(
+      /<button(?=[^>]*data-card-id="open-2")(?=[^>]*data-card-row="")[^>]*>/,
+    );
+  });
+
+  test("computes selection, close, and find patches", () => {
     expect(cardsHistoryTogglePatch({ historyMode: false })).toEqual({
       historyMode: true,
     });
@@ -513,6 +796,18 @@ describe("CardsStage controlled view state", () => {
     expect(cardsSelectionPatch(true, "hist-1")).toEqual({
       historySelectedId: "hist-1",
     });
+    expect(cardsSelectionPatch(false, null)).toEqual({
+      openSelectedId: null,
+    });
+    expect(cardsSelectionPatch(true, null)).toEqual({
+      historySelectedId: null,
+    });
+    expect(cardsCloseSelectionPatch(false)).toEqual({
+      openSelectedId: null,
+    });
+    expect(cardsCloseSelectionPatch(true)).toEqual({
+      historySelectedId: null,
+    });
     expect(cardsFindQueryPatch("beta")).toEqual({
       findQuery: "beta",
       findIndex: 0,
@@ -524,39 +819,29 @@ describe("CardsStage controlled view state", () => {
     expect(cardsFindStepIndex(1, 0, 1)).toBe(0);
   });
 
-  test("preserves find index on mount and initial revision load", () => {
-    expect(
-      cardsFindIndexResetPatch({
-        previousActiveId: "open-1",
-        activeId: "open-1",
-        previousRevisionId: null,
-        revisionId: "rev-1",
-      }),
-    ).toBeNull();
-    expect(
-      cardsFindIndexResetPatch({
-        previousActiveId: "open-1",
-        activeId: "open-1",
-        previousRevisionId: "rev-1",
-        revisionId: "rev-1",
-      }),
-    ).toBeNull();
-    expect(
-      cardsFindIndexResetPatch({
-        previousActiveId: "open-1",
-        activeId: "open-1",
-        previousRevisionId: "rev-1",
-        revisionId: "rev-2",
-      }),
-    ).toEqual({ findIndex: 0 });
-    expect(
-      cardsFindIndexResetPatch({
-        previousActiveId: "open-1",
-        activeId: "open-2",
-        previousRevisionId: "rev-1",
-        revisionId: "rev-1",
-      }),
-    ).toEqual({ findIndex: 0 });
+  test("resolves bracket key selection for open-like and history-like lists", () => {
+    const openIds = ["open-1", "open-2", "open-3"];
+    expect(cardsBracketKeySelection(openIds, null, 1)).toBe("open-1");
+    expect(cardsBracketKeySelection(openIds, null, -1)).toBe("open-3");
+    expect(cardsBracketKeySelection(openIds, "open-1", 1)).toBe("open-2");
+    expect(cardsBracketKeySelection(openIds, "open-2", -1)).toBe("open-1");
+    expect(cardsBracketKeySelection(openIds, "open-3", 1)).toBeNull();
+    expect(cardsBracketKeySelection(openIds, "open-1", -1)).toBeNull();
+
+    const historyIds = ["hist-1", "hist-2"];
+    expect(cardsBracketKeySelection(historyIds, null, 1)).toBe("hist-1");
+    expect(cardsBracketKeySelection(historyIds, null, -1)).toBe("hist-2");
+    expect(cardsBracketKeySelection(historyIds, "hist-1", 1)).toBe("hist-2");
+    expect(cardsBracketKeySelection(historyIds, "hist-2", -1)).toBe("hist-1");
+    expect(cardsBracketKeySelection(historyIds, "hist-2", 1)).toBeNull();
+    expect(cardsBracketKeySelection(historyIds, "hist-1", -1)).toBeNull();
+
+    expect(cardsBracketKeySelection([], null, 1)).toBeNull();
+    expect(cardsBracketKeySelection([], "open-1", -1)).toBeNull();
+    expect(cardsBracketKeySelection(["only"], null, 1)).toBe("only");
+    expect(cardsBracketKeySelection(["only"], null, -1)).toBe("only");
+    expect(cardsBracketKeySelection(["only"], "only", 1)).toBeNull();
+    expect(cardsBracketKeySelection(["only"], "only", -1)).toBeNull();
   });
 
   test("reconciles conflicting invalid selection with neighbor preservation", () => {
@@ -576,7 +861,14 @@ describe("CardsStage controlled view state", () => {
       />,
     );
 
-    expect(html).toContain('data-card-id="open-1"');
+    expect(html).not.toContain('data-detail-modal="card"');
+    expect(html).not.toContain("card-host");
+    expect(html).toMatch(
+      /<button(?=[^>]*data-card-id="open-1")(?=[^>]*data-card-row="")[^>]*>/,
+    );
+    expect(html).toMatch(
+      /<button(?=[^>]*data-card-id="open-2")(?=[^>]*data-card-row="")[^>]*>/,
+    );
     expect(
       reconcileCardsViewSelectionPatch(
         "missing",
@@ -622,6 +914,7 @@ describe("CardHostChrome evidence rendering", () => {
     });
     const html = renderToStaticMarkup(
       <CardHostChrome
+        onClose={() => {}}
         card={card}
         kind="decision"
         revisionId="rev-1"
@@ -630,7 +923,6 @@ describe("CardHostChrome evidence rendering", () => {
         messages={[]}
         projects={PROJECTS}
         historyMode={false}
-        pager={{ current: 1, total: 2, canPrev: true, canNext: true }}
         artifactUrls={{
           "pic-before": "blob:before",
           "pic-after": "blob:after",
@@ -638,7 +930,15 @@ describe("CardHostChrome evidence rendering", () => {
       />,
     );
 
-    const titleIndex = html.indexOf('<h2 class="card-title"');
+    expect(html).toContain('data-detail-modal="card"');
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('aria-modal="true"');
+    expect(html).toContain('aria-labelledby="card-title-dec-1"');
+    expect(html).toContain(getMessage("cards.modal.close"));
+    expect(html).not.toContain("data-card-pager");
+    const titleIndex = html.indexOf(
+      '<h2 id="card-title-dec-1" class="card-title"',
+    );
     const sectionIndex = html.indexOf('<h3 class="card-section-heading">');
     const subheadingIndex = html.indexOf('<h3 class="card-subheading">');
     expect(titleIndex).toBeGreaterThan(-1);
@@ -693,9 +993,14 @@ describe("CardHostChrome evidence rendering", () => {
       formatMessage("cards.body.version", { number: 4 }),
     );
     expect(html).toContain("data-card-frame");
+    expect(html).toContain('data-frame-surface="cover"');
     expect(html).not.toContain("Body text with https://example.com/guide");
-    expect(html).toContain("data-card-expand");
-    expect(html).toContain("data-card-id=\"dec-1\"");
+    expect(html).not.toContain("data-card-expand");
+    expect(html).not.toContain("data-expanded-body");
+    expect(html).not.toContain("data-card-find");
+    expect(html).toContain('data-card-id="dec-1"');
+    expect(html).toContain('data-card-footer=""');
+    expect(html).toContain('data-card-action="act-ok"');
   });
 });
 
@@ -724,6 +1029,7 @@ describe("CardHostChrome replies and history", () => {
     ];
     const html = renderToStaticMarkup(
       <CardHostChrome
+        onClose={() => {}}
         card={card}
         messages={messages}
         replyDraft=""
@@ -766,6 +1072,7 @@ describe("CardHostChrome replies and history", () => {
     ];
     const html = renderToStaticMarkup(
       <CardHostChrome
+        onClose={() => {}}
         card={card}
         messages={messages}
         replyDraft=""
@@ -797,6 +1104,7 @@ describe("CardHostChrome replies and history", () => {
     ];
     const html = renderToStaticMarkup(
       <CardHostChrome
+        onClose={() => {}}
         card={card}
         historyMode={true}
         revisionId="rev-1"
@@ -804,10 +1112,12 @@ describe("CardHostChrome replies and history", () => {
         revision={makeRevision({ cardId: "hist-1" })}
         messages={messages}
         projects={PROJECTS}
-        pager={{ current: 1, total: 1, canPrev: false, canNext: false }}
       />,
     );
 
+    expect(html).toContain('data-detail-modal="card"');
+    expect(html).toContain('data-card-history="true"');
+    expect(html).toContain('aria-labelledby="card-title-hist-1"');
     expect(html).toContain(getMessage("cards.status.answered"));
     expect(html).toContain('data-card-status="answered"');
     expect(html).toContain(
@@ -816,7 +1126,8 @@ describe("CardHostChrome replies and history", () => {
     expect(html).toContain("Updated the parser");
     expect(html).toContain("Closed thread reply");
     expect(html).toContain(getMessage("speakers.host"));
-    expect(html).toContain(getMessage("cards.history.hide"));
+    expect(html).not.toContain('data-detail-modal-footer=""');
+    expect(html).not.toContain('data-card-footer=""');
     expect(html).not.toContain("data-card-action");
     expect(html).not.toContain("Archived action");
     expect(html).not.toContain("data-card-withdraw");
@@ -831,11 +1142,12 @@ describe("CardHostChrome replies and history", () => {
       withdrawnAt: "2026-12-16T13:00:00.000Z",
     });
     const html = renderToStaticMarkup(
-      <CardHostChrome card={card} historyMode={true} />,
+      <CardHostChrome card={card} historyMode={true} onClose={() => {}} />,
     );
 
     expect(html).toContain('data-card-status="withdrawn"');
     expect(html).toContain(getMessage("cards.status.withdrawn"));
+    expect(html).not.toContain('data-detail-modal-footer=""');
     expect(html).not.toContain("data-card-action");
     expect(html).not.toContain("data-card-withdraw");
   });
@@ -890,6 +1202,7 @@ describe("stale rendered revision refusal", () => {
     });
     const html = renderToStaticMarkup(
       <CardHostChrome
+        onClose={() => {}}
         card={card}
         revisionId="rev-1"
         refusalReason="stale_revision"
@@ -899,53 +1212,39 @@ describe("stale rendered revision refusal", () => {
     expect(html).toContain('role="alert"');
     expect(html).toContain('data-action-refusal="stale_revision"');
     expect(html).toContain(getMessage("cards.action.stale"));
+    expect(html).toContain('data-detail-modal-footer=""');
+    expect(html).toContain('data-card-footer=""');
   });
 });
 
-describe("CardHostChrome find and expand display", () => {
-  test("keeps host find counts and renders inline and expanded bodies in frames", () => {
+describe("CardHostChrome modal detail", () => {
+  test("renders the Card in a labelled DetailModal with a cover body frame", () => {
     const card = makeCard({ id: "dec-1", title: "Searchable card" });
     const body = "alpha beta gamma beta";
-    const matches = buildCardFindModel({
-      card,
-      body,
-      evidence: null,
-      messages: [],
-      query: "beta",
-    }).matches;
     const html = renderToStaticMarkup(
       <CardHostChrome
+        onClose={() => {}}
         card={card}
         revision={makeRevision({ body })}
-        find={{
-          open: true,
-          query: "beta",
-          matches,
-          currentIndex: 1,
-        }}
-        expanded={true}
       />,
     );
 
-    expect(html).toContain('data-card-find=""');
-    const searchTag = html.match(
-      /<div(?=[^>]*role="search")[^>]*>/,
-    )?.[0];
-    expect(searchTag).toBeDefined();
-    expect(searchTag).toContain(
-      `aria-label="${getMessage("cards.find.label")}"`,
-    );
-    expect(html).toContain('data-card-find-input=""');
-    expect(matches).toHaveLength(2);
+    expect(html).toContain('data-detail-modal="card"');
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('aria-modal="true"');
+    expect(html).toContain('aria-labelledby="card-title-dec-1"');
     expect(html).toContain(
-      formatMessage("cards.find.count", {
-        current: 2,
-        total: matches.length,
-      }),
+      '<h2 id="card-title-dec-1" class="card-title" data-card-title="">Searchable card</h2>',
     );
-    expect(html).toContain('data-find-count=""');
+    expect(html).toContain(getMessage("cards.modal.close"));
+    expect(html).toContain('data-detail-modal-close=""');
+    expect(html).not.toContain("data-card-pager");
+    expect(html).not.toContain("data-card-expand");
+    expect(html).not.toContain("data-expanded-body");
+    expect(html).not.toContain("data-card-find");
+    expect(html).not.toContain("data-find-count");
     expect(html).not.toContain('class="card-find-match"');
-    expect(html).not.toContain('data-find-current=""');
+    expect(html).not.toContain("data-find-current");
     expect(html).not.toContain(body);
 
     const bodyStart = html.indexOf('data-card-body=""');
@@ -955,24 +1254,12 @@ describe("CardHostChrome find and expand display", () => {
       html.indexOf("</section>", bodyStart),
     );
     expect(bodySection).toContain("data-card-frame");
+    expect(bodySection).toContain('data-frame-surface="cover"');
     expect(bodySection).toContain(getMessage("cards.body.frameTitle"));
     expect(bodySection).not.toContain(body);
-
-    expect(html).toContain('data-expanded-body=""');
-    expect(html).toContain('<h2 class="card-overlay-title">');
-    expect(html).toContain('role="dialog"');
-    expect(html).toContain('aria-modal="true"');
-    expect(html).toContain(getMessage("cards.expanded.title"));
-    expect(html).toContain(getMessage("cards.expand.close"));
-    expect(html).not.toContain('<pre class="card-expanded-text">');
-    const expandedOverlay = html.slice(html.indexOf('data-expanded-body=""'));
-    expect(expandedOverlay).toContain("data-card-frame");
-    expect(expandedOverlay).toContain('data-frame-vehicle="srcdoc"');
-    expect(expandedOverlay).toContain(getMessage("cards.expanded.title"));
-    expect(expandedOverlay).not.toContain(body);
   });
 
-  test("pins the inline decision footer into the expanded overlay", () => {
+  test("pins the open card decision footer in the DetailModal footer", () => {
     const card = makeCard({
       id: "dec-1",
       title: "Footer card",
@@ -988,47 +1275,40 @@ describe("CardHostChrome find and expand display", () => {
     });
     const html = renderToStaticMarkup(
       <CardHostChrome
+        onClose={() => {}}
         card={card}
         revision={makeRevision()}
-        expanded={true}
         onAction={() => {}}
         onWithdraw={() => {}}
       />,
     );
 
-    const inlineStart = html.indexOf('<footer class="card-footer">');
-    expect(inlineStart).toBeGreaterThan(-1);
-    const inlineInner = html.slice(
-      html.indexOf(">", inlineStart) + 1,
-      html.indexOf("</footer>", inlineStart),
-    );
-    const expandedStart = html.indexOf('data-expanded-footer=""');
-    expect(expandedStart).toBeGreaterThan(-1);
-    const bodyStart = html.indexOf('class="card-expanded-body"');
-    expect(bodyStart).toBeGreaterThan(-1);
-    expect(expandedStart).toBeGreaterThan(bodyStart);
+    const modalFooterStart = html.indexOf('data-detail-modal-footer=""');
+    expect(modalFooterStart).toBeGreaterThan(-1);
     expect(html).toContain(
-      '<footer class="card-footer card-expanded-footer" data-expanded-footer="">',
+      '<footer class="card-footer" data-card-footer="">',
     );
-
-    const expandedFooterStart = html.lastIndexOf("<footer", expandedStart);
-    expect(expandedFooterStart).toBeGreaterThan(bodyStart);
-    const expandedInner = html.slice(
-      html.indexOf(">", expandedFooterStart) + 1,
-      html.indexOf("</footer>", expandedFooterStart),
+    const footerStart = html.indexOf(
+      '<footer class="card-footer" data-card-footer="">',
     );
-    expect(expandedInner).toBe(inlineInner);
-    expect(expandedInner).toContain('data-card-action="act-approve"');
-    expect(expandedInner).toContain('data-action-effect="reply"');
-    expect(expandedInner).toContain("Approve");
-    expect(expandedInner).toContain('data-card-action="act-retry"');
-    expect(expandedInner).toContain('data-action-effect="retry_turn"');
-    expect(expandedInner).toContain("Retry turn");
-    expect(expandedInner).toContain('data-card-withdraw=""');
-    expect(expandedInner).toContain(getMessage("cards.action.withdraw"));
+    expect(footerStart).toBeGreaterThan(modalFooterStart);
+    const footerInner = html.slice(
+      html.indexOf(">", footerStart) + 1,
+      html.indexOf("</footer>", footerStart),
+    );
+    expect(footerInner).toContain('data-card-action="act-approve"');
+    expect(footerInner).toContain('data-action-effect="reply"');
+    expect(footerInner).toContain("Approve");
+    expect(footerInner).toContain('data-card-action="act-retry"');
+    expect(footerInner).toContain('data-action-effect="retry_turn"');
+    expect(footerInner).toContain("Retry turn");
+    expect(footerInner).toContain('data-card-withdraw=""');
+    expect(footerInner).toContain(getMessage("cards.action.withdraw"));
+    expect(html.match(/data-card-footer=""/g)?.length).toBe(1);
+    expect(html).not.toContain("data-expanded-footer");
   });
 
-  test("mirrors refusal and action errors in the expanded footer", () => {
+  test("renders refusal and action errors in the modal footer", () => {
     const card = makeCard({
       id: "dec-1",
       title: "Refused card",
@@ -1037,17 +1317,19 @@ describe("CardHostChrome find and expand display", () => {
 
     const staleHtml = renderToStaticMarkup(
       <CardHostChrome
+        onClose={() => {}}
         card={card}
         revision={makeRevision()}
-        expanded={true}
         refusalReason="stale_revision"
       />,
     );
-    const staleStart = staleHtml.indexOf('data-expanded-footer=""');
+    const staleStart = staleHtml.indexOf('data-detail-modal-footer=""');
     expect(staleStart).toBeGreaterThan(-1);
+    const staleFooterStart = staleHtml.indexOf("<footer", staleStart);
+    expect(staleFooterStart).toBeGreaterThan(staleStart);
     const staleFooter = staleHtml.slice(
-      staleHtml.lastIndexOf("<footer", staleStart),
-      staleHtml.indexOf("</footer>", staleStart),
+      staleFooterStart,
+      staleHtml.indexOf("</footer>", staleFooterStart),
     );
     expect(staleFooter).toContain('role="alert"');
     expect(staleFooter).toContain('data-action-refusal="stale_revision"');
@@ -1055,18 +1337,23 @@ describe("CardHostChrome find and expand display", () => {
 
     const genericRefusalHtml = renderToStaticMarkup(
       <CardHostChrome
+        onClose={() => {}}
         card={card}
         revision={makeRevision()}
-        expanded={true}
         refusalReason="action_missing"
       />,
     );
     const genericStart = genericRefusalHtml.indexOf(
-      'data-expanded-footer=""',
+      'data-detail-modal-footer=""',
     );
+    const genericFooterStart = genericRefusalHtml.indexOf(
+      "<footer",
+      genericStart,
+    );
+    expect(genericFooterStart).toBeGreaterThan(genericStart);
     const genericFooter = genericRefusalHtml.slice(
-      genericRefusalHtml.lastIndexOf("<footer", genericStart),
-      genericRefusalHtml.indexOf("</footer>", genericStart),
+      genericFooterStart,
+      genericRefusalHtml.indexOf("</footer>", genericFooterStart),
     );
     expect(genericFooter).toContain(
       'data-action-refusal="action_missing"',
@@ -1075,16 +1362,18 @@ describe("CardHostChrome find and expand display", () => {
 
     const errorHtml = renderToStaticMarkup(
       <CardHostChrome
+        onClose={() => {}}
         card={card}
         revision={makeRevision()}
-        expanded={true}
         actionError="Action failed"
       />,
     );
-    const errorStart = errorHtml.indexOf('data-expanded-footer=""');
+    const errorStart = errorHtml.indexOf('data-detail-modal-footer=""');
+    const errorFooterStart = errorHtml.indexOf("<footer", errorStart);
+    expect(errorFooterStart).toBeGreaterThan(errorStart);
     const errorFooter = errorHtml.slice(
-      errorHtml.lastIndexOf("<footer", errorStart),
-      errorHtml.indexOf("</footer>", errorStart),
+      errorFooterStart,
+      errorHtml.indexOf("</footer>", errorFooterStart),
     );
     expect(errorFooter).toContain('role="alert"');
     expect(errorFooter).toContain('data-action-error=""');
@@ -1092,7 +1381,7 @@ describe("CardHostChrome find and expand display", () => {
     expect(errorFooter).not.toContain("data-action-refusal");
   });
 
-  test("omits the pinned footer in the expanded view for non-open cards", () => {
+  test("omits the pinned footer in the modal for non-open cards", () => {
     const scenarios = [
       {
         card: makeCard({
@@ -1128,222 +1417,52 @@ describe("CardHostChrome find and expand display", () => {
     for (const { card, historyMode } of scenarios) {
       const html = renderToStaticMarkup(
         <CardHostChrome
+          onClose={() => {}}
           card={card}
           revision={makeRevision({ cardId: card.id })}
-          expanded={true}
           historyMode={historyMode}
         />,
       );
 
-      expect(html).toContain('data-expanded-body=""');
-      expect(html).not.toContain('data-expanded-footer=""');
-      const expandedOverlay = html.slice(
-        html.indexOf('data-expanded-body=""'),
-      );
-      expect(expandedOverlay).not.toContain("data-card-action");
-      expect(expandedOverlay).not.toContain("data-card-withdraw");
-      expect(expandedOverlay).not.toContain(
-        getMessage("cards.action.withdraw"),
-      );
+      expect(html).toContain('data-detail-modal="card"');
+      expect(html).not.toContain('data-detail-modal-footer=""');
+      expect(html).not.toContain('data-card-footer=""');
       expect(html).not.toContain("data-card-action");
       expect(html).not.toContain("data-card-withdraw");
+      expect(html).not.toContain('class="card-withdraw"');
     }
   });
 
-  test("highlights evidence, checks, and replies with the current match marked", () => {
-    const card = makeCard({ id: "dec-1", title: "Searchable card" });
-    const evidence: CardEvidence = {
-      ...makeEvidence(),
-      whatChanged: "Beta changed the parser",
-      checks: [
-        { name: "beta check", status: "passed", summary: "beta summary" },
-        { name: "lint", status: "failed" },
-      ],
-    };
-    const messages: readonly CardMessage[] = [
-      {
-        id: "m1",
-        cardId: "dec-1",
-        author: CardAuthor.Mind,
-        body: "beta reply body",
-        createdAt: "2026-12-16T11:00:00.000Z",
-      },
-    ];
-    const query = "beta";
-    const matches = buildCardFindModel({
-      card,
-      body: "Body without the term",
-      evidence,
-      messages,
-      query,
-    }).matches;
-    expect(matches.map((match) => match.fieldKey)).toEqual([
-      "evidence:whatChanged:value",
-      "checks:0:name",
-      "checks:0:summary",
-      "replies:0:body",
-    ]);
-    const html = renderToStaticMarkup(
-      <CardHostChrome
-        card={card}
-        evidence={evidence}
-        revision={makeRevision({ body: "Body without the term" })}
-        messages={messages}
-        find={{
-          open: true,
-          query,
-          matches,
-          currentIndex: 2,
-        }}
-      />,
-    );
-
-    expect(html).toContain(
-      formatMessage("cards.find.count", {
-        current: 3,
-        total: matches.length,
-      }),
-    );
-    expect(html).not.toContain(getMessage("cards.find.none"));
-    expect(html).toContain(
-      '<mark class="card-find-match" data-find-region="evidence" data-find-match-index="0">Beta</mark>',
-    );
-    expect(html).toContain(
-      '<mark class="card-find-match" data-find-region="checks" data-find-match-index="1">beta</mark>',
-    );
-    expect(html).toContain(
-      '<mark class="card-find-match" data-find-region="checks" data-find-match-index="2" data-find-current="">beta</mark>',
-    );
-    expect(html).toContain(
-      '<mark class="card-find-match" data-find-region="replies" data-find-match-index="3">beta</mark>',
-    );
-    expect(html.match(/data-find-current=""/g) ?? []).toHaveLength(1);
-  });
-
-  test("highlights title and metadata matches", () => {
+  test("does not render find marks or find controls inside the Card modal", () => {
     const card = makeCard({
       id: "dec-1",
       title: "Alpha parser decision",
       projectId: "p1",
-      taskId: "t1",
-      droneId: "d1",
-      sessionId: "sess-1",
     });
-    const tasks: readonly TaskRecord[] = [makeTask({ id: "t1" })];
-    const drones: readonly DroneRecord[] = [
-      makeDrone({ id: "d1", taskId: "t1" }),
-    ];
-    const messages: readonly CardMessage[] = [];
-    const query = "alpha";
-    const matches = buildCardFindModel({
-      card,
-      body: "",
-      evidence: null,
-      messages,
-      projects: PROJECTS,
-      tasks,
-      drones,
-      query,
-    }).matches;
-    expect(matches.map((match) => match.fieldKey)).toEqual([
-      "title",
-      "meta:project",
-    ]);
     const html = renderToStaticMarkup(
       <CardHostChrome
+        onClose={() => {}}
         card={card}
+        evidence={makeEvidence()}
+        revision={makeRevision({ body: "Body without the term" })}
+        messages={[]}
         projects={PROJECTS}
-        tasks={tasks}
-        drones={drones}
-        messages={messages}
-        revision={makeRevision({ body: "" })}
-        find={{
-          open: true,
-          query,
-          matches,
-          currentIndex: 0,
-        }}
       />,
     );
 
-    expect(html).toContain(
-      '<mark class="card-find-match" data-find-region="title" data-find-match-index="0" data-find-current="">Alpha</mark>',
-    );
-    expect(html).toContain(
-      '<mark class="card-find-match" data-find-region="meta" data-find-match-index="1">Alpha</mark>',
-    );
-    expect(html.match(/data-find-current=""/g) ?? []).toHaveLength(1);
-  });
-
-  test("shows the no-match copy for a non-empty query without matches", () => {
-    const card = makeCard({ id: "dec-1", title: "Parser decision" });
-    const matches = buildCardFindModel({
-      card,
-      body: "",
-      evidence: null,
-      messages: [],
-      query: "zzz",
-    }).matches;
-    const html = renderToStaticMarkup(
-      <CardHostChrome
-        card={card}
-        revision={makeRevision({ body: "" })}
-        find={{
-          open: true,
-          query: "zzz",
-          matches,
-          currentIndex: 0,
-        }}
-      />,
-    );
-
-    expect(matches).toEqual([]);
-    expect(html).toContain(getMessage("cards.find.none"));
     expect(html).not.toContain('class="card-find-match"');
-    expect(html).not.toContain('data-find-current=""');
-  });
-
-  test("clamps the current find index to the available matches", () => {
-    const card = makeCard({ id: "dec-1", title: "Beta card" });
-    const query = "beta";
-    const matches = buildCardFindModel({
-      card,
-      body: "No hits here",
-      evidence: null,
-      messages: [],
-      query,
-    }).matches;
-    expect(matches).toHaveLength(1);
-    const html = renderToStaticMarkup(
-      <CardHostChrome
-        card={card}
-        revision={makeRevision({ body: "No hits here" })}
-        find={{
-          open: true,
-          query,
-          matches,
-          currentIndex: 9,
-        }}
-      />,
-    );
-
-    expect(html).toContain(
-      formatMessage("cards.find.count", {
-        current: 1,
-        total: matches.length,
-      }),
-    );
-    expect(html).toContain(
-      '<mark class="card-find-match" data-find-region="title" data-find-match-index="0" data-find-current="">Beta</mark>',
-    );
-    expect(html).not.toContain('data-find-region="body"');
-    expect(html.match(/data-find-current=""/g) ?? []).toHaveLength(1);
+    expect(html).not.toContain("data-find-current");
+    expect(html).not.toContain("data-card-find");
+    expect(html).not.toContain("data-find-count");
+    expect(html).not.toContain(getMessage("cards.find.none"));
+    expect(html).toContain("Alpha parser decision");
+    expect(html).toContain("Updated the parser");
   });
 
   test("does not render the withdraw confirmation dialog by default", () => {
     const card = makeCard({ id: "dec-1", title: "Withdrawable card" });
     const html = renderToStaticMarkup(
-      <CardHostChrome card={card} revisionId="rev-1" />,
+      <CardHostChrome card={card} revisionId="rev-1" onClose={() => {}} />,
     );
 
     expect(html).toContain("data-card-withdraw");
@@ -1364,6 +1483,7 @@ describe("CardHostChrome find and expand display", () => {
     });
     const html = renderToStaticMarkup(
       <CardHostChrome
+        onClose={() => {}}
         card={card}
         kind="decision"
         revisionId="rev-1"
@@ -1381,7 +1501,11 @@ describe("CardHostChrome find and expand display", () => {
     const evidenceIndex = html.indexOf('data-card-evidence=""');
     const checksIndex = html.indexOf('data-card-checks=""');
     const repliesIndex = html.indexOf('data-card-replies=""');
-    const footerIndex = html.indexOf('<footer class="card-footer">');
+    const articleEndIndex = html.indexOf("</article>");
+    const modalFooterIndex = html.indexOf('data-detail-modal-footer=""');
+    const footerIndex = html.indexOf(
+      '<footer class="card-footer" data-card-footer="">',
+    );
 
     expect(headerIndex).toBeGreaterThan(-1);
     expect(scrollIndex).toBeGreaterThan(headerIndex);
@@ -1389,7 +1513,9 @@ describe("CardHostChrome find and expand display", () => {
     expect(evidenceIndex).toBeGreaterThan(bodyIndex);
     expect(checksIndex).toBeGreaterThan(evidenceIndex);
     expect(repliesIndex).toBeGreaterThan(checksIndex);
-    expect(footerIndex).toBeGreaterThan(repliesIndex);
+    expect(articleEndIndex).toBeGreaterThan(repliesIndex);
+    expect(modalFooterIndex).toBeGreaterThan(articleEndIndex);
+    expect(footerIndex).toBeGreaterThan(modalFooterIndex);
     expect(html).toContain(
       'class="card-content-scroll" data-card-content-scroll=""',
     );
@@ -1399,6 +1525,7 @@ describe("CardHostChrome find and expand display", () => {
     const card = makeCard({ id: "dec-1", title: "Parser decision" });
     const html = renderToStaticMarkup(
       <CardHostChrome
+        onClose={() => {}}
         card={card}
         kind="decision"
         revisionId="rev-1"
@@ -1419,11 +1546,15 @@ describe("CardHostChrome find and expand display", () => {
     expect(checksTag).toBeDefined();
     expect(evidenceTag).toContain(' open=""');
     expect(checksTag).toContain(' open=""');
-    expect(html).toMatch(
-      /<summary(?=[^>]*data-disclosure-summary="evidence")[^>]*>Evidence<\/summary>/,
-    );
-    expect(html).toMatch(
-      /<summary(?=[^>]*data-disclosure-summary="checks")[^>]*>Checks \(3\)<\/summary>/,
+    const evidenceSummary = html.match(
+      /<summary(?=[^>]*data-disclosure-summary="evidence")[^>]*>([\s\S]*?)<\/summary>/,
+    )?.[1];
+    expect(evidenceSummary).toBe(getMessage("cards.evidence.heading"));
+    const checksSummary = html.match(
+      /<summary(?=[^>]*data-disclosure-summary="checks")[^>]*>([\s\S]*?)<\/summary>/,
+    )?.[1];
+    expect(checksSummary).toBe(
+      formatMessage("cards.checks.summary", { count: 3 }),
     );
     expect(html).toContain('class="card-section card-disclosure card-evidence"');
     expect(html).toContain('class="card-section card-disclosure card-checks"');
@@ -1449,6 +1580,7 @@ describe("CardHostChrome find and expand display", () => {
     ];
     const html = renderToStaticMarkup(
       <CardHostChrome
+        onClose={() => {}}
         card={card}
         kind="decision"
         revisionId="rev-1"
@@ -1468,11 +1600,17 @@ describe("CardHostChrome find and expand display", () => {
     expect(repliesTag).toBeDefined();
     expect(linksTag).not.toContain(' open=""');
     expect(repliesTag).not.toContain(' open=""');
-    expect(html).toMatch(
-      /<summary(?=[^>]*data-disclosure-summary="links")[^>]*>Links \(1\)<\/summary>/,
+    const linksSummary = html.match(
+      /<summary(?=[^>]*data-disclosure-summary="links")[^>]*>([\s\S]*?)<\/summary>/,
+    )?.[1];
+    expect(linksSummary).toBe(
+      formatMessage("cards.links.summary", { count: 1 }),
     );
-    expect(html).toMatch(
-      /<summary(?=[^>]*data-disclosure-summary="replies")[^>]*>Replies \(2\)<\/summary>/,
+    const repliesSummary = html.match(
+      /<summary(?=[^>]*data-disclosure-summary="replies")[^>]*>([\s\S]*?)<\/summary>/,
+    )?.[1];
+    expect(repliesSummary).toBe(
+      formatMessage("cards.replies.summary", { count: 2 }),
     );
     expect(html).toContain('class="card-section card-disclosure card-links"');
     expect(html).toContain('class="card-section card-disclosure card-replies"');
@@ -1484,19 +1622,20 @@ describe("CardHostChrome find and expand display", () => {
   test("reports an empty Replies summary when there are no messages", () => {
     const card = makeCard({ id: "dec-1", title: "Quiet card" });
     const html = renderToStaticMarkup(
-      <CardHostChrome card={card} messages={[]} projects={PROJECTS} />,
+      <CardHostChrome card={card} messages={[]} projects={PROJECTS} onClose={() => {}} />,
     );
 
-    expect(html).toMatch(
-      /<summary(?=[^>]*data-disclosure-summary="replies")[^>]*>Replies \(none yet\)<\/summary>/,
-    );
-    expect(html).toContain(getMessage("cards.replies.summaryEmpty"));
+    const repliesSummary = html.match(
+      /<summary(?=[^>]*data-disclosure-summary="replies")[^>]*>([\s\S]*?)<\/summary>/,
+    )?.[1];
+    expect(repliesSummary).toBe(getMessage("cards.replies.summaryEmpty"));
   });
 
   test("renders the file viewer contents when provided", () => {
     const card = makeCard({ id: "dec-1", title: "File card" });
     const html = renderToStaticMarkup(
       <CardHostChrome
+        onClose={() => {}}
         card={card}
         artifactViewer={{
           artifactId: "log-1",
@@ -1509,7 +1648,11 @@ describe("CardHostChrome find and expand display", () => {
       />,
     );
 
+    expect(html).toContain('data-detail-modal="card"');
     expect(html).toContain("data-artifact-viewer");
+    expect(html.indexOf("data-artifact-viewer")).toBeGreaterThan(
+      html.indexOf('data-detail-modal="card"'),
+    );
     expect(html).toContain(getMessage("cards.file.viewerTitle"));
     expect(html).toContain("log-1");
     expect(html).toContain("log output");
@@ -1645,6 +1788,7 @@ describe("CardHostChrome human scope chips", () => {
         isMac={false}
         tasks={tasks}
         drones={drones}
+        initialCardId="dec-1"
       />,
     );
 
@@ -1666,9 +1810,10 @@ describe("CardHostChrome human scope chips", () => {
     expect(html).toContain(
       formatMessage("cards.scope.drone", { task: "T-1 Fix pipeline" }),
     );
-    expect(html).toMatch(
-      /<span(?=[^>]*data-scope-conversation="")(?=[^>]*class="card-meta-item card-scope-metadata")[^>]*>Conversation<\/span>/,
-    );
+    const conversationText = html.match(
+      /<span(?=[^>]*data-scope-conversation="")(?=[^>]*class="card-meta-item card-scope-metadata")[^>]*>([\s\S]*?)<\/span>/,
+    )?.[1];
+    expect(conversationText).toBe(getMessage("cards.scope.conversation"));
     expect(html).not.toMatch(
       /<span(?=[^>]*data-scope-conversation="")[^>]*(?:card-chip|card-scope-button)[^>]*>/,
     );
@@ -1684,7 +1829,12 @@ describe("CardHostChrome human scope chips", () => {
       droneId: "d2",
     });
     const html = renderToStaticMarkup(
-      <CardsStage cards={[card]} projects={PROJECTS} isMac={false} />,
+      <CardsStage
+        cards={[card]}
+        projects={PROJECTS}
+        isMac={false}
+        initialCardId="dec-1"
+      />,
     );
 
     expect(html).toMatch(/<button(?=[^>]*data-scope-project="p9")[^>]*>/);

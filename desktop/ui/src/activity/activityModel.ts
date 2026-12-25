@@ -18,6 +18,7 @@ import {
   type ActivityEventRecord,
   type ActivityEventRefs,
   type ActivityEventsParseOutcome,
+  type ActivityFeedCategory,
   type ActivityFeedDay,
   type ActivityFeedItem,
   type ActivityFeedResult,
@@ -29,6 +30,7 @@ export interface ActivityLookups {
   cards: readonly CardSnapshot[];
   tasks: readonly TaskRecord[];
   drones: readonly DroneRecord[];
+  projects?: readonly { id: string; name: string }[];
 }
 
 export interface BuildActivityFeedOptions {
@@ -294,6 +296,19 @@ function joinKeyTitle(
   return key ?? title;
 }
 
+function categoryForType(type: string): ActivityFeedCategory {
+  if (type.startsWith("card_")) {
+    return "card";
+  }
+  if (type.startsWith("task_")) {
+    return "task";
+  }
+  if (type.startsWith("drone_")) {
+    return "drone";
+  }
+  return "turn";
+}
+
 interface PendingFeedEntry {
   item: ActivityFeedItem;
   createdAtMs: number;
@@ -335,6 +350,18 @@ export function buildActivityFeed(
   for (const drone of lookups.drones) {
     dronesById.set(drone.id, drone);
   }
+  const projectsById = new Map<string, string>();
+  for (const project of lookups.projects ?? []) {
+    const name = nonEmptyString(project.name);
+    if (name !== null) {
+      projectsById.set(project.id, name);
+    }
+  }
+
+  const unknownProjectLabel = getMessage(
+    "activity.modal.unknownProject",
+    messageLocale,
+  );
 
   const fallbackCard = getMessage("activity.fallback.card", messageLocale);
   const fallbackTask = getMessage("activity.fallback.task", messageLocale);
@@ -539,6 +566,16 @@ export function buildActivityFeed(
     const createdAtDate = new Date(record.createdAt);
     const dayKey = toDayKey(createdAtDate);
     const createdAtMs = Date.parse(record.createdAt);
+    const projectLabel =
+      projectId === null
+        ? null
+        : (projectsById.get(projectId) ?? unknownProjectLabel);
+    const targetLabel =
+      target === null
+        ? null
+        : target.kind === "card"
+          ? cardLabel
+          : taskLabel;
 
     pending.push({
       createdAtMs: Number.isNaN(createdAtMs) ? 0 : createdAtMs,
@@ -549,9 +586,14 @@ export function buildActivityFeed(
         createdAt: record.createdAt,
         dayKey,
         timeLabel: formatTime(record.createdAt, formatLocale),
+        exactTimestamp: `${formatDate(record.createdAt, formatLocale)} ${formatTime(record.createdAt, formatLocale)}`,
         text,
+        category: categoryForType(type),
+        actorKind: record.actorKind,
         projectId,
+        projectLabel,
         target,
+        targetLabel,
       },
     });
   }

@@ -13,8 +13,6 @@ import type {
 const POLL_INTERVAL_MS = 40;
 const WAIT_TIMEOUT_MS = 5000;
 
-const SELECT_HINT_TEXT = "Select a Task to see its details.";
-
 const DRONE_CARD_ID = "0190d8f0-0000-7000-8000-000000000501";
 const DRONE_CARD_REVISION_ID = "0190d8f0-0000-7000-8000-000000000502";
 const DRONE_CARD_TITLE = "Drone decision card";
@@ -288,6 +286,48 @@ async function selectProjectFocus(
   return result === true;
 }
 
+async function changeProjectFocusViaEvent(
+  page: Page,
+  value: string,
+): Promise<boolean> {
+  await page.evaluate((next: string) => {
+    const select = document.querySelector("select[data-project-focus]");
+    if (!(select instanceof HTMLSelectElement)) {
+      return;
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(
+      HTMLSelectElement.prototype,
+      "value",
+    );
+    if (descriptor?.set !== undefined) {
+      descriptor.set.call(select, next);
+    } else {
+      select.value = next;
+    }
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  }, value);
+  const result = await waitForCondition(
+    page,
+    async () => (await projectFocusValue(page)) === value,
+  );
+  return result === true;
+}
+
+async function pressDestinationShortcut(
+  page: Page,
+  key: string,
+  view: string,
+): Promise<boolean> {
+  await page.evaluate(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement) {
+      active.blur();
+    }
+  });
+  await page.keyboard.press(key);
+  return await waitForShellView(page, view);
+}
+
 async function waitForFilterPressed(
   page: Page,
   filter: string,
@@ -316,12 +356,105 @@ async function waitForRowSelected(
   return result === true;
 }
 
+async function waitForTaskRowCurrent(
+  page: Page,
+  taskId: string,
+): Promise<boolean> {
+  const result = await waitForCondition(page, async () => {
+    const row = page.locator(`button[data-task-id="${taskId}"]`).first();
+    if ((await row.count()) === 0 || !(await row.isVisible())) {
+      return false;
+    }
+    if ((await row.getAttribute("data-task-selected")) === null) {
+      return false;
+    }
+    return (await row.getAttribute("aria-current")) === "true";
+  });
+  return result === true;
+}
+
+async function waitForTaskRowFocus(
+  page: Page,
+  taskId: string,
+): Promise<boolean> {
+  const result = await waitForCondition(page, async () =>
+    await page.evaluate((id) => {
+      const active = document.activeElement;
+      return (
+        active instanceof HTMLElement &&
+        active.tagName === "BUTTON" &&
+        active.getAttribute("data-task-id") === id
+      );
+    }, taskId),
+  );
+  return result === true;
+}
+
+async function waitForTaskCardRowFocus(
+  page: Page,
+  cardId: string,
+): Promise<boolean> {
+  const result = await waitForCondition(page, async () =>
+    await page.evaluate((id) => {
+      const active = document.activeElement;
+      return (
+        active instanceof HTMLElement &&
+        active.tagName === "BUTTON" &&
+        active.getAttribute("data-task-card-row") === id &&
+        active.closest('[data-detail-modal="task"]') !== null
+      );
+    }, cardId),
+  );
+  return result === true;
+}
+
+async function waitForPaletteDialog(page: Page): Promise<boolean> {
+  return await waitForVisible(
+    page,
+    "[data-command-palette] [role='dialog']",
+  );
+}
+
+async function waitForPaletteClosed(page: Page): Promise<boolean> {
+  return await waitForAbsent(page, "[data-command-palette]");
+}
+
+async function waitForPaletteTaskSelected(
+  page: Page,
+  taskId: string,
+): Promise<boolean> {
+  const result = await waitForCondition(page, async () => {
+    const option = page
+      .locator(`[data-palette-command="task:${taskId}"]`)
+      .first();
+    if ((await option.count()) === 0 || !(await option.isVisible())) {
+      return false;
+    }
+    return (await option.getAttribute("aria-selected")) === "true";
+  });
+  return result === true;
+}
+
 async function waitForDetailTitle(
   page: Page,
   title: string,
 ): Promise<boolean> {
   const result = await waitForCondition(page, async () => {
-    const detail = page.locator("[data-task-detail]").first();
+    const modal = page.locator('[data-detail-modal="task"]').first();
+    if ((await modal.count()) === 0 || !(await modal.isVisible())) {
+      return false;
+    }
+    if (
+      (await modal.getAttribute("role")) !== "dialog" ||
+      (await modal.getAttribute("aria-modal")) !== "true"
+    ) {
+      return false;
+    }
+    const labelledBy = await modal.getAttribute("aria-labelledby");
+    if (labelledBy === null || labelledBy.length === 0) {
+      return false;
+    }
+    const detail = modal.locator("[data-task-detail]").first();
     if ((await detail.count()) === 0 || !(await detail.isVisible())) {
       return false;
     }
@@ -331,22 +464,103 @@ async function waitForDetailTitle(
 }
 
 async function hasHiddenDetail(page: Page): Promise<boolean> {
-  return await page.evaluate(() => {
-    const details = Array.from(
-      document.querySelectorAll<HTMLElement>("[data-task-detail]"),
-    );
-    return details.some((detail) => {
-      const style = window.getComputedStyle(detail);
-      const rect = detail.getBoundingClientRect();
-      return (
-        detail.hidden ||
-        style.display === "none" ||
-        style.visibility === "hidden" ||
-        rect.width === 0 ||
-        rect.height === 0
-      );
-    });
+  return await page.evaluate(
+    () => document.querySelector('[data-detail-modal="task"]') === null,
+  );
+}
+
+async function closeTaskModal(page: Page): Promise<boolean> {
+  const modal = page.locator('[data-detail-modal="task"]').first();
+  if ((await modal.count()) === 0) {
+    return true;
+  }
+  const closeButton = modal.locator("[data-detail-modal-close]").first();
+  if ((await closeButton.count()) === 0 || !(await closeButton.isVisible())) {
+    return false;
+  }
+  await closeButton.click();
+  return await waitForAbsent(page, '[data-detail-modal="task"]');
+}
+
+async function closeNamedModal(page: Page, name: string): Promise<boolean> {
+  const selector = `[data-detail-modal="${name}"]`;
+  const modal = page.locator(selector).first();
+  if ((await modal.count()) === 0) {
+    return true;
+  }
+  const closeButton = modal.locator("[data-detail-modal-close]").first();
+  if ((await closeButton.count()) === 0 || !(await closeButton.isVisible())) {
+    return false;
+  }
+  await closeButton.click();
+  return await waitForAbsent(page, selector);
+}
+
+async function waitForActivityModal(page: Page): Promise<boolean> {
+  const result = await waitForCondition(page, async () => {
+    const modal = page.locator('[data-detail-modal="activity"]').first();
+    if ((await modal.count()) === 0 || !(await modal.isVisible())) {
+      return false;
+    }
+    if (
+      (await modal.getAttribute("role")) !== "dialog" ||
+      (await modal.getAttribute("aria-modal")) !== "true"
+    ) {
+      return false;
+    }
+    const title = modal.locator("h2[data-activity-modal-title]").first();
+    if ((await title.count()) === 0 || !(await title.isVisible())) {
+      return false;
+    }
+    return (await title.innerText()).trim().length > 0;
   });
+  return result === true;
+}
+
+async function cardModalMatches(
+  page: Page,
+  cardId: string,
+  title: string,
+): Promise<boolean> {
+  const modal = page.locator('[data-detail-modal="card"]').first();
+  if ((await modal.count()) === 0 || !(await modal.isVisible())) {
+    return false;
+  }
+  if ((await modal.getAttribute("role")) !== "dialog") {
+    return false;
+  }
+  if ((await modal.getAttribute("aria-modal")) !== "true") {
+    return false;
+  }
+  const card = modal
+    .locator(`.card-host[data-card-id="${cardId}"]`)
+    .first();
+  if ((await card.count()) === 0 || !(await card.isVisible())) {
+    return false;
+  }
+  const heading = card.locator("h2[data-card-title]").first();
+  if ((await heading.count()) === 0) {
+    return false;
+  }
+  const labelledBy = await modal.getAttribute("aria-labelledby");
+  if (labelledBy === null) {
+    return false;
+  }
+  if ((await heading.getAttribute("id")) !== labelledBy) {
+    return false;
+  }
+  return (await heading.innerText()).includes(title);
+}
+
+async function waitForCardModal(
+  page: Page,
+  cardId: string,
+  title: string,
+): Promise<boolean> {
+  const result = await waitForCondition(page, async () =>
+    await cardModalMatches(page, cardId, title),
+  );
+  return result === true;
 }
 
 async function waitForCardTitle(
@@ -354,34 +568,89 @@ async function waitForCardTitle(
   cardId: string,
   title: string,
 ): Promise<boolean> {
-  const result = await waitForCondition(page, async () => {
-    const card = page.locator(`[data-card-id="${cardId}"]`).first();
-    if ((await card.count()) === 0 || !(await card.isVisible())) {
-      return false;
-    }
-    const heading = card.locator("[data-card-title]").first();
-    if ((await heading.count()) === 0) {
-      return false;
-    }
-    return (await heading.innerText()).includes(title);
-  });
-  return result === true;
+  return await waitForCardModal(page, cardId, title);
 }
 
 async function waitForActiveCard(
   page: Page,
   cardId: string,
+  title: string,
   history: boolean,
 ): Promise<boolean> {
   const result = await waitForCondition(page, async () => {
-    const card = page.locator(`[data-card-id="${cardId}"]`).first();
+    const row = page
+      .locator(`button[data-card-row][data-card-id="${cardId}"]`)
+      .first();
+    if ((await row.count()) === 0 || !(await row.isVisible())) {
+      return false;
+    }
+    if ((await row.getAttribute("aria-current")) !== "true") {
+      return false;
+    }
+    const modal = page.locator('[data-detail-modal="card"]').first();
+    if ((await modal.count()) === 0 || !(await modal.isVisible())) {
+      return false;
+    }
+    const card = modal
+      .locator(`.card-host[data-card-id="${cardId}"]`)
+      .first();
     if ((await card.count()) === 0 || !(await card.isVisible())) {
       return false;
     }
     const historyAttr = await card.getAttribute("data-card-history");
-    return history ? historyAttr === "true" : historyAttr === null;
+    if (history ? historyAttr !== "true" : historyAttr !== null) {
+      return false;
+    }
+    return await cardModalMatches(page, cardId, title);
   });
   return result === true;
+}
+
+async function waitForSelectedCardRow(
+  page: Page,
+  cardId: string,
+): Promise<boolean> {
+  const result = await waitForCondition(page, async () => {
+    const row = page
+      .locator(`button[data-card-row][data-card-id="${cardId}"]`)
+      .first();
+    if ((await row.count()) === 0 || !(await row.isVisible())) {
+      return false;
+    }
+    return (await row.getAttribute("aria-current")) === "true";
+  });
+  return result === true;
+}
+
+async function waitForFindCurrentRow(
+  page: Page,
+  cardId: string,
+): Promise<boolean> {
+  const result = await waitForCondition(page, async () => {
+    const row = page
+      .locator(`button[data-card-row][data-card-id="${cardId}"]`)
+      .first();
+    if ((await row.count()) === 0 || !(await row.isVisible())) {
+      return false;
+    }
+    if ((await row.getAttribute("data-find-current")) === null) {
+      return false;
+    }
+    return (await page.locator("[data-find-current]").count()) === 1;
+  });
+  return result === true;
+}
+
+async function openCardFromRow(
+  page: Page,
+  cardId: string,
+  title: string,
+): Promise<boolean> {
+  await page
+    .locator(`button[data-card-row][data-card-id="${cardId}"]`)
+    .first()
+    .click();
+  return await waitForCardTitle(page, cardId, title);
 }
 
 async function waitForText(
@@ -527,14 +796,28 @@ export const navigationSuite: BrowserSuite = {
           "conflict-resolution: app opens on Cards",
           await waitForShellView(page, "cards"),
         );
+        checker.check(
+          "conflict-resolution: header focus set to HARBOR",
+          await selectProjectFocus(page, SEED_IDS.projectHarbor),
+        );
+        const decisionRow = `button[data-card-row][data-card-id="${SEED_IDS.cardDecision}"]`;
+        checker.check(
+          "conflict-resolution: decision card row visible",
+          await waitForVisible(page, decisionRow),
+        );
+        await page.locator(decisionRow).first().click();
+        checker.check(
+          "conflict-resolution: decision card modal opens with title",
+          await waitForCardTitle(
+            page,
+            SEED_IDS.cardDecision,
+            SEED_TEXT.cardDecisionTitle,
+          ),
+        );
         const taskChip = `[data-scope-task="${SEED_IDS.taskBuild}"]`;
         checker.check(
           "conflict-resolution: decision card task chip visible",
           await waitForVisible(page, taskChip),
-        );
-        checker.check(
-          "conflict-resolution: header focus set to HARBOR",
-          await selectProjectFocus(page, SEED_IDS.projectHarbor),
         );
         await page.locator(taskChip).first().click();
         checker.check(
@@ -560,6 +843,10 @@ export const navigationSuite: BrowserSuite = {
           await waitForRowSelected(page, SEED_IDS.taskBuild),
         );
         checker.check(
+          "conflict-resolution: taskBuild row current",
+          await waitForTaskRowCurrent(page, SEED_IDS.taskBuild),
+        );
+        checker.check(
           "conflict-resolution: detail shows taskBuild title",
           await waitForDetailTitle(page, SEED_TEXT.taskBuildTitle),
         );
@@ -581,11 +868,30 @@ export const navigationSuite: BrowserSuite = {
         );
         checker.check(
           "conflict-resolution: task detail visible",
-          await isVisible(page, "[data-task-detail]"),
+          await isVisible(
+            page,
+            '[data-detail-modal="task"] [data-task-detail]',
+          ),
         );
         checker.check(
-          "conflict-resolution: no hidden task detail",
+          "conflict-resolution: task modal remains open",
           !(await hasHiddenDetail(page)),
+        );
+        await page.keyboard.press("Escape");
+        checker.check(
+          "conflict-resolution: Escape closes task modal",
+          await waitForAbsent(page, '[data-detail-modal="task"]'),
+        );
+        checker.check(
+          "conflict-resolution: closing task modal returns focus to task rail row",
+          await waitForTaskRowFocus(page, SEED_IDS.taskBuild),
+        );
+        checker.check(
+          "conflict-resolution: taskBuild row remains visible after close",
+          await waitForVisible(
+            page,
+            `button[data-task-id="${SEED_IDS.taskBuild}"]`,
+          ),
         );
       },
     );
@@ -601,6 +907,14 @@ export const navigationSuite: BrowserSuite = {
           "filter-hiding: app opens on Cards",
           await waitForShellView(page, "cards"),
         );
+        checker.check(
+          "filter-hiding: decision card modal opens from row",
+          await openCardFromRow(
+            page,
+            SEED_IDS.cardDecision,
+            SEED_TEXT.cardDecisionTitle,
+          ),
+        );
         const taskChip = `[data-scope-task="${SEED_IDS.taskBuild}"]`;
         checker.check(
           "filter-hiding: decision card task chip visible",
@@ -614,6 +928,10 @@ export const navigationSuite: BrowserSuite = {
         checker.check(
           "filter-hiding: taskBuild selected after chip",
           await waitForRowSelected(page, SEED_IDS.taskBuild),
+        );
+        checker.check(
+          "filter-hiding: taskBuild row current after chip",
+          await waitForTaskRowCurrent(page, SEED_IDS.taskBuild),
         );
         checker.check(
           "filter-hiding: taskBuild detail visible after chip",
@@ -640,22 +958,37 @@ export const navigationSuite: BrowserSuite = {
           "filter-hiding: timeline tab active",
           timelineActive === true,
         );
+        checker.check(
+          "filter-hiding: task modal closes before filter change",
+          await closeTaskModal(page),
+        );
+        checker.check(
+          "filter-hiding: closing task modal clears selection",
+          (await page
+            .locator(
+              `button[data-task-id="${SEED_IDS.taskBuild}"][data-task-selected]`,
+            )
+            .count()) === 0,
+        );
+        checker.check(
+          "filter-hiding: closing task modal returns focus to task rail row",
+          await waitForTaskRowFocus(page, SEED_IDS.taskBuild),
+        );
+        checker.check(
+          "filter-hiding: taskBuild row remains visible after close",
+          await waitForVisible(
+            page,
+            `button[data-task-id="${SEED_IDS.taskBuild}"]`,
+          ),
+        );
         await page.locator('[data-task-filter="active"]').first().click();
         checker.check(
           "filter-hiding: hiding filter removes task detail",
           await waitForAbsent(page, "[data-task-detail]"),
         );
         checker.check(
-          "filter-hiding: select hint visible",
-          await waitForVisible(page, "[data-task-select-hint]"),
-        );
-        const hintText = (
-          await page.locator("[data-task-select-hint]").first().innerText()
-        ).trim();
-        checker.check(
-          "filter-hiding: select hint shows hint text",
-          hintText.includes(SELECT_HINT_TEXT),
-          `text=${JSON.stringify(hintText)}`,
+          "filter-hiding: task modal stays closed after filter change",
+          await waitForAbsent(page, '[data-detail-modal="task"]'),
         );
         checker.check(
           "filter-hiding: selected row absent",
@@ -670,8 +1003,8 @@ export const navigationSuite: BrowserSuite = {
           await waitForVisible(page, '[data-tasks-list-empty="filter"]'),
         );
         checker.check(
-          "filter-hiding: no hidden task detail",
-          !(await hasHiddenDetail(page)),
+          "filter-hiding: task modal absent after filter change",
+          await hasHiddenDetail(page),
         );
         await page.locator('[data-task-filter="ready"]').first().click();
         const rowVisible = await waitForVisible(
@@ -691,8 +1024,8 @@ export const navigationSuite: BrowserSuite = {
             .count()) === 0,
         );
         checker.check(
-          "filter-hiding: select hint still visible",
-          await isVisible(page, "[data-task-select-hint]"),
+          "filter-hiding: task modal remains closed after return",
+          await hasHiddenDetail(page),
         );
         await page
           .locator(`button[data-task-id="${SEED_IDS.taskBuild}"]`)
@@ -738,6 +1071,14 @@ export const navigationSuite: BrowserSuite = {
           "focus-change: app opens on Cards",
           await waitForShellView(page, "cards"),
         );
+        checker.check(
+          "focus-change: decision card modal opens from row",
+          await openCardFromRow(
+            page,
+            SEED_IDS.cardDecision,
+            SEED_TEXT.cardDecisionTitle,
+          ),
+        );
         const taskChip = `[data-scope-task="${SEED_IDS.taskBuild}"]`;
         checker.check(
           "focus-change: decision card task chip visible",
@@ -762,8 +1103,27 @@ export const navigationSuite: BrowserSuite = {
           await waitForRowSelected(page, SEED_IDS.taskBuild),
         );
         checker.check(
+          "focus-change: taskBuild row current",
+          await waitForTaskRowCurrent(page, SEED_IDS.taskBuild),
+        );
+        checker.check(
           "focus-change: taskBuild detail visible",
           await waitForDetailTitle(page, SEED_TEXT.taskBuildTitle),
+        );
+        checker.check(
+          "focus-change: task modal closes before focus change",
+          await closeTaskModal(page),
+        );
+        checker.check(
+          "focus-change: closing task modal returns focus to task rail row",
+          await waitForTaskRowFocus(page, SEED_IDS.taskBuild),
+        );
+        checker.check(
+          "focus-change: taskBuild row remains visible after close",
+          await waitForVisible(
+            page,
+            `button[data-task-id="${SEED_IDS.taskBuild}"]`,
+          ),
         );
         checker.check(
           "focus-change: header focus changed to HARBOR",
@@ -774,16 +1134,8 @@ export const navigationSuite: BrowserSuite = {
           await waitForAbsent(page, "[data-task-detail]"),
         );
         checker.check(
-          "focus-change: select hint visible",
-          await waitForVisible(page, "[data-task-select-hint]"),
-        );
-        const focusHintText = (
-          await page.locator("[data-task-select-hint]").first().innerText()
-        ).trim();
-        checker.check(
-          "focus-change: select hint shows hint text",
-          focusHintText.includes(SELECT_HINT_TEXT),
-          `text=${JSON.stringify(focusHintText)}`,
+          "focus-change: task modal remains closed after focus change",
+          await waitForAbsent(page, '[data-detail-modal="task"]'),
         );
         const buildRows = await page
           .locator(`button[data-task-id="${SEED_IDS.taskBuild}"]`)
@@ -794,8 +1146,8 @@ export const navigationSuite: BrowserSuite = {
           `count=${buildRows}`,
         );
         checker.check(
-          "focus-change: no hidden task detail",
-          !(await hasHiddenDetail(page)),
+          "focus-change: task modal absent after focus change",
+          await hasHiddenDetail(page),
         );
       },
     );
@@ -811,9 +1163,17 @@ export const navigationSuite: BrowserSuite = {
           "project-chip: app opens on Cards",
           await waitForShellView(page, "cards"),
         );
+        checker.check(
+          "project-chip: decision card modal opens from row",
+          await openCardFromRow(
+            page,
+            SEED_IDS.cardDecision,
+            SEED_TEXT.cardDecisionTitle,
+          ),
+        );
         const projectChip = `[data-project-chip][data-scope-project="${SEED_IDS.projectCore}"]`;
         checker.check(
-          "project-chip: Core chip visible on default card",
+          "project-chip: Core chip visible in card modal",
           await waitForVisible(page, projectChip),
         );
         await page.locator(projectChip).first().click();
@@ -852,38 +1212,50 @@ export const navigationSuite: BrowserSuite = {
           await waitForShellView(page, "cards"),
         );
         checker.check(
-          "project-chip: decision card title still renders",
-          await waitForCardTitle(
+          "project-chip: destination change does not reopen card modal",
+          await waitForAbsent(page, '[data-detail-modal="card"]'),
+        );
+        const projectChipSelectionCleared = await waitForCondition(
+          page,
+          async () =>
+            (await page
+              .locator('button[data-card-row][aria-current="true"]')
+              .count()) === 0,
+        );
+        checker.check(
+          "project-chip: no card row is current after return",
+          projectChipSelectionCleared === true,
+        );
+        checker.check(
+          "project-chip: cards global cue remains visible",
+          await waitForVisible(page, "[data-cards-global-cue]"),
+        );
+        checker.check(
+          "project-chip: cards rail list visible",
+          await waitForVisible(page, "[data-cards-list]"),
+        );
+        checker.check(
+          "project-chip: decision card row visible in Cards list",
+          await waitForVisible(
             page,
-            SEED_IDS.cardDecision,
-            SEED_TEXT.cardDecisionTitle,
+            `button[data-card-row][data-card-id="${SEED_IDS.cardDecision}"]`,
           ),
         );
-        const nextVisible = await waitForVisible(page, "[data-pager-next]");
-        const nextEnabled =
-          nextVisible &&
-          !(await page.locator("[data-pager-next]").first().isDisabled());
         checker.check(
-          "project-chip: pager exposes second default card",
-          nextEnabled,
+          "project-chip: note card row visible in Cards list",
+          await waitForVisible(
+            page,
+            `button[data-card-row][data-card-id="${SEED_IDS.cardNote}"]`,
+          ),
         );
-        if (nextEnabled) {
-          await page.locator("[data-pager-next]").first().click();
-          checker.check(
-            "project-chip: note card title still renders",
-            await waitForCardTitle(
-              page,
-              SEED_IDS.cardNote,
-              SEED_TEXT.cardNoteTitle,
-            ),
-          );
-        } else {
-          checker.check(
-            "project-chip: note card title still renders",
-            false,
-            "pager next was unavailable",
-          );
-        }
+        checker.check(
+          "project-chip: note card row shows its title",
+          await waitForText(
+            page,
+            `button[data-card-row][data-card-id="${SEED_IDS.cardNote}"] .rail-row-title`,
+            SEED_TEXT.cardNoteTitle,
+          ),
+        );
       },
     );
 
@@ -904,14 +1276,18 @@ export const navigationSuite: BrowserSuite = {
           "drone-chip: app opens on Cards",
           await waitForShellView(page, "cards"),
         );
-        const droneChip = `[data-scope-drone="${SEED_IDS.droneRunning}"]`;
-        checker.check(
-          "drone-chip: drone chip visible",
-          await waitForVisible(page, droneChip),
-        );
         checker.check(
           "drone-chip: header focus set to CORE",
           await selectProjectFocus(page, SEED_IDS.projectCore),
+        );
+        checker.check(
+          "drone-chip: drone decision modal opens from row",
+          await openCardFromRow(page, DRONE_CARD_ID, DRONE_CARD_TITLE),
+        );
+        const droneChip = `[data-scope-drone="${SEED_IDS.droneRunning}"]`;
+        checker.check(
+          "drone-chip: drone chip visible in card modal",
+          await waitForVisible(page, droneChip),
         );
         await page.locator(droneChip).first().click();
         checker.check(
@@ -956,7 +1332,7 @@ export const navigationSuite: BrowserSuite = {
       },
     );
 
-    // 6. Activity task and card targets open the matching destination.
+    // 6. Activity rows open the Activity modal; Open Task/Card nests detail modals.
     await withApp(
       context,
       checker,
@@ -980,67 +1356,119 @@ export const navigationSuite: BrowserSuite = {
           "activity-targets: rail opens Activity view",
           await waitForShellView(page, "activity"),
         );
-        const taskTarget = `[data-activity-target="task:${SEED_IDS.taskBlocked}"]`;
+        const taskTarget = `button[data-activity-line][data-activity-target="task:${SEED_IDS.taskBlocked}"]`;
         checker.check(
-          "activity-targets: task target visible",
+          "activity-targets: task target row visible",
           await waitForVisible(page, taskTarget),
         );
         await page.locator(taskTarget).first().click();
         checker.check(
-          "activity-targets: task target opens Tasks view",
-          await waitForShellView(page, "tasks"),
-        );
-        const focusHarbor = await waitForCondition(
-          page,
-          async () =>
-            (await projectFocusValue(page)) === SEED_IDS.projectHarbor,
+          "activity-targets: task target row opens Activity modal",
+          await waitForActivityModal(page),
         );
         checker.check(
-          "activity-targets: task target focuses HARBOR",
-          focusHarbor === true,
-          `focus=${await projectFocusValue(page)}`,
+          "activity-targets: task target keeps Activity view selected",
+          await waitForShellView(page, "activity"),
         );
+        const openTask = `[data-detail-modal="activity"] [data-activity-open-target="task:${SEED_IDS.taskBlocked}"]`;
         checker.check(
-          "activity-targets: blocked filter active",
-          await waitForFilterPressed(page, "blocked"),
+          "activity-targets: Open Task action visible in Activity modal",
+          await waitForVisible(page, openTask),
         );
+        await page.locator(openTask).first().click();
         checker.check(
-          "activity-targets: taskBlocked row selected",
-          await waitForRowSelected(page, SEED_IDS.taskBlocked),
-        );
-        checker.check(
-          "activity-targets: taskBlocked detail visible",
+          "activity-targets: Open Task opens nested Task modal with detail",
           await waitForDetailTitle(page, SEED_TEXT.taskBlockedTitle),
         );
         checker.check(
-          "activity-targets: focus reset to All Projects",
-          await selectProjectFocus(page, ""),
-        );
-        await page
-          .locator('button[data-shell-destination="activity"]')
-          .first()
-          .click();
-        checker.check(
-          "activity-targets: rail returns to Activity",
+          "activity-targets: Open Task keeps Activity destination",
           await waitForShellView(page, "activity"),
         );
-        const cardTarget = `[data-activity-target="card:${SEED_IDS.cardDecision}"]`;
         checker.check(
-          "activity-targets: card target visible",
+          "activity-targets: Open Task keeps All Projects focus",
+          (await projectFocusValue(page)) === "",
+          `focus=${await projectFocusValue(page)}`,
+        );
+        checker.check(
+          "activity-targets: Activity modal remains under nested Task modal",
+          await waitForVisible(page, '[data-detail-modal="activity"]'),
+        );
+        checker.check(
+          "activity-targets: nested Task modal closes",
+          await closeNamedModal(page, "task"),
+        );
+        checker.check(
+          "activity-targets: Activity modal remains after nested Task closes",
+          await waitForVisible(page, '[data-detail-modal="activity"]'),
+        );
+        checker.check(
+          "activity-targets: Activity modal closes after Task flow",
+          await closeNamedModal(page, "activity"),
+        );
+        checker.check(
+          "activity-targets: Task flow ends with no modal and Activity selected",
+          (await waitForAbsent(page, "[data-detail-modal]")) &&
+            (await waitForShellView(page, "activity")),
+        );
+
+        const cardTarget = `button[data-activity-line][data-activity-target="card:${SEED_IDS.cardDecision}"]`;
+        checker.check(
+          "activity-targets: card target row visible",
           await waitForVisible(page, cardTarget),
         );
         await page.locator(cardTarget).first().click();
         checker.check(
-          "activity-targets: card target opens Cards view",
-          await waitForShellView(page, "cards"),
+          "activity-targets: card target row opens Activity modal",
+          await waitForActivityModal(page),
         );
+        const openCard = `[data-detail-modal="activity"] [data-activity-open-target="card:${SEED_IDS.cardDecision}"]`;
         checker.check(
-          "activity-targets: decision card renders with title",
+          "activity-targets: Open Card action visible in Activity modal",
+          await waitForVisible(page, openCard),
+        );
+        await page.locator(openCard).first().click();
+        checker.check(
+          "activity-targets: Open Card opens nested Card modal with title",
           await waitForCardTitle(
             page,
             SEED_IDS.cardDecision,
             SEED_TEXT.cardDecisionTitle,
           ),
+        );
+        checker.check(
+          "activity-targets: Open Card keeps Activity destination",
+          await waitForShellView(page, "activity"),
+        );
+        checker.check(
+          "activity-targets: Open Card keeps All Projects focus",
+          (await projectFocusValue(page)) === "",
+          `focus=${await projectFocusValue(page)}`,
+        );
+        checker.check(
+          "activity-targets: Activity modal remains under nested Card modal",
+          await waitForVisible(page, '[data-detail-modal="activity"]'),
+        );
+        checker.check(
+          "activity-targets: nested Card modal closes",
+          await closeNamedModal(page, "card"),
+        );
+        checker.check(
+          "activity-targets: Activity modal remains after nested Card closes",
+          await waitForVisible(page, '[data-detail-modal="activity"]'),
+        );
+        checker.check(
+          "activity-targets: Activity modal closes after Card flow",
+          await closeNamedModal(page, "activity"),
+        );
+        checker.check(
+          "activity-targets: Card flow ends with no modal and Activity selected",
+          (await waitForAbsent(page, "[data-detail-modal]")) &&
+            (await waitForShellView(page, "activity")),
+        );
+        checker.check(
+          "activity-targets: project focus stays All Projects after both nested flows",
+          (await projectFocusValue(page)) === "",
+          `focus=${await projectFocusValue(page)}`,
         );
       },
     );
@@ -1052,71 +1480,264 @@ export const navigationSuite: BrowserSuite = {
       "cards-view-state",
       VIEW_STATE_CARD_SEED,
       async ({ page }) => {
+        const openDecisionId = "0190d8f0-0000-7000-8000-000000000601";
+        const openNoteId = "0190d8f0-0000-7000-8000-000000000611";
+        const historyNewestId = "0190d8f0-0000-7000-8000-000000000621";
+        const historyOlderId = "0190d8f0-0000-7000-8000-000000000631";
+        const openDecisionRow = `button[data-card-row][data-card-id="${openDecisionId}"]`;
+        const openNoteRow = `button[data-card-row][data-card-id="${openNoteId}"]`;
+        const historyNewestRow = `button[data-card-row][data-card-id="${historyNewestId}"]`;
+        const historyOlderRow = `button[data-card-row][data-card-id="${historyOlderId}"]`;
+
         checker.check(
           "cards-view-state: app opens on Cards",
           await waitForShellView(page, "cards"),
         );
         checker.check(
-          "cards-view-state: default open decision card visible",
-          await waitForActiveCard(
-            page,
-            "0190d8f0-0000-7000-8000-000000000601",
-            false,
-          ),
-        );
-        await page.locator("[data-pager-next]").first().click();
-        checker.check(
-          "cards-view-state: pager selects non-default open card",
-          await waitForActiveCard(
-            page,
-            "0190d8f0-0000-7000-8000-000000000611",
-            false,
-          ),
+          "cards-view-state: list renders default open cards",
+          await waitForVisible(page, "[data-cards-list]"),
         );
         checker.check(
-          "cards-view-state: open pager position advanced",
-          await waitForText(page, "[data-pager-position]", "2 of 2"),
-        );
-        await page.locator("[data-history-toggle]").first().click();
-        checker.check(
-          "cards-view-state: history mode selects newest history card",
-          await waitForActiveCard(
-            page,
-            "0190d8f0-0000-7000-8000-000000000621",
-            true,
-          ),
-        );
-        await page.locator("[data-pager-next]").first().click();
-        checker.check(
-          "cards-view-state: pager selects older history card",
-          await waitForActiveCard(
-            page,
-            "0190d8f0-0000-7000-8000-000000000631",
-            true,
-          ),
-        );
-        checker.check(
-          "cards-view-state: history pager position settled",
-          await waitForText(page, "[data-pager-position]", "2 of 2"),
+          "cards-view-state: history toggle visible",
+          await waitForVisible(page, "[data-history-toggle]"),
         );
         checker.check(
           "cards-view-state: find trigger visible",
           await waitForVisible(page, "[data-card-find-open]"),
         );
+        checker.check(
+          "cards-view-state: default open decision row visible",
+          await waitForVisible(page, openDecisionRow),
+        );
+        checker.check(
+          "cards-view-state: default open note row visible",
+          await waitForVisible(page, openNoteRow),
+        );
+        checker.check(
+          "cards-view-state: no modal open by default",
+          (await page.locator('[data-detail-modal="card"]').count()) === 0,
+        );
+        checker.check(
+          "cards-view-state: no pager controls rendered",
+          (await page.locator("[data-pager-next]").count()) === 0 &&
+            (await page.locator("[data-pager-position]").count()) === 0,
+        );
+        checker.check(
+          "cards-view-state: decision row shows title",
+          await waitForText(
+            page,
+            `${openDecisionRow} .rail-row-title`,
+            "Open decision card",
+          ),
+        );
+        checker.check(
+          "cards-view-state: decision row shows Decision type",
+          await waitForText(
+            page,
+            `${openDecisionRow} .rail-row-type`,
+            "Decision",
+          ),
+        );
+        const decisionStatusOk = await waitForCondition(page, async () => {
+          const status = page
+            .locator(`${openDecisionRow} .rail-row-status`)
+            .first();
+          if ((await status.count()) === 0) {
+            return false;
+          }
+          return (
+            (await status.getAttribute("data-rail-status")) === "unread" &&
+            (await status.innerText()).trim() === "Unread"
+          );
+        });
+        checker.check(
+          "cards-view-state: decision row shows unread status",
+          decisionStatusOk === true,
+        );
+        checker.check(
+          "cards-view-state: decision row is unread",
+          (await page
+            .locator(openDecisionRow)
+            .first()
+            .getAttribute("data-rail-unread")) === "true",
+        );
+        checker.check(
+          "cards-view-state: decision row kind attribute",
+          (await page
+            .locator(openDecisionRow)
+            .first()
+            .getAttribute("data-card-kind")) === "decision",
+        );
+        checker.check(
+          "cards-view-state: note row kind attribute",
+          (await page
+            .locator(openNoteRow)
+            .first()
+            .getAttribute("data-card-kind")) === "note",
+        );
+        checker.check(
+          "cards-view-state: note row shows Note type",
+          await waitForText(page, `${openNoteRow} .rail-row-type`, "Note"),
+        );
+
+        await page.locator(openNoteRow).first().click();
+        checker.check(
+          "cards-view-state: row click opens card modal",
+          await waitForActiveCard(
+            page,
+            openNoteId,
+            "Open note card",
+            false,
+          ),
+        );
+        await page.locator("[data-detail-modal-close]").first().click();
+        checker.check(
+          "cards-view-state: close button closes card modal",
+          await waitForAbsent(page, '[data-detail-modal="card"]'),
+        );
+        const noteRowReleased = await waitForCondition(page, async () =>
+          (await page
+            .locator(openNoteRow)
+            .first()
+            .getAttribute("aria-current")) !== "true",
+        );
+        checker.check(
+          "cards-view-state: closed card row is no longer current",
+          noteRowReleased === true,
+        );
+        const focusBackOnNoteRow = await waitForCondition(page, async () =>
+          await page.evaluate((selector: string) => {
+            const active = document.activeElement;
+            return active instanceof HTMLElement && active.matches(selector);
+          }, openNoteRow),
+        );
+        checker.check(
+          "cards-view-state: modal close returns focus to row",
+          focusBackOnNoteRow === true,
+        );
+
+        await page.locator("[data-history-toggle]").first().click();
+        checker.check(
+          "cards-view-state: history mode shows newest history row",
+          await waitForVisible(page, historyNewestRow),
+        );
+        checker.check(
+          "cards-view-state: history mode shows older history row",
+          await waitForVisible(page, historyOlderRow),
+        );
+        checker.check(
+          "cards-view-state: history mode hides open rows",
+          (await page.locator(`${openDecisionRow}, ${openNoteRow}`).count()) === 0,
+        );
+        const historyStatusOk = await waitForCondition(page, async () => {
+          const status = page
+            .locator(`${historyNewestRow} .rail-row-status`)
+            .first();
+          if ((await status.count()) === 0) {
+            return false;
+          }
+          return (
+            (await status.getAttribute("data-rail-status")) === "answered" &&
+            (await status.innerText()).trim() === "Answered"
+          );
+        });
+        checker.check(
+          "cards-view-state: history row shows Answered status",
+          historyStatusOk === true,
+        );
+        await page.locator(historyOlderRow).first().click();
+        checker.check(
+          "cards-view-state: history row click opens card modal",
+          await waitForActiveCard(
+            page,
+            historyOlderId,
+            "History older card",
+            true,
+          ),
+        );
+        await page.keyboard.press("Escape");
+        checker.check(
+          "cards-view-state: Escape closes card modal",
+          await waitForAbsent(page, '[data-detail-modal="card"]'),
+        );
+        const focusBackOnHistoryRow = await waitForCondition(page, async () =>
+          await page.evaluate((selector: string) => {
+            const active = document.activeElement;
+            return active instanceof HTMLElement && active.matches(selector);
+          }, historyOlderRow),
+        );
+        checker.check(
+          "cards-view-state: Escape close returns focus to history row",
+          focusBackOnHistoryRow === true,
+        );
+        const historyCleared = await waitForCondition(page, async () =>
+          (await page
+            .locator('button[data-card-row][aria-current="true"]')
+            .count()) === 0,
+        );
+        checker.check(
+          "cards-view-state: history selection cleared after close",
+          historyCleared === true,
+        );
+
         await page.locator("[data-card-find-open]").first().click();
         checker.check(
           "cards-view-state: find input opens",
           await waitForVisible(page, "[data-card-find-input]"),
         );
-        await page.locator("[data-card-find-input]").first().fill("again");
+        await page.locator("[data-card-find-input]").first().fill("older");
         checker.check(
-          "cards-view-state: find reports first match",
-          await waitForText(page, "[data-find-count]", "1 of 3"),
+          "cards-view-state: find filters rail rows to one match",
+          await waitForText(page, "[data-find-count]", "1 of 1"),
+        );
+        checker.check(
+          "cards-view-state: find hides non-matching row",
+          await waitForAbsent(page, historyNewestRow),
+        );
+        checker.check(
+          "cards-view-state: matching row marked as find current",
+          await waitForFindCurrentRow(page, historyOlderId),
+        );
+        await page.locator("[data-card-find-input]").first().fill("History");
+        checker.check(
+          "cards-view-state: find restores both matching rows",
+          await waitForText(page, "[data-find-count]", "1 of 2"),
+        );
+        checker.check(
+          "cards-view-state: both history rows restored in list",
+          (await waitForVisible(page, historyNewestRow)) &&
+            (await waitForVisible(page, historyOlderRow)),
+        );
+        checker.check(
+          "cards-view-state: first find match is current",
+          await waitForFindCurrentRow(page, historyNewestId),
         );
         await page.locator("[data-find-next]").first().click();
         checker.check(
-          "cards-view-state: find advances to second match",
-          await waitForText(page, "[data-find-count]", "2 of 3"),
+          "cards-view-state: find advances to second row match",
+          await waitForText(page, "[data-find-count]", "2 of 2"),
+        );
+        checker.check(
+          "cards-view-state: second row becomes find current",
+          await waitForFindCurrentRow(page, historyOlderId),
+        );
+        await page.locator("[data-find-prev]").first().click();
+        checker.check(
+          "cards-view-state: find steps back to first row match",
+          await waitForText(page, "[data-find-count]", "1 of 2"),
+        );
+        checker.check(
+          "cards-view-state: prev returns find current to first row",
+          await waitForFindCurrentRow(page, historyNewestId),
+        );
+        await page.locator("[data-find-next]").first().click();
+        checker.check(
+          "cards-view-state: find leaves second match current",
+          await waitForText(page, "[data-find-count]", "2 of 2"),
+        );
+        checker.check(
+          "cards-view-state: second match current before navigation",
+          await waitForFindCurrentRow(page, historyOlderId),
         );
 
         await page
@@ -1136,16 +1757,24 @@ export const navigationSuite: BrowserSuite = {
           await waitForShellView(page, "cards"),
         );
         checker.check(
-          "cards-view-state: history mode and selection restored",
-          await waitForActiveCard(
-            page,
-            "0190d8f0-0000-7000-8000-000000000631",
-            true,
-          ),
+          "cards-view-state: history mode rows restored",
+          (await waitForVisible(page, historyNewestRow)) &&
+            (await waitForVisible(page, historyOlderRow)),
         );
         checker.check(
-          "cards-view-state: pager position restored",
-          await waitForText(page, "[data-pager-position]", "2 of 2"),
+          "cards-view-state: open rows stay hidden in history mode",
+          (await page.locator(openDecisionRow).count()) === 0 &&
+            (await page.locator(openNoteRow).count()) === 0,
+        );
+        const returnSelectionCleared = await waitForCondition(page, async () =>
+          (await page
+            .locator('button[data-card-row][aria-current="true"]')
+            .count()) === 0 &&
+          (await page.locator('[data-detail-modal="card"]').count()) === 0,
+        );
+        checker.check(
+          "cards-view-state: closed selection stays cleared after return",
+          returnSelectionCleared === true,
         );
         checker.check(
           "cards-view-state: find panel stays open",
@@ -1157,25 +1786,97 @@ export const navigationSuite: BrowserSuite = {
           .inputValue();
         checker.check(
           "cards-view-state: find query restored",
-          restoredFindQuery === "again",
+          restoredFindQuery === "History",
           `query=${JSON.stringify(restoredFindQuery)}`,
         );
         checker.check(
-          "cards-view-state: find match index restored",
-          await waitForText(page, "[data-find-count]", "2 of 3"),
+          "cards-view-state: find match count and index restored",
+          await waitForText(page, "[data-find-count]", "2 of 2"),
         );
-        await page.locator("[data-history-toggle]").first().click();
         checker.check(
-          "cards-view-state: open card selection restored after history toggle",
+          "cards-view-state: find current row restored",
+          await waitForFindCurrentRow(page, historyOlderId),
+        );
+
+        await page.locator(historyNewestRow).first().click();
+        checker.check(
+          "cards-view-state: row click opens modal with find active",
           await waitForActiveCard(
             page,
-            "0190d8f0-0000-7000-8000-000000000611",
-            false,
+            historyNewestId,
+            "History newest card",
+            true,
           ),
         );
+        await page.locator("[data-detail-modal-close]").first().click();
         checker.check(
-          "cards-view-state: open pager position restored after history toggle",
-          await waitForText(page, "[data-pager-position]", "2 of 2"),
+          "cards-view-state: modal close keeps find panel",
+          await waitForAbsent(page, '[data-detail-modal="card"]'),
+        );
+        checker.check(
+          "cards-view-state: find count unchanged after modal close",
+          await waitForText(page, "[data-find-count]", "2 of 2"),
+        );
+        await page.locator("[data-card-find-input]").first().fill("older");
+        checker.check(
+          "cards-view-state: find narrows to one row before close",
+          await waitForText(page, "[data-find-count]", "1 of 1"),
+        );
+        checker.check(
+          "cards-view-state: non-matching row hidden before find close",
+          await waitForAbsent(page, historyNewestRow),
+        );
+        await page.locator("[data-find-close]").first().click();
+        checker.check(
+          "cards-view-state: find close removes panel",
+          await waitForAbsent(page, "[data-card-find-input]"),
+        );
+        checker.check(
+          "cards-view-state: find close restores full rail list",
+          (await waitForVisible(page, historyNewestRow)) &&
+            (await waitForVisible(page, historyOlderRow)),
+        );
+        const findFocusRestored = await waitForCondition(page, async () =>
+          await page.evaluate(() => {
+            const active = document.activeElement;
+            return (
+              active instanceof HTMLElement &&
+              active.matches("[data-card-find-open]")
+            );
+          }),
+        );
+        checker.check(
+          "cards-view-state: find close returns focus to trigger",
+          findFocusRestored === true,
+        );
+
+        await page.locator("[data-history-toggle]").first().click();
+        checker.check(
+          "cards-view-state: history toggle returns to open rows",
+          (await waitForVisible(page, openDecisionRow)) &&
+            (await waitForVisible(page, openNoteRow)),
+        );
+        checker.check(
+          "cards-view-state: history rows hidden in open mode",
+          (await page.locator(historyNewestRow).count()) === 0 &&
+            (await page.locator(historyOlderRow).count()) === 0,
+        );
+        checker.check(
+          "cards-view-state: open mode has no stale selection or modal",
+          (await page
+            .locator('button[data-card-row][aria-current="true"]')
+            .count()) === 0 &&
+            (await page.locator('[data-detail-modal="card"]').count()) === 0,
+        );
+        await page.locator(openDecisionRow).first().click();
+        checker.check(
+          "cards-view-state: open row click opens card modal",
+          await waitForActiveCard(
+            page,
+            openDecisionId,
+            "Open decision card",
+            false,
+          ),
         );
       },
     );
@@ -1228,6 +1929,22 @@ export const navigationSuite: BrowserSuite = {
           "tasks-view-state: timeline tab active",
           await waitForTaskTabSelected(page, "timeline"),
         );
+        checker.check(
+          "tasks-view-state: task modal closes before destination switch",
+          await closeTaskModal(page),
+        );
+        checker.check(
+          "tasks-view-state: closing task modal clears selection",
+          (await page
+            .locator(
+              `button[data-task-id="${SEED_IDS.taskBlocked}"][data-task-selected]`,
+            )
+            .count()) === 0,
+        );
+        checker.check(
+          "tasks-view-state: closing task modal resets timeline tab",
+          await waitForAbsent(page, '[data-task-tab="timeline"]'),
+        );
 
         await page
           .locator('button[data-shell-destination="cards"]')
@@ -1250,16 +1967,28 @@ export const navigationSuite: BrowserSuite = {
           await waitForFilterPressed(page, "blocked"),
         );
         checker.check(
-          "tasks-view-state: taskBlocked selection restored",
-          await waitForRowSelected(page, SEED_IDS.taskBlocked),
+          "tasks-view-state: task modal stays closed after destination round trip",
+          await waitForAbsent(page, '[data-detail-modal="task"]'),
         );
         checker.check(
-          "tasks-view-state: taskBlocked detail restored",
+          "tasks-view-state: no stale task selection after destination round trip",
+          (await page
+            .locator(
+              `button[data-task-id="${SEED_IDS.taskBlocked}"][data-task-selected]`,
+            )
+            .count()) === 0,
+        );
+        await page
+          .locator(`button[data-task-id="${SEED_IDS.taskBlocked}"]`)
+          .first()
+          .click();
+        checker.check(
+          "tasks-view-state: taskBlocked modal opens after return",
           await waitForDetailTitle(page, SEED_TEXT.taskBlockedTitle),
         );
         checker.check(
-          "tasks-view-state: timeline tab restored",
-          await waitForTaskTabSelected(page, "timeline"),
+          "tasks-view-state: task modal closes before focus change",
+          await closeTaskModal(page),
         );
 
         checker.check(
@@ -1271,8 +2000,8 @@ export const navigationSuite: BrowserSuite = {
           await waitForAbsent(page, "[data-task-detail]"),
         );
         checker.check(
-          "tasks-view-state: select hint visible after focus change",
-          await waitForVisible(page, "[data-task-select-hint]"),
+          "tasks-view-state: task modal remains closed after focus change",
+          await waitForAbsent(page, '[data-detail-modal="task"]'),
         );
         checker.check(
           "tasks-view-state: blocked filter preserved after reconciliation",
@@ -1287,8 +2016,8 @@ export const navigationSuite: BrowserSuite = {
             .count()) === 0,
         );
         checker.check(
-          "tasks-view-state: no hidden task detail after reconciliation",
-          !(await hasHiddenDetail(page)),
+          "tasks-view-state: task modal absent after reconciliation",
+          await hasHiddenDetail(page),
         );
       },
     );
@@ -1595,8 +2324,26 @@ export const navigationSuite: BrowserSuite = {
         );
         await page.locator("[data-card-find-input]").first().fill("again");
         checker.check(
-          "preferences-load: find query produces match",
-          await waitForText(page, "[data-find-count]", "1 of 2"),
+          "preferences-load: find query filters to matching row",
+          await waitForText(page, "[data-find-count]", "1 of 1"),
+        );
+        checker.check(
+          "preferences-load: matching decision row visible",
+          await waitForVisible(
+            page,
+            `button[data-card-row][data-card-id="${SEED_IDS.cardDecision}"]`,
+          ),
+        );
+        checker.check(
+          "preferences-load: matching row is find current",
+          await waitForFindCurrentRow(page, SEED_IDS.cardDecision),
+        );
+        checker.check(
+          "preferences-load: non-matching note row hidden",
+          await waitForAbsent(
+            page,
+            `button[data-card-row][data-card-id="${SEED_IDS.cardNote}"]`,
+          ),
         );
         await page
           .locator('button[data-shell-destination="tasks"]')
@@ -1629,6 +2376,609 @@ export const navigationSuite: BrowserSuite = {
         checker.check(
           "preferences-load: localStorage keeps destination/focus and omits view state",
           persistedAfterSwitch === true,
+        );
+      },
+    );
+
+    // 12. Destination switches close an open Card modal and clear selection,
+    // while history and Find state persist per destination.
+    await withApp(
+      context,
+      checker,
+      "destination-clears-card-modal",
+      VIEW_STATE_CARD_SEED,
+      async ({ page }) => {
+        const historyNewestId = "0190d8f0-0000-7000-8000-000000000621";
+        const historyOlderId = "0190d8f0-0000-7000-8000-000000000631";
+        const historyNewestRow = `button[data-card-row][data-card-id="${historyNewestId}"]`;
+        const historyOlderRow = `button[data-card-row][data-card-id="${historyOlderId}"]`;
+
+        checker.check(
+          "destination-clears-card-modal: app opens on Cards",
+          await waitForShellView(page, "cards"),
+        );
+        await page.locator("[data-history-toggle]").first().click();
+        checker.check(
+          "destination-clears-card-modal: history rows visible",
+          (await waitForVisible(page, historyNewestRow)) &&
+            (await waitForVisible(page, historyOlderRow)),
+        );
+        await page.locator("[data-card-find-open]").first().click();
+        checker.check(
+          "destination-clears-card-modal: find input opens",
+          await waitForVisible(page, "[data-card-find-input]"),
+        );
+        await page.locator("[data-card-find-input]").first().fill("History");
+        checker.check(
+          "destination-clears-card-modal: find matches both history rows",
+          await waitForText(page, "[data-find-count]", "1 of 2"),
+        );
+        checker.check(
+          "destination-clears-card-modal: first match is find current",
+          await waitForFindCurrentRow(page, historyNewestId),
+        );
+        await page.locator("[data-find-next]").first().click();
+        checker.check(
+          "destination-clears-card-modal: find advances to older row",
+          await waitForText(page, "[data-find-count]", "2 of 2"),
+        );
+        checker.check(
+          "destination-clears-card-modal: older row is find current",
+          await waitForFindCurrentRow(page, historyOlderId),
+        );
+        await page.locator(historyOlderRow).first().click();
+        checker.check(
+          "destination-clears-card-modal: history row opens card modal",
+          await waitForActiveCard(
+            page,
+            historyOlderId,
+            "History older card",
+            true,
+          ),
+        );
+        checker.check(
+          "destination-clears-card-modal: Ctrl+2 switches to Tasks",
+          await pressDestinationShortcut(page, "Control+2", "tasks"),
+        );
+        checker.check(
+          "destination-clears-card-modal: card modal closes on destination switch",
+          await waitForAbsent(page, '[data-detail-modal="card"]'),
+        );
+        checker.check(
+          "destination-clears-card-modal: Ctrl+1 returns to Cards",
+          await pressDestinationShortcut(page, "Control+1", "cards"),
+        );
+        checker.check(
+          "destination-clears-card-modal: history mode restored",
+          (await waitForVisible(page, historyNewestRow)) &&
+            (await waitForVisible(page, historyOlderRow)),
+        );
+        checker.check(
+          "destination-clears-card-modal: find panel restored",
+          await waitForVisible(page, "[data-card-find-input]"),
+        );
+        const restoredFindQuery = await page
+          .locator("[data-card-find-input]")
+          .first()
+          .inputValue();
+        checker.check(
+          "destination-clears-card-modal: find query restored",
+          restoredFindQuery === "History",
+          `query=${JSON.stringify(restoredFindQuery)}`,
+        );
+        checker.check(
+          "destination-clears-card-modal: find count and index restored",
+          await waitForText(page, "[data-find-count]", "2 of 2"),
+        );
+        checker.check(
+          "destination-clears-card-modal: find current row restored",
+          await waitForFindCurrentRow(page, historyOlderId),
+        );
+        const modalAndSelectionCleared = await waitForCondition(
+          page,
+          async () =>
+            (await page.locator('[data-detail-modal="card"]').count()) === 0 &&
+            (await page
+              .locator('button[data-card-row][aria-current="true"]')
+              .count()) === 0,
+        );
+        checker.check(
+          "destination-clears-card-modal: no stale modal or current row after return",
+          modalAndSelectionCleared === true,
+        );
+      },
+    );
+
+    // 13. Destination switches close an open Task modal and clear selection,
+    // while the Tasks filter persists per destination.
+    await withApp(
+      context,
+      checker,
+      "destination-clears-task-modal",
+      {},
+      async ({ page }) => {
+        checker.check(
+          "destination-clears-task-modal: app opens on Cards",
+          await waitForShellView(page, "cards"),
+        );
+        checker.check(
+          "destination-clears-task-modal: Ctrl+2 switches to Tasks",
+          await pressDestinationShortcut(page, "Control+2", "tasks"),
+        );
+        await page.locator('[data-task-filter="blocked"]').first().click();
+        checker.check(
+          "destination-clears-task-modal: blocked filter active",
+          await waitForFilterPressed(page, "blocked"),
+        );
+        checker.check(
+          "destination-clears-task-modal: taskBlocked row visible",
+          await waitForVisible(
+            page,
+            `button[data-task-id="${SEED_IDS.taskBlocked}"]`,
+          ),
+        );
+        await page
+          .locator(`button[data-task-id="${SEED_IDS.taskBlocked}"]`)
+          .first()
+          .click();
+        checker.check(
+          "destination-clears-task-modal: task modal opens",
+          await waitForDetailTitle(page, SEED_TEXT.taskBlockedTitle),
+        );
+        checker.check(
+          "destination-clears-task-modal: taskBlocked row selected",
+          await waitForRowSelected(page, SEED_IDS.taskBlocked),
+        );
+        checker.check(
+          "destination-clears-task-modal: Ctrl+1 switches to Cards",
+          await pressDestinationShortcut(page, "Control+1", "cards"),
+        );
+        checker.check(
+          "destination-clears-task-modal: task modal closes on destination switch",
+          await waitForAbsent(page, '[data-detail-modal="task"]'),
+        );
+        checker.check(
+          "destination-clears-task-modal: Ctrl+2 returns to Tasks",
+          await pressDestinationShortcut(page, "Control+2", "tasks"),
+        );
+        checker.check(
+          "destination-clears-task-modal: blocked filter restored",
+          await waitForFilterPressed(page, "blocked"),
+        );
+        const taskCleared = await waitForCondition(page, async () =>
+          (await page.locator('[data-detail-modal="task"]').count()) === 0 &&
+          (await page.locator("[data-task-detail]").count()) === 0 &&
+          (await page.locator("[data-task-selected]").count()) === 0,
+        );
+        checker.check(
+          "destination-clears-task-modal: no stale modal or selected row after return",
+          taskCleared === true,
+        );
+        checker.check(
+          "destination-clears-task-modal: taskBlocked row still listed",
+          await waitForVisible(
+            page,
+            `button[data-task-id="${SEED_IDS.taskBlocked}"]`,
+          ),
+        );
+      },
+    );
+
+    // 14. Destination switches close an open Activity modal and clear selection.
+    await withApp(
+      context,
+      checker,
+      "destination-clears-activity-modal",
+      {},
+      async ({ page }) => {
+        const activityRow = `button[data-activity-line][data-activity-target="task:${SEED_IDS.taskBuild}"]`;
+        checker.check(
+          "destination-clears-activity-modal: app opens on Cards",
+          await waitForShellView(page, "cards"),
+        );
+        checker.check(
+          "destination-clears-activity-modal: Ctrl+3 opens Activity",
+          await pressDestinationShortcut(page, "Control+3", "activity"),
+        );
+        checker.check(
+          "destination-clears-activity-modal: taskBuild activity row visible",
+          await waitForVisible(page, activityRow),
+        );
+        await page.locator(activityRow).first().click();
+        checker.check(
+          "destination-clears-activity-modal: row opens Activity modal",
+          await waitForActivityModal(page),
+        );
+        const rowSelected = await waitForCondition(
+          page,
+          async () =>
+            (await page
+              .locator(`${activityRow}[data-activity-selected]`)
+              .count()) === 1,
+        );
+        checker.check(
+          "destination-clears-activity-modal: clicked row marked selected",
+          rowSelected === true,
+        );
+        checker.check(
+          "destination-clears-activity-modal: Ctrl+1 switches to Cards",
+          await pressDestinationShortcut(page, "Control+1", "cards"),
+        );
+        checker.check(
+          "destination-clears-activity-modal: activity modal closes on destination switch",
+          await waitForAbsent(page, '[data-detail-modal="activity"]'),
+        );
+        checker.check(
+          "destination-clears-activity-modal: Ctrl+3 returns to Activity",
+          await pressDestinationShortcut(page, "Control+3", "activity"),
+        );
+        checker.check(
+          "destination-clears-activity-modal: activity rows visible after return",
+          (await waitForVisible(page, activityRow)) &&
+            (await waitForVisible(page, "[data-activity-list]")),
+        );
+        const activityCleared = await waitForCondition(page, async () =>
+          (await page.locator('[data-detail-modal="activity"]').count()) === 0 &&
+          (await page.locator("[data-activity-selected]").count()) === 0,
+        );
+        checker.check(
+          "destination-clears-activity-modal: no stale modal or selected row after return",
+          activityCleared === true,
+        );
+      },
+    );
+
+    // 15. Project focus changes close each modal kind and preserve global Cards.
+    await withApp(
+      context,
+      checker,
+      "focus-change-clears-modals",
+      {},
+      async ({ page }) => {
+        checker.check(
+          "focus-change-clears-modals: app opens on Cards",
+          await waitForShellView(page, "cards"),
+        );
+        checker.check(
+          "focus-change-clears-modals: decision card modal opens",
+          await openCardFromRow(
+            page,
+            SEED_IDS.cardDecision,
+            SEED_TEXT.cardDecisionTitle,
+          ),
+        );
+        checker.check(
+          "focus-change-clears-modals: focus changes to Harbor while card modal open",
+          await changeProjectFocusViaEvent(page, SEED_IDS.projectHarbor),
+        );
+        checker.check(
+          "focus-change-clears-modals: card modal closes on focus change",
+          await waitForAbsent(page, '[data-detail-modal="card"]'),
+        );
+        const cardCleared = await waitForCondition(
+          page,
+          async () =>
+            (await page
+              .locator('button[data-card-row][aria-current="true"]')
+              .count()) === 0,
+        );
+        checker.check(
+          "focus-change-clears-modals: card selection clears on focus change",
+          cardCleared === true,
+        );
+        checker.check(
+          "focus-change-clears-modals: cards rail still lists decision card",
+          await waitForVisible(
+            page,
+            `button[data-card-row][data-card-id="${SEED_IDS.cardDecision}"]`,
+          ),
+        );
+        checker.check(
+          "focus-change-clears-modals: cards rail still lists note card",
+          await waitForVisible(
+            page,
+            `button[data-card-row][data-card-id="${SEED_IDS.cardNote}"]`,
+          ),
+        );
+        checker.check(
+          "focus-change-clears-modals: cards global cue visible under Harbor focus",
+          await waitForVisible(page, "[data-cards-global-cue]"),
+        );
+        checker.check(
+          "focus-change-clears-modals: Cards rail list visible",
+          await waitForVisible(page, "[data-cards-list]"),
+        );
+
+        await page
+          .locator('button[data-shell-destination="tasks"]')
+          .first()
+          .click();
+        checker.check(
+          "focus-change-clears-modals: rail opens Tasks",
+          await waitForShellView(page, "tasks"),
+        );
+        await page.locator('[data-task-filter="blocked"]').first().click();
+        checker.check(
+          "focus-change-clears-modals: blocked filter active under Harbor focus",
+          await waitForFilterPressed(page, "blocked"),
+        );
+        checker.check(
+          "focus-change-clears-modals: taskBlocked row visible under Harbor focus",
+          await waitForVisible(
+            page,
+            `button[data-task-id="${SEED_IDS.taskBlocked}"]`,
+          ),
+        );
+        await page
+          .locator(`button[data-task-id="${SEED_IDS.taskBlocked}"]`)
+          .first()
+          .click();
+        checker.check(
+          "focus-change-clears-modals: task modal opens",
+          await waitForDetailTitle(page, SEED_TEXT.taskBlockedTitle),
+        );
+        checker.check(
+          "focus-change-clears-modals: focus changes to Core while task modal open",
+          await changeProjectFocusViaEvent(page, SEED_IDS.projectCore),
+        );
+        checker.check(
+          "focus-change-clears-modals: task modal closes on focus change",
+          await waitForAbsent(page, '[data-detail-modal="task"]'),
+        );
+        checker.check(
+          "focus-change-clears-modals: taskBlocked row leaves Core feed",
+          await waitForAbsent(
+            page,
+            `button[data-task-id="${SEED_IDS.taskBlocked}"]`,
+          ),
+        );
+        checker.check(
+          "focus-change-clears-modals: blocked filter preserved after focus change",
+          await waitForFilterPressed(page, "blocked"),
+        );
+        const taskCleared = await waitForCondition(page, async () =>
+          (await page.locator("[data-task-selected]").count()) === 0 &&
+          (await page.locator('[data-detail-modal="task"]').count()) === 0,
+        );
+        checker.check(
+          "focus-change-clears-modals: task selection clears on focus change",
+          taskCleared === true,
+        );
+
+        await page
+          .locator('button[data-shell-destination="activity"]')
+          .first()
+          .click();
+        checker.check(
+          "focus-change-clears-modals: rail opens Activity",
+          await waitForShellView(page, "activity"),
+        );
+        const coreActivityRow = `button[data-activity-line][data-activity-target="task:${SEED_IDS.taskBuild}"]`;
+        checker.check(
+          "focus-change-clears-modals: Core activity row visible",
+          await waitForVisible(page, coreActivityRow),
+        );
+        await page.locator(coreActivityRow).first().click();
+        checker.check(
+          "focus-change-clears-modals: activity row opens Activity modal",
+          await waitForActivityModal(page),
+        );
+        checker.check(
+          "focus-change-clears-modals: focus changes to Harbor while activity modal open",
+          await changeProjectFocusViaEvent(page, SEED_IDS.projectHarbor),
+        );
+        checker.check(
+          "focus-change-clears-modals: activity modal closes when selected event leaves feed",
+          await waitForAbsent(page, '[data-detail-modal="activity"]'),
+        );
+        checker.check(
+          "focus-change-clears-modals: Core activity row leaves Harbor feed",
+          await waitForAbsent(page, coreActivityRow),
+        );
+        checker.check(
+          "focus-change-clears-modals: Harbor activity row visible after focus change",
+          await waitForVisible(
+            page,
+            `button[data-activity-line][data-activity-target="task:${SEED_IDS.taskBlocked}"]`,
+          ),
+        );
+        const activityCleared = await waitForCondition(page, async () =>
+          (await page.locator("[data-activity-selected]").count()) === 0 &&
+          (await page.locator('[data-detail-modal="activity"]').count()) === 0,
+        );
+        checker.check(
+          "focus-change-clears-modals: activity selection clears on focus change",
+          activityCleared === true,
+        );
+      },
+    );
+
+    // 16. Palette task deep link reconciles conflicting focus/filter and opens detail.
+    await withApp(
+      context,
+      checker,
+      "palette-deep-link-task",
+      {},
+      async ({ page }) => {
+        checker.check(
+          "palette-deep-link-task: app opens on Cards",
+          await waitForShellView(page, "cards"),
+        );
+        checker.check(
+          "palette-deep-link-task: header focus set to HARBOR",
+          await selectProjectFocus(page, SEED_IDS.projectHarbor),
+        );
+        checker.check(
+          "palette-deep-link-task: Ctrl+2 switches to Tasks",
+          await pressDestinationShortcut(page, "Control+2", "tasks"),
+        );
+        await page.locator('[data-task-filter="blocked"]').first().click();
+        checker.check(
+          "palette-deep-link-task: blocked filter active before deep link",
+          await waitForFilterPressed(page, "blocked"),
+        );
+        checker.check(
+          "palette-deep-link-task: Ctrl+1 returns to Cards",
+          await pressDestinationShortcut(page, "Control+1", "cards"),
+        );
+        await page
+          .locator('button[data-shell-destination="cards"]')
+          .first()
+          .focus();
+        await page.keyboard.press("Control+K");
+        checker.check(
+          "palette-deep-link-task: palette opens",
+          await waitForPaletteDialog(page),
+        );
+        const input = page.locator(".shell-palette-input").first();
+        await input.fill(SEED_TEXT.taskBuildTitle);
+        checker.check(
+          "palette-deep-link-task: taskBuild command selected",
+          await waitForPaletteTaskSelected(page, SEED_IDS.taskBuild),
+        );
+        await page.keyboard.press("Enter");
+        checker.check(
+          "palette-deep-link-task: palette closes after selection",
+          await waitForPaletteClosed(page),
+        );
+        checker.check(
+          "palette-deep-link-task: view switches to Tasks",
+          await waitForShellView(page, "tasks"),
+        );
+        const focusCore = await waitForCondition(
+          page,
+          async () =>
+            (await projectFocusValue(page)) === SEED_IDS.projectCore,
+        );
+        checker.check(
+          "palette-deep-link-task: project focus reconciles to CORE",
+          focusCore === true,
+          `focus=${await projectFocusValue(page)}`,
+        );
+        checker.check(
+          "palette-deep-link-task: ready filter reconciles",
+          await waitForFilterPressed(page, "ready"),
+        );
+        checker.check(
+          "palette-deep-link-task: taskBuild row visible",
+          await waitForVisible(
+            page,
+            `button[data-task-id="${SEED_IDS.taskBuild}"]`,
+          ),
+        );
+        checker.check(
+          "palette-deep-link-task: taskBuild row selected and current",
+          await waitForTaskRowCurrent(page, SEED_IDS.taskBuild),
+        );
+        checker.check(
+          "palette-deep-link-task: task detail modal visible with title",
+          await waitForDetailTitle(page, SEED_TEXT.taskBuildTitle),
+        );
+        await page.keyboard.press("Escape");
+        checker.check(
+          "palette-deep-link-task: Escape closes task modal",
+          await waitForAbsent(page, '[data-detail-modal="task"]'),
+        );
+        checker.check(
+          "palette-deep-link-task: focus returns to selected task rail row",
+          await waitForTaskRowFocus(page, SEED_IDS.taskBuild),
+        );
+        checker.check(
+          "palette-deep-link-task: taskBuild row remains visible after close",
+          await waitForVisible(
+            page,
+            `button[data-task-id="${SEED_IDS.taskBuild}"]`,
+          ),
+        );
+      },
+    );
+
+    // 17. Nested modal Escape from a palette-opened Task detail restores focus in steps.
+    await withApp(
+      context,
+      checker,
+      "palette-deep-link-nested-escape",
+      {},
+      async ({ page }) => {
+        checker.check(
+          "palette-deep-link-nested-escape: app opens on Cards",
+          await waitForShellView(page, "cards"),
+        );
+        await page
+          .locator('button[data-shell-destination="cards"]')
+          .first()
+          .focus();
+        await page.keyboard.press("Control+K");
+        checker.check(
+          "palette-deep-link-nested-escape: palette opens",
+          await waitForPaletteDialog(page),
+        );
+        const input = page.locator(".shell-palette-input").first();
+        await input.fill(SEED_TEXT.taskBuildTitle);
+        checker.check(
+          "palette-deep-link-nested-escape: taskBuild command selected",
+          await waitForPaletteTaskSelected(page, SEED_IDS.taskBuild),
+        );
+        await page.keyboard.press("Enter");
+        checker.check(
+          "palette-deep-link-nested-escape: palette closes after selection",
+          await waitForPaletteClosed(page),
+        );
+        checker.check(
+          "palette-deep-link-nested-escape: Task detail modal opens",
+          await waitForDetailTitle(page, SEED_TEXT.taskBuildTitle),
+        );
+        checker.check(
+          "palette-deep-link-nested-escape: taskBuild row current",
+          await waitForTaskRowCurrent(page, SEED_IDS.taskBuild),
+        );
+        await page
+          .locator('[data-detail-modal="task"] [data-task-tab="cards"]')
+          .first()
+          .click();
+        const cardRowSelector = `[data-detail-modal="task"] [data-task-card-row="${SEED_IDS.cardDecision}"]`;
+        checker.check(
+          "palette-deep-link-nested-escape: scoped card row visible",
+          await waitForVisible(page, cardRowSelector),
+        );
+        await page.locator(cardRowSelector).first().click();
+        checker.check(
+          "palette-deep-link-nested-escape: nested Card modal opens",
+          await waitForCardModal(
+            page,
+            SEED_IDS.cardDecision,
+            SEED_TEXT.cardDecisionTitle,
+          ),
+        );
+        checker.check(
+          "palette-deep-link-nested-escape: Task modal remains under nested Card modal",
+          await waitForVisible(page, '[data-detail-modal="task"]'),
+        );
+        await page.keyboard.press("Escape");
+        checker.check(
+          "palette-deep-link-nested-escape: first Escape closes only Card modal",
+          (await waitForAbsent(page, '[data-detail-modal="card"]')) &&
+            (await waitForVisible(page, '[data-detail-modal="task"]')),
+        );
+        checker.check(
+          "palette-deep-link-nested-escape: first Escape returns focus to card row inside Task modal",
+          await waitForTaskCardRowFocus(page, SEED_IDS.cardDecision),
+        );
+        await page.keyboard.press("Escape");
+        checker.check(
+          "palette-deep-link-nested-escape: second Escape closes Task modal",
+          await waitForAbsent(page, '[data-detail-modal="task"]'),
+        );
+        checker.check(
+          "palette-deep-link-nested-escape: second Escape returns focus to task rail row",
+          await waitForTaskRowFocus(page, SEED_IDS.taskBuild),
+        );
+        checker.check(
+          "palette-deep-link-nested-escape: taskBuild row remains visible",
+          await waitForVisible(
+            page,
+            `button[data-task-id="${SEED_IDS.taskBuild}"]`,
+          ),
         );
       },
     );
