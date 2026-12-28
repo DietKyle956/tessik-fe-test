@@ -10,7 +10,7 @@ import type {
   ShellActivityItem,
   ShellTaskItem,
 } from "./shellData";
-import type { ShellView } from "./shellState";
+import { SHELL_VIEW_HEADING_IDS, type ShellView } from "./shellState";
 
 const PROJECTS: readonly ProjectOption[] = [
   { id: "p1", name: "Alpha" },
@@ -129,6 +129,24 @@ describe("ShellRail", () => {
     expect(html).not.toMatch(
       /<button(?=[^>]*data-shell-destination="cards")(?=[^>]*aria-current="page")[^>]*>/,
     );
+  });
+
+  test("marks only settings as the active destination when settings is active", () => {
+    const html = renderToStaticMarkup(
+      <ShellRail activeDestination="settings" onNavigate={() => {}} />,
+    );
+
+    expect(html.match(/aria-current="page"/g)?.length).toBe(1);
+    expect(html).toMatch(
+      /<button(?=[^>]*data-shell-destination="settings")(?=[^>]*aria-current="page")[^>]*>/,
+    );
+    for (const destination of ["cards", "tasks", "activity"]) {
+      expect(html).not.toMatch(
+        new RegExp(
+          `<button(?=[^>]*data-shell-destination="${destination}")(?=[^>]*aria-current="page")[^>]*>`,
+        ),
+      );
+    }
   });
 });
 
@@ -373,21 +391,143 @@ describe("ShellStage", () => {
     expect(html).toContain("data-composer-region");
   });
 
-  test("hides the composer for settings and shows it for other views", () => {
-    const settingsHtml = renderToStaticMarkup(
-      <ShellStage {...baseProps} view="settings" />,
+  test("preserves the cards workspace underneath the settings dialog", () => {
+    const html = renderToStaticMarkup(
+      <ShellStage
+        {...baseProps}
+        view="settings"
+        settingsReturnView="cards"
+        settingsSection="modelRoles"
+        cardsContent={<div data-test-cards="">cards</div>}
+        tasksContent={<div data-test-tasks="">tasks</div>}
+        settingsContent={<div data-test-settings="">settings content</div>}
+        onCloseSettings={() => {}}
+      />,
     );
-    expect(settingsHtml).toContain(getMessage("shell.destination.settings"));
-    expect(settingsHtml).not.toContain("data-composer-region");
-    expect(settingsHtml).not.toContain("data-stage-empty");
 
+    expect(html).toMatch(
+      /<section(?=[^>]*class="settings-dialog")(?=[^>]*role="dialog")(?=[^>]*aria-labelledby="shell-stage-heading")(?=[^>]*data-settings-dialog="")(?=[^>]*data-shell-destination="settings")(?=[^>]*data-settings-section="modelRoles")[^>]*>/,
+    );
+    expect(html).not.toContain("aria-modal");
+    expect(html).not.toContain("data-settings-modal");
+    expect(html).not.toContain("data-settings-open");
+    expect(html).toContain(
+      `<h1 class="shell-stage-heading" id="shell-stage-heading" tabindex="-1">${getMessage("shell.destination.settings")}</h1>`,
+    );
+    expect(html).toMatch(
+      new RegExp(
+        `<button(?=[^>]*class="shell-sheet-close settings-dialog-close")(?=[^>]*type="button")(?=[^>]*data-settings-close="")(?=[^>]*aria-label="${getMessage("settings.dialog.close")}")[^>]*>`,
+      ),
+    );
+    expect(html).toMatch(
+      /<div(?=[^>]*class="settings-dialog-scrim")(?=[^>]*data-settings-scrim="")(?=[^>]*aria-hidden="true")[^>]*>/,
+    );
+    expect(html).toContain("data-settings-dialog-layer");
+    expect(html).toContain("data-test-settings");
+    expect(html.indexOf('data-settings-dialog=""')).toBeLessThan(
+      html.indexOf("data-test-settings"),
+    );
+
+    const cardsSection = html.match(
+      /<section(?=[^>]*class="shell-stage-content")(?=[^>]*data-shell-destination="cards")[^>]*>/,
+    );
+    expect(cardsSection).not.toBeNull();
+    expect(cardsSection![0]).not.toContain("data-settings-section");
+    expect(html).toContain("data-test-cards");
+    expect(html).not.toContain("data-test-tasks");
+    expect(html).not.toContain("data-stage-empty");
+    expect(html).toContain("data-composer-region");
+    expect(html).toContain("data-test-composer");
+    expect(html).toMatch(
+      /<main(?=[^>]*class="shell-content-rail")(?=[^>]*id="shell-content-rail")(?=[^>]*data-shell-content-rail="")(?=[^>]*aria-labelledby="shell-underlying-heading")[^>]*>/,
+    );
+    expect(html).toMatch(
+      new RegExp(
+        `<h1(?=[^>]*class="shell-stage-heading")(?=[^>]*id="shell-underlying-heading")[^>]*>${getMessage("shell.destination.cards")}</h1>`,
+      ),
+    );
+    expect(html).toMatch(
+      /<div(?=[^>]*class="shell-stage")(?=[^>]*data-shell-view="settings")(?=[^>]*inert="")[^>]*>/,
+    );
+    expect(html).toMatch(
+      /<div(?=[^>]*class="shell-content-sheet")(?=[^>]*data-content-sheet="")(?=[^>]*inert="")[^>]*>/,
+    );
+    expect(html.indexOf("data-settings-dialog-layer")).toBeGreaterThan(
+      html.indexOf('data-content-sheet=""'),
+    );
+  });
+
+  test("preserves the conversation workspace underneath the settings dialog", () => {
+    const html = renderToStaticMarkup(
+      <ShellStage
+        {...baseProps}
+        view="settings"
+        settingsReturnView="conversation"
+        settingsSection="providers"
+        conversationContent={
+          <div data-test-conversation="">conversation stage</div>
+        }
+        settingsContent={<div data-test-settings="">settings content</div>}
+      />,
+    );
+
+    expect(html).toMatch(
+      /<section(?=[^>]*class="settings-dialog")(?=[^>]*role="dialog")(?=[^>]*data-settings-dialog="")(?=[^>]*data-shell-destination="settings")(?=[^>]*data-settings-section="providers")[^>]*>/,
+    );
+    expect(html).toMatch(
+      /<section(?=[^>]*class="shell-stage-content")(?=[^>]*data-shell-destination="conversation")[^>]*>/,
+    );
+    expect(html).toContain("data-test-conversation");
+    expect(html).toContain("data-test-settings");
+    expect(html.indexOf('data-settings-dialog=""')).toBeLessThan(
+      html.indexOf("data-test-settings"),
+    );
+    expect(html).not.toContain("data-stage-empty");
+    expect(html).toContain("data-test-composer");
+    expect(html).toMatch(
+      new RegExp(
+        `<h1(?=[^>]*class="shell-stage-heading")(?=[^>]*id="shell-underlying-heading")[^>]*>${getMessage("shell.destination.conversation")}</h1>`,
+      ),
+    );
+    expect(html).toMatch(
+      /<div(?=[^>]*class="shell-stage")(?=[^>]*data-shell-view="settings")(?=[^>]*inert="")[^>]*>/,
+    );
+    expect(html).toMatch(
+      /<div(?=[^>]*class="shell-content-sheet")(?=[^>]*data-content-sheet="")(?=[^>]*inert="")[^>]*>/,
+    );
+  });
+
+  test("renders non-settings views with the workspace heading and no settings dialog", () => {
     for (const view of ["cards", "tasks", "activity", "conversation"] as const) {
       const html = renderToStaticMarkup(
         <ShellStage {...baseProps} view={view} />,
       );
+
+      expect(html).toContain(`data-shell-view="${view}"`);
+      expect(html).toContain(`data-shell-destination="${view}"`);
+      expect(html).toMatch(
+        /<main(?=[^>]*class="shell-content-rail")(?=[^>]*aria-labelledby="shell-stage-heading")[^>]*>/,
+      );
+      expect(html).toContain(
+        `<h1 class="shell-stage-heading" id="shell-stage-heading" tabindex="-1">${getMessage(SHELL_VIEW_HEADING_IDS[view])}</h1>`,
+      );
+      expect(html).not.toContain("data-settings-dialog");
+      expect(html).not.toContain("data-settings-dialog-layer");
+      expect(html).not.toContain("data-settings-section");
+      expect(html).not.toContain("inert");
       expect(html).toContain("data-composer-region");
       expect(html).toContain("data-test-composer");
     }
+  });
+
+  test("defaults the settings dialog section to general", () => {
+    const html = renderToStaticMarkup(
+      <ShellStage {...baseProps} view="settings" />,
+    );
+
+    expect(html).toMatch(
+      /<section(?=[^>]*class="settings-dialog")(?=[^>]*data-settings-section="general")[^>]*>/,
+    );
   });
 
   test("renders supplied cards content in place of the quiet empty state", () => {
@@ -414,12 +554,14 @@ describe("ShellStage", () => {
     expect(focusedHtml).not.toContain("data-stage-empty");
   });
 
-  test("renders supplied settings content inside the settings destination panel", () => {
+  test("renders supplied settings content inside the settings dialog", () => {
     const html = renderToStaticMarkup(
       <ShellStage
         {...baseProps}
         view="settings"
+        settingsReturnView="cards"
         settingsSection="modelRoles"
+        cardsContent={<div data-test-cards="">cards</div>}
         settingsContent={<div data-test-settings="">settings content</div>}
       />,
     );
@@ -428,21 +570,28 @@ describe("ShellStage", () => {
     expect(html).toContain(getMessage("shell.destination.settings"));
     expect(html).toContain('data-settings-section="modelRoles"');
     expect(html).toMatch(
-      /<section(?=[^>]*class="shell-stage-content")(?=[^>]*data-shell-destination="settings")[^>]*>/,
+      /<section(?=[^>]*class="settings-dialog")(?=[^>]*data-shell-destination="settings")[^>]*>/,
     );
-    expect(html.indexOf('class="shell-stage-body"')).toBeLessThan(
+    expect(html.indexOf('data-settings-dialog=""')).toBeLessThan(
       html.indexOf("data-test-settings"),
     );
+    expect(html).toContain('<div class="settings-dialog-body">');
     expect(html).not.toContain("data-settings-placeholder");
     expect(html).not.toContain("data-settings-planned");
     expect(html.toLowerCase()).not.toContain("appearance");
-    expect(html).not.toContain("data-composer-region");
+    expect(html).toContain("data-composer-region");
+    expect(html).toContain("data-test-composer");
     expect(html).not.toContain("data-stage-empty");
   });
 
   test("renders no placeholder when settings content is not supplied", () => {
     const html = renderToStaticMarkup(
-      <ShellStage {...baseProps} view="settings" />,
+      <ShellStage
+        {...baseProps}
+        view="settings"
+        settingsReturnView="cards"
+        cardsContent={<div data-test-cards="">cards</div>}
+      />,
     );
 
     expect(html).not.toContain("data-settings-placeholder");
@@ -450,15 +599,23 @@ describe("ShellStage", () => {
     expect(html).not.toContain("data-stage-empty");
   });
 
-  test("adds the settings section attribute only for the settings view", () => {
+  test("places the settings section attribute on the settings dialog only", () => {
     const settingsHtml = renderToStaticMarkup(
       <ShellStage
         {...baseProps}
         view="settings"
+        settingsReturnView="cards"
         settingsSection="providers"
+        cardsContent={<div data-test-cards="">cards</div>}
       />,
     );
     expect(settingsHtml).toContain('data-settings-section="providers"');
+    const settingsSectionTag = settingsHtml.match(
+      /<section(?=[^>]*data-settings-section="providers")[^>]*>/,
+    );
+    expect(settingsSectionTag).not.toBeNull();
+    expect(settingsSectionTag![0]).toContain('data-settings-dialog=""');
+    expect(settingsSectionTag![0]).not.toContain("shell-stage-content");
 
     const cardsHtml = renderToStaticMarkup(
       <ShellStage

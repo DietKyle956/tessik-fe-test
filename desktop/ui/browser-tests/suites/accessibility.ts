@@ -96,6 +96,7 @@ interface ActiveElementInfo {
   heading: boolean;
   hasVisibleFocusRing: boolean;
   inDialog: boolean;
+  inUnderlyingWorkspace: boolean;
 }
 
 interface TabTraversal {
@@ -544,6 +545,7 @@ async function activeElementInfo(page: Page): Promise<ActiveElementInfo> {
         heading: false,
         hasVisibleFocusRing: false,
         inDialog: false,
+        inUnderlyingWorkspace: false,
       };
     }
     const scope = window as unknown as {
@@ -604,6 +606,8 @@ async function activeElementInfo(page: Page): Promise<ActiveElementInfo> {
         el.tagName.toLowerCase() === "h1" && el.id === "shell-stage-heading",
       hasVisibleFocusRing: outlineOk || shadowOk,
       inDialog: el.closest('[role="dialog"]') !== null,
+      inUnderlyingWorkspace:
+        el.closest(".shell-stage, .shell-content-sheet") !== null,
     };
   });
 }
@@ -1489,13 +1493,41 @@ async function runBehaviorChecks(
           predicate: (entry) => entry.composerInput,
         });
       } else {
-        const composerCount = await page
-          .locator("[data-composer-input]")
-          .count();
+        const composerState = await page.evaluate(() => {
+          const composer = document.querySelector("[data-composer-input]");
+          const stage = document.querySelector(".shell-stage");
+          const sheet = document.querySelector(".shell-content-sheet");
+          const header = document.querySelector("header.shell-header");
+          const rail = document.querySelector("nav.shell-rail");
+          const isInert = (element: Element | null): boolean =>
+            element !== null &&
+            (element.hasAttribute("inert") ||
+              element.closest("[inert]") !== null);
+          return {
+            composerCount: document.querySelectorAll(
+              "[data-composer-input]",
+            ).length,
+            composerInert: isInert(composer),
+            composerInUnderlyingWorkspace:
+              composer !== null &&
+              (stage?.contains(composer) === true ||
+                sheet?.contains(composer) === true),
+            stageInert: stage !== null && stage.hasAttribute("inert"),
+            sheetInert: sheet !== null && sheet.hasAttribute("inert"),
+            headerInert: isInert(header),
+            railInert: isInert(rail),
+          };
+        });
         checker.check(
-          "settings: composer is hidden",
-          composerCount === 0,
-          `found ${composerCount} composer textarea(s)`,
+          "settings: composer stays rendered inert under the underlying workspace",
+          composerState.composerCount === 1 &&
+            composerState.composerInert &&
+            composerState.composerInUnderlyingWorkspace &&
+            composerState.stageInert &&
+            composerState.sheetInert &&
+            !composerState.headerInert &&
+            !composerState.railInert,
+          JSON.stringify(composerState),
         );
       }
 
@@ -1583,6 +1615,17 @@ async function runBehaviorChecks(
       }
 
       validateTraversal(checker, view, traversal, required);
+
+      if (view === "settings") {
+        const coveredEntries = traversal.entries.filter(
+          (entry) => entry.inUnderlyingWorkspace,
+        );
+        checker.check(
+          "settings: Tab traversal does not reach the covered composer or underlying workspace controls",
+          coveredEntries.length === 0,
+          JSON.stringify(coveredEntries),
+        );
+      }
 
       if (view !== "settings") {
         const input = page.locator("[data-composer-input]").first();
@@ -2897,11 +2940,41 @@ async function runBehaviorChecks(
         );
         const eraseRestore = await page.evaluate(() => {
           const active = document.activeElement;
+          const isInert = (element: Element | null): boolean =>
+            element !== null &&
+            (element.hasAttribute("inert") ||
+              element.closest("[inert]") !== null);
+          const stage = document.querySelector(".shell-stage");
+          const sheet = document.querySelector(".shell-content-sheet");
+          const header = document.querySelector("header.shell-header");
+          const rail = document.querySelector("nav.shell-rail");
+          const settingsDialog = document.querySelector(
+            "[data-settings-dialog]",
+          );
+          const inertElements = Array.from(
+            document.querySelectorAll("[inert]"),
+          );
           return {
             restored:
               active instanceof HTMLElement &&
               active.matches("[data-settings-erase]"),
-            inertCount: document.querySelectorAll("[inert]").length,
+            inertCount: inertElements.length,
+            inertClasses: inertElements.map(
+              (element) =>
+                `${element.tagName.toLowerCase()}.${String(element.className)}`,
+            ),
+            stageInert: stage !== null && stage.hasAttribute("inert"),
+            sheetInert: sheet !== null && sheet.hasAttribute("inert"),
+            headerInert: isInert(header),
+            railInert: isInert(rail),
+            settingsDialogInert: isInert(settingsDialog),
+            onlySettingsCoveredInert:
+              inertElements.length === 2 &&
+              inertElements.every(
+                (element) =>
+                  element.classList.contains("shell-stage") ||
+                  element.classList.contains("shell-content-sheet"),
+              ),
           };
         });
         checker.check(
@@ -2910,9 +2983,14 @@ async function runBehaviorChecks(
           JSON.stringify(eraseRestore),
         );
         checker.check(
-          "Settings erase modal cleanup removes inert from the background",
-          eraseRestore.inertCount === 0,
-          `remaining inert=${eraseRestore.inertCount}`,
+          "Settings erase modal cleanup removes its inert while Settings covers only the underlying workspace",
+          eraseRestore.onlySettingsCoveredInert &&
+            eraseRestore.stageInert &&
+            eraseRestore.sheetInert &&
+            !eraseRestore.headerInert &&
+            !eraseRestore.railInert &&
+            !eraseRestore.settingsDialogInert,
+          JSON.stringify(eraseRestore),
         );
       }
     }

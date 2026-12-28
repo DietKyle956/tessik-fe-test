@@ -21,8 +21,10 @@ import type { ShellMenuAction } from "./shell/menuBridge";
 import {
   SHELL_PREFERENCES_KEY,
   createShellState,
+  getPersistedDestination,
   getRailActiveDestination,
-  isComposerVisible,
+  getWorkspaceView,
+  isComposerVisibleForState,
   reduceShellState,
   type ShellState,
 } from "./shell/shellState";
@@ -227,7 +229,7 @@ describe("App shell", () => {
 
     expect(html).toMatch(/<div(?=[^>]*class="app")(?=[^>]*data-content-rail="closed")[^>]*>/);
     expect(html).toMatch(
-      /<div(?=[^>]*class="app")(?=[^>]*data-active-destination="cards")[^>]*>/,
+      /<div(?=[^>]*class="app")(?=[^>]*data-active-destination="cards")(?=[^>]*data-workspace-view="cards")[^>]*>/,
     );
     expect(html).toMatch(
       /<div(?=[^>]*class="shell-content-sheet")(?=[^>]*data-content-sheet="")[^>]*>/,
@@ -728,7 +730,7 @@ describe("App shell", () => {
     expect(html).toContain('data-composer=""');
   });
 
-  test("renders SettingsStage in the shell when Settings is the stored destination", () => {
+  test("ignores a stored Settings destination and boots on Cards", () => {
     const store = createViewStore();
     store.getState().setStatus("live");
     store.getState().applySnapshot({
@@ -742,19 +744,21 @@ describe("App shell", () => {
 
     const html = withStoredDestination("settings", () => renderApp(store));
 
-    expect(html).toContain('data-shell-view="settings"');
+    expect(html).toContain('data-shell-view="cards"');
     expect(html).toMatch(
-      /<div(?=[^>]*class="app")(?=[^>]*data-active-destination="settings")[^>]*>/,
+      /<div(?=[^>]*class="app")(?=[^>]*data-active-destination="cards")(?=[^>]*data-workspace-view="cards")[^>]*>/,
     );
-    expect(html).toContain('data-settings-section="general"');
-    expect(html).not.toContain("data-settings-placeholder");
-    expect(html).not.toContain("data-composer");
-    expect(html).not.toContain("data-cards-stage");
-    expect(html).toContain(getMessage("settings.subnav.label"));
-    expect(html).toContain(getMessage("settings.section.general"));
+    expect(html).toContain("data-cards-stage");
+    expect(html).toContain('data-composer=""');
     expect(html).toMatch(
+      /<button(?=[^>]*class="shell-rail-item")(?=[^>]*data-shell-destination="cards")(?=[^>]*aria-current="page")[^>]*>/,
+    );
+    expect(html).not.toMatch(
       /<button(?=[^>]*class="shell-rail-item")(?=[^>]*data-shell-destination="settings")(?=[^>]*aria-current="page")[^>]*>/,
     );
+    expect(html).not.toContain("data-settings-dialog");
+    expect(html).not.toContain("data-settings-section");
+    expect(html).not.toContain(getMessage("settings.subnav.label"));
   });
 
   test("renders with an injected notification host without touching Tauri", () => {
@@ -819,12 +823,26 @@ describe("App menu wiring", () => {
     harness.dispatch({ type: "navigate", destination: "tasks" });
     expect(harness.getState().view).toBe("tasks");
     expect(getRailActiveDestination(harness.getState())).toBe("tasks");
-    expect(isComposerVisible(harness.getState().view)).toBe(true);
+    expect(isComposerVisibleForState(harness.getState())).toBe(true);
+    expect(getWorkspaceView(harness.getState())).toBe("tasks");
+    expect(getPersistedDestination(harness.getState())).toBe("tasks");
+
+    harness.dispatch({ type: "navigate", destination: "cards" });
+    expect(harness.getState().view).toBe("cards");
 
     harness.dispatch({ type: "navigate", destination: "settings" });
     expect(harness.getState().view).toBe("settings");
     expect(getRailActiveDestination(harness.getState())).toBe("settings");
-    expect(isComposerVisible(harness.getState().view)).toBe(false);
+    expect(harness.getState().settingsReturnView).toBe("cards");
+    expect(getWorkspaceView(harness.getState())).toBe("cards");
+    expect(getPersistedDestination(harness.getState())).toBe("cards");
+    expect(isComposerVisibleForState(harness.getState())).toBe(true);
+
+    harness.dispatch({ type: "navigate", destination: "cards" });
+    expect(harness.getState().view).toBe("cards");
+    expect(harness.getState().settingsReturnView).toBeNull();
+    expect(getWorkspaceView(harness.getState())).toBe("cards");
+    expect(getPersistedDestination(harness.getState())).toBe("cards");
   });
 
   test("conversation events open the conversation view", () => {

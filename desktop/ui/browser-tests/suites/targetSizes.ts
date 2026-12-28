@@ -790,6 +790,10 @@ function settingsPreferred(
 ): PreferredQuery[] {
   return [
     {
+      label: "settings dialog close",
+      selector: "[data-settings-dialog] [data-settings-close]",
+    },
+    {
       label: "settings tab",
       selector: "[data-settings-tab]",
     },
@@ -824,7 +828,7 @@ function viewPreferred(
     return [];
   }
   const groups: PreferredQuery[] = [];
-  if (mode === "narrow-open") {
+  if (mode === "narrow-open" && view !== "settings") {
     groups.push({
       label: "narrow sheet close",
       selector: "[data-sheet-close]",
@@ -903,17 +907,28 @@ function taskModalPreferred(): PreferredQuery[] {
   ];
 }
 
-function sheetIconQueries(mode: SizeMode): IconQuery[] {
-  return mode === "narrow-open"
-    ? [
-        {
-          label: "narrow sheet close icon",
-          selector: "[data-sheet-close]",
-          minWidth: ICON_MIN,
-          minHeight: ICON_MIN,
-        },
-      ]
-    : [];
+function sheetIconQueries(mode: SizeMode, view: ViewName): IconQuery[] {
+  if (mode !== "narrow-open") {
+    return [];
+  }
+  if (view === "settings") {
+    return [
+      {
+        label: "settings dialog close icon",
+        selector: "[data-settings-dialog] [data-settings-close]",
+        minWidth: ICON_MIN,
+        minHeight: ICON_MIN,
+      },
+    ];
+  }
+  return [
+    {
+      label: "narrow sheet close icon",
+      selector: "[data-sheet-close]",
+      minWidth: ICON_MIN,
+      minHeight: ICON_MIN,
+    },
+  ];
 }
 
 async function waitForCardsReady(page: Page): Promise<boolean> {
@@ -1320,7 +1335,7 @@ async function runCardsSurface(
     mode === "narrow-closed"
       ? []
       : [
-          ...sheetIconQueries(mode),
+          ...sheetIconQueries(mode, view),
           {
             label: "Cards Find icon button",
             selector: ".cards-find-button",
@@ -1373,7 +1388,7 @@ async function runTasksSurface(
   ];
   const measure = await measureSurface(page, {
     preferred,
-    icons: sheetIconQueries(mode),
+    icons: sheetIconQueries(mode, view),
   });
   checkSurface(checker, label, measure);
   if (primary && selected) {
@@ -1397,7 +1412,7 @@ async function runActivitySurface(
   ];
   const measure = await measureSurface(page, {
     preferred,
-    icons: sheetIconQueries(mode),
+    icons: sheetIconQueries(mode, view),
   });
   checkSurface(checker, label, measure);
   if (primary && ready) {
@@ -1424,7 +1439,7 @@ async function runConversationSurface(
   ];
   const measure = await measureSurface(page, {
     preferred,
-    icons: sheetIconQueries(mode),
+    icons: sheetIconQueries(mode, view),
   });
   checkSurface(checker, label, measure);
 }
@@ -1445,13 +1460,30 @@ async function runSettingsSurface(
     if (!opened) {
       continue;
     }
+    if (isNarrow) {
+      const drawerClosed = await page.evaluate(() => {
+        const app = document.querySelector(".app");
+        const dialog = document.querySelector("[data-settings-dialog]");
+        return (
+          app?.getAttribute("data-content-rail") === "closed" &&
+          document.querySelector("[data-sheet-close]") === null &&
+          dialog instanceof HTMLElement &&
+          dialog.getAttribute("role") === "dialog" &&
+          dialog.getAttribute("aria-modal") === null
+        );
+      });
+      checker.check(
+        `${sectionLabel}: settings dialog shows with narrow drawer closed`,
+        drawerClosed,
+      );
+    }
     const preferred = [
       ...shellPreferred(view, mode),
       ...settingsPreferred(section),
     ];
     const measure = await measureSurface(page, {
       preferred,
-      icons: sheetIconQueries(mode),
+      icons: sheetIconQueries(mode, view),
     });
     checkSurface(checker, sectionLabel, measure);
   }

@@ -66,8 +66,10 @@ import {
   SHELL_VIEW_HEADING_IDS,
   createShellState,
   detectMacPlatform,
+  getPersistedDestination,
   getRailActiveDestination,
-  isComposerVisible,
+  getWorkspaceView,
+  isComposerVisibleForState,
   readShellPreferences,
   reduceShellState,
   resolveShellShortcut,
@@ -471,15 +473,22 @@ export default function App({
   }, []);
   const dispatchShellWithRail = useCallback(
     (action: ShellAction) => {
-      if (
-        (action.type === "navigate" || action.type === "openConversation") &&
-        isNarrowRef.current
-      ) {
-        openContentRail();
+      if (isNarrowRef.current) {
+        if (
+          action.type === "navigate" &&
+          action.destination === "settings"
+        ) {
+          closeContentRail();
+        } else if (
+          action.type === "navigate" ||
+          action.type === "openConversation"
+        ) {
+          openContentRail();
+        }
       }
       dispatchShell(action);
     },
-    [openContentRail],
+    [closeContentRail, openContentRail],
   );
   const navigateToTarget = useCallback(
     (target: NavigationTarget) => {
@@ -706,13 +715,15 @@ export default function App({
 
   useEffect(() => {
     writeShellPreferences(safeStorage(), {
-      destination:
-        shellState.view === "conversation"
-          ? shellState.returnDestination
-          : shellState.view,
+      destination: getPersistedDestination(shellState),
       projectFocus: shellState.projectFocus,
     });
-  }, [shellState.view, shellState.returnDestination, shellState.projectFocus]);
+  }, [
+    shellState.view,
+    shellState.settingsReturnView,
+    shellState.returnDestination,
+    shellState.projectFocus,
+  ]);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -761,7 +772,8 @@ export default function App({
         case "escape":
           if (
             stateRef.current.paletteOpen ||
-            stateRef.current.view === "conversation"
+            stateRef.current.view === "conversation" ||
+            stateRef.current.view === "settings"
           ) {
             event.preventDefault();
             dispatchShell({ type: "escape" });
@@ -780,7 +792,7 @@ export default function App({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [dispatchShellWithRail, isMac, closeContentRail]);
 
-  const composerVisible = isComposerVisible(shellState.view);
+  const composerVisible = isComposerVisibleForState(shellState);
   useEffect(() => {
     if (composerVisible) {
       return;
@@ -996,6 +1008,7 @@ export default function App({
     <div
       className="app"
       data-active-destination={shellState.view}
+      data-workspace-view={getWorkspaceView(shellState)}
       data-content-rail={contentRailOpen ? "open" : "closed"}
     >
       <ShellHeader
@@ -1069,6 +1082,7 @@ export default function App({
             cards={cards}
             projects={projectOptions}
             isMac={isMac}
+            keyboardSuspended={shellState.view === "settings"}
             dataSource={cardDataSource}
             viewState={shellState.viewState.cards}
             onViewStateChange={(patch) =>
@@ -1155,6 +1169,8 @@ export default function App({
           />
         }
         settingsSection={shellState.settingsSection}
+        settingsReturnView={shellState.settingsReturnView}
+        onCloseSettings={() => dispatchShell({ type: "dismissSettings" })}
         sheetOpen={isNarrow && contentRailOpen}
         onCloseSheet={closeContentRail}
         returnFocusRef={contentToggleRef}

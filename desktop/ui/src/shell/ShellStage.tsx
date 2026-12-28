@@ -5,6 +5,7 @@ import type { SettingsSection } from "../cards/cardWire";
 import { getMessage } from "../generated/messages";
 import ParticleStage from "../particles/ParticleStage";
 import type { ParticleState } from "../particles/types";
+import SettingsDialog from "../settings/SettingsDialog";
 import { CloseIcon } from "./Icons";
 import {
   filterActivityByProject,
@@ -20,6 +21,7 @@ import {
 
 export interface ShellStageProps {
   view: ShellView;
+  settingsReturnView?: Exclude<ShellView, "settings"> | null;
   projectFocus: string | null;
   tasks: readonly ShellTaskItem[];
   activity: readonly ShellActivityItem[];
@@ -31,6 +33,8 @@ export interface ShellStageProps {
   conversationContent?: ReactNode;
   settingsContent?: ReactNode;
   settingsSection?: SettingsSection;
+  settingsHeadingRef?: RefObject<HTMLHeadingElement | null>;
+  onCloseSettings?: () => void;
   sheetOpen?: boolean;
   onCloseSheet?: () => void;
   returnFocusRef?: RefObject<HTMLElement | null>;
@@ -38,6 +42,7 @@ export interface ShellStageProps {
 
 export default function ShellStage({
   view,
+  settingsReturnView = null,
   projectFocus,
   tasks,
   activity,
@@ -49,16 +54,28 @@ export default function ShellStage({
   conversationContent,
   settingsContent,
   settingsSection,
+  settingsHeadingRef,
+  onCloseSettings,
   sheetOpen = false,
   onCloseSheet,
   returnFocusRef,
 }: ShellStageProps) {
-  const headingLabel = getMessage(SHELL_VIEW_HEADING_IDS[view]);
+  const isSettings = view === "settings";
+  const workspaceView: Exclude<ShellView, "settings"> = isSettings
+    ? (settingsReturnView ?? "cards")
+    : view;
+  const headingLabel = getMessage(SHELL_VIEW_HEADING_IDS[workspaceView]);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const fallbackSettingsHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const settingsHeadingTargetRef =
+    settingsHeadingRef ?? fallbackSettingsHeadingRef;
   const sheetRef = useRef<HTMLElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const contentSheetRef = useRef<HTMLDivElement | null>(null);
   const previousViewRef = useRef(view);
+  const sheetModalActive = sheetOpen && !isSettings;
 
-  useModalFocus(sheetRef, sheetOpen === true, {
+  useModalFocus(sheetRef, sheetModalActive, {
     initialFocusRef: headingRef,
     onEscape: onCloseSheet,
     returnFocusRef,
@@ -69,11 +86,22 @@ export default function ShellStage({
       return;
     }
     previousViewRef.current = view;
-    headingRef.current?.focus({ preventScroll: true });
-  }, [view]);
+    const target = isSettings
+      ? settingsHeadingTargetRef.current
+      : headingRef.current;
+    target?.focus({ preventScroll: true });
+  }, [view, isSettings, settingsHeadingTargetRef]);
 
   useEffect(() => {
-    if (!sheetOpen || typeof document === "undefined") {
+    if (!isSettings) {
+      return;
+    }
+    stageRef.current?.setAttribute("inert", "");
+    contentSheetRef.current?.setAttribute("inert", "");
+  }, [view, isSettings]);
+
+  useEffect(() => {
+    if (!sheetModalActive || typeof document === "undefined") {
       return;
     }
     if (sheetRef.current === null) {
@@ -133,10 +161,10 @@ export default function ShellStage({
       cancelled = true;
       window.cancelAnimationFrame(frame);
     };
-  }, [sheetOpen]);
+  }, [sheetModalActive]);
 
   let body: ReactNode = null;
-  switch (view) {
+  switch (workspaceView) {
     case "cards": {
       body = cardsContent ?? (
         <p className="shell-stage-empty" data-stage-empty="">
@@ -197,18 +225,24 @@ export default function ShellStage({
           </p>
         );
       break;
-    case "settings":
-      body = settingsContent ?? null;
-      break;
   }
+
+  const underlyingHeadingId = isSettings
+    ? "shell-underlying-heading"
+    : "shell-stage-heading";
 
   return (
     <>
-      <div className="shell-stage" data-shell-view={view}>
+      <div
+        ref={stageRef}
+        className="shell-stage"
+        data-shell-view={view}
+        inert={isSettings ? true : undefined}
+      >
         <div className="shell-particles">
           <ParticleStage state={particleState} />
         </div>
-        {isComposerVisible(view) ? (
+        {isComposerVisible(workspaceView) ? (
           <div
             className="shell-composer-region"
             data-composer-region=""
@@ -220,10 +254,12 @@ export default function ShellStage({
         ) : null}
       </div>
       <div
+        ref={contentSheetRef}
         className="shell-content-sheet"
         data-content-sheet=""
+        inert={isSettings ? true : undefined}
         onClick={(event) => {
-          if (sheetOpen && event.target === event.currentTarget) {
+          if (sheetModalActive && event.target === event.currentTarget) {
             onCloseSheet?.();
           }
         }}
@@ -233,30 +269,25 @@ export default function ShellStage({
           className="shell-content-rail"
           id="shell-content-rail"
           data-shell-content-rail=""
-          aria-labelledby="shell-stage-heading"
-          role={sheetOpen ? "dialog" : undefined}
-          aria-modal={sheetOpen ? true : undefined}
+          aria-labelledby={underlyingHeadingId}
+          role={sheetModalActive ? "dialog" : undefined}
+          aria-modal={sheetModalActive ? true : undefined}
         >
           <section
             className="shell-stage-content"
-            data-shell-destination={view}
-            data-settings-section={
-              view === "settings" && settingsSection !== undefined
-                ? settingsSection
-                : undefined
-            }
+            data-shell-destination={workspaceView}
             aria-label={headingLabel}
           >
             <header className="shell-stage-header">
               <h1
                 className="shell-stage-heading"
-                id="shell-stage-heading"
+                id={underlyingHeadingId}
                 tabIndex={-1}
                 ref={headingRef}
               >
                 {headingLabel}
               </h1>
-              {sheetOpen ? (
+              {sheetModalActive ? (
                 <button
                   className="shell-sheet-close"
                   type="button"
@@ -272,6 +303,15 @@ export default function ShellStage({
           </section>
         </main>
       </div>
+      {isSettings ? (
+        <SettingsDialog
+          section={settingsSection ?? "general"}
+          onClose={onCloseSettings}
+          headingRef={settingsHeadingTargetRef}
+        >
+          {settingsContent ?? null}
+        </SettingsDialog>
+      ) : null}
     </>
   );
 }

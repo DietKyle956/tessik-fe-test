@@ -12,6 +12,7 @@ import { resolveNavigationTarget } from "./navigationTarget";
 import {
   applyCardNavigationToViewState,
   applyTaskNavigationToViewState,
+  clearModalSelections,
   createShellViewState,
   DEFAULT_ACTIVITY_VIEW_STATE,
   DEFAULT_CARDS_VIEW_STATE,
@@ -113,6 +114,80 @@ function makeActivityEvent(input: {
   }
   return outcome.event;
 }
+
+describe("clearModalSelections", () => {
+  test("clears only detail-modal selections and preserves non-modal view state", () => {
+    const view = {
+      cards: {
+        historyMode: true,
+        openSelectedId: "card-open",
+        historySelectedId: "card-history",
+        findOpen: true,
+        findQuery: "needle",
+        findIndex: 2,
+      },
+      tasks: {
+        filter: "active" as const,
+        selectedTaskId: "task-1",
+        activeTab: "timeline" as const,
+      },
+      activity: { selectedEventId: "activity-seq-1" },
+      conversation: { scrollTop: 240, pinnedToBottom: false },
+      settings: { section: "providers" as const },
+    };
+
+    const next = clearModalSelections(view);
+
+    expect(next).not.toBe(view);
+    expect(next.cards).toEqual({
+      historyMode: true,
+      openSelectedId: null,
+      historySelectedId: null,
+      findOpen: true,
+      findQuery: "needle",
+      findIndex: 2,
+    });
+    expect(next.tasks).toEqual({
+      filter: "active",
+      selectedTaskId: null,
+      activeTab: "timeline",
+    });
+    expect(next.activity).toEqual({ selectedEventId: null });
+    expect(next.conversation).toBe(view.conversation);
+    expect(next.settings).toBe(view.settings);
+    expect(view.cards.openSelectedId).toBe("card-open");
+    expect(view.cards.historySelectedId).toBe("card-history");
+    expect(view.tasks.selectedTaskId).toBe("task-1");
+    expect(view.activity.selectedEventId).toBe("activity-seq-1");
+    expect(clearModalSelections(next)).toBe(next);
+  });
+
+  test("returns the same reference when no modal selections are open", () => {
+    const view = {
+      ...createShellViewState({ settingsSection: "devices" }),
+      cards: {
+        ...DEFAULT_CARDS_VIEW_STATE,
+        historyMode: true,
+        findOpen: true,
+        findQuery: "needle",
+        findIndex: 3,
+      },
+      tasks: {
+        ...DEFAULT_TASKS_VIEW_STATE,
+        filter: "active" as const,
+        activeTab: "timeline" as const,
+      },
+      conversation: { scrollTop: 120, pinnedToBottom: false },
+    };
+
+    const next = clearModalSelections(view);
+    expect(next).toBe(view);
+    expect(next.cards).toBe(view.cards);
+    expect(next.tasks).toBe(view.tasks);
+    expect(next.conversation).toBe(view.conversation);
+    expect(next.settings).toBe(view.settings);
+  });
+});
 
 describe("view state defaults", () => {
   test("exports documented default slices", () => {

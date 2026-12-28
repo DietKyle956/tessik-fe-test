@@ -19,8 +19,16 @@ import {
   type TasksViewState,
 } from "./viewState";
 
-export type ShellDestination = "cards" | "tasks" | "activity" | "settings";
+export type ShellPageDestination = "cards" | "tasks" | "activity";
+export type ShellDestination = ShellPageDestination | "settings";
 export type ShellView = ShellDestination | "conversation";
+export type ShellWorkspaceView = Exclude<ShellView, "settings">;
+
+export const SHELL_PAGE_DESTINATIONS: readonly ShellPageDestination[] = [
+  "cards",
+  "tasks",
+  "activity",
+] as const;
 
 export const SHELL_VIEW_HEADING_IDS: Record<ShellView, MessageId> = {
   cards: "shell.destination.cards",
@@ -37,11 +45,12 @@ export const SHELL_DESTINATIONS: readonly ShellDestination[] = [
   "settings",
 ] as const;
 
-export const DEFAULT_SHELL_DESTINATION: ShellDestination = "cards";
+export const DEFAULT_SHELL_DESTINATION: ShellPageDestination = "cards";
 
 export interface ShellState {
   view: ShellView;
-  returnDestination: ShellDestination;
+  returnDestination: ShellPageDestination;
+  settingsReturnView: ShellWorkspaceView | null;
   projectFocus: string | null;
   paletteOpen: boolean;
   settingsSection: SettingsSection;
@@ -54,6 +63,7 @@ export type ShellAction =
       destination: ShellDestination;
       settingsSection?: SettingsSection;
     }
+  | { type: "dismissSettings" }
   | { type: "openConversation" }
   | { type: "closeConversation" }
   | { type: "setProjectFocus"; projectId: string | null }
@@ -92,7 +102,7 @@ export type ShellShortcut =
   | { type: "zoom"; action: ShellZoomAction };
 
 export interface ShellPreferences {
-  destination: ShellDestination;
+  destination: ShellPageDestination;
   projectFocus: string | null;
 }
 
@@ -127,11 +137,14 @@ export function createShellState(
     settingsSection?: SettingsSection;
   } = {},
 ): ShellState {
-  const view = initial.view ?? DEFAULT_SHELL_DESTINATION;
+  const view: ShellPageDestination = isShellPageDestination(initial.view)
+    ? initial.view
+    : DEFAULT_SHELL_DESTINATION;
   const settingsSection = normalizeSettingsSection(initial.settingsSection);
   return {
     view,
     returnDestination: view,
+    settingsReturnView: null,
     projectFocus: normalizeProjectFocus(initial.projectFocus),
     paletteOpen: false,
     settingsSection,
@@ -142,39 +155,118 @@ export function createShellState(
 export function reduceShellState(state: ShellState, action: ShellAction): ShellState {
   switch (action.type) {
     case "navigate": {
-      const settingsSection =
-        action.destination === "settings" && action.settingsSection !== undefined
-          ? normalizeSettingsSection(action.settingsSection)
-          : state.settingsSection;
-      const settings = patchSettingsViewState(state.viewState.settings, {
-        section: settingsSection,
-      });
+      if (action.destination === "settings") {
+        if (state.view === "settings") {
+          if (action.settingsSection === undefined) {
+            return {
+              ...state,
+              view: state.settingsReturnView ?? state.returnDestination,
+              settingsReturnView: null,
+              paletteOpen: false,
+            };
+          }
+          const settingsSection = normalizeSettingsSection(
+            action.settingsSection,
+          );
+          const settings = patchSettingsViewState(state.viewState.settings, {
+            section: settingsSection,
+          });
+          if (
+            settingsSection === state.settingsSection &&
+            settings === state.viewState.settings &&
+            !state.paletteOpen
+          ) {
+            return state;
+          }
+          return {
+            ...state,
+            settingsSection: settings.section,
+            viewState:
+              settings === state.viewState.settings
+                ? state.viewState
+                : { ...state.viewState, settings },
+            paletteOpen: false,
+          };
+        }
+        const settingsSection =
+          action.settingsSection !== undefined
+            ? normalizeSettingsSection(action.settingsSection)
+            : state.settingsSection;
+        const settings = patchSettingsViewState(state.viewState.settings, {
+          section: settingsSection,
+        });
+        const patchedViewState =
+          settings === state.viewState.settings
+            ? state.viewState
+            : { ...state.viewState, settings };
+        return {
+          ...state,
+          view: "settings",
+          settingsReturnView: state.view,
+          returnDestination:
+            state.view === "conversation"
+              ? state.returnDestination
+              : state.view,
+          settingsSection: settings.section,
+          viewState: clearModalSelections(patchedViewState),
+          paletteOpen: false,
+        };
+      }
+
       if (
         state.view === action.destination &&
-        state.returnDestination === action.destination &&
-        state.settingsSection === settingsSection &&
-        settings === state.viewState.settings &&
-        !state.paletteOpen
+        state.settingsReturnView === null &&
+        state.returnDestination === action.destination
       ) {
+        if (state.paletteOpen) {
+          return { ...state, paletteOpen: false };
+        }
         return state;
       }
       const baseViewState =
-        state.view === action.destination
+        state.view === action.destination && state.settingsReturnView === null
           ? state.viewState
           : clearModalSelections(state.viewState);
       return {
         ...state,
         view: action.destination,
         returnDestination: action.destination,
-        settingsSection: settings.section,
-        viewState:
-          settings === baseViewState.settings
-            ? baseViewState
-            : { ...baseViewState, settings },
+        settingsReturnView: null,
+        viewState: baseViewState,
+        paletteOpen: false,
+      };
+    }
+    case "dismissSettings": {
+      if (state.view !== "settings") {
+        return state;
+      }
+      return {
+        ...state,
+        view: state.settingsReturnView ?? state.returnDestination,
+        settingsReturnView: null,
         paletteOpen: false,
       };
     }
     case "openConversation": {
+      if (state.view === "settings") {
+        const settingsReturnView = state.settingsReturnView;
+        if (settingsReturnView === "conversation") {
+          return {
+            ...state,
+            view: "conversation",
+            settingsReturnView: null,
+            paletteOpen: false,
+          };
+        }
+        return {
+          ...state,
+          returnDestination: settingsReturnView ?? state.returnDestination,
+          view: "conversation",
+          settingsReturnView: null,
+          viewState: clearModalSelections(state.viewState),
+          paletteOpen: false,
+        };
+      }
       if (state.view === "conversation") {
         return state.paletteOpen ? { ...state, paletteOpen: false } : state;
       }
@@ -182,6 +274,7 @@ export function reduceShellState(state: ShellState, action: ShellAction): ShellS
         ...state,
         returnDestination: state.view,
         view: "conversation",
+        settingsReturnView: null,
         viewState: clearModalSelections(state.viewState),
         paletteOpen: false,
       };
@@ -194,6 +287,25 @@ export function reduceShellState(state: ShellState, action: ShellAction): ShellS
     }
     case "setProjectFocus": {
       const projectFocus = normalizeProjectFocus(action.projectId);
+      if (state.view === "settings") {
+        const view = state.settingsReturnView ?? state.returnDestination;
+        if (state.projectFocus === projectFocus) {
+          return { ...state, view, settingsReturnView: null };
+        }
+        const cleared = clearModalSelections(state.viewState);
+        const tasks = patchTasksViewState(cleared.tasks, {
+          activeTab: "overview",
+        });
+        const viewState =
+          tasks === cleared.tasks ? cleared : { ...cleared, tasks };
+        return {
+          ...state,
+          view,
+          settingsReturnView: null,
+          projectFocus,
+          viewState,
+        };
+      }
       if (state.projectFocus === projectFocus) {
         return state;
       }
@@ -223,6 +335,14 @@ export function reduceShellState(state: ShellState, action: ShellAction): ShellS
     case "escape": {
       if (state.paletteOpen) {
         return { ...state, paletteOpen: false };
+      }
+      if (state.view === "settings") {
+        return {
+          ...state,
+          view: state.settingsReturnView ?? state.returnDestination,
+          settingsReturnView: null,
+          paletteOpen: false,
+        };
       }
       if (state.view === "conversation") {
         return { ...state, view: state.returnDestination };
@@ -292,8 +412,38 @@ export function isShellDestination(value: unknown): value is ShellDestination {
   );
 }
 
+export function isShellPageDestination(
+  value: unknown,
+): value is ShellPageDestination {
+  return (
+    typeof value === "string" &&
+    (SHELL_PAGE_DESTINATIONS as readonly string[]).includes(value)
+  );
+}
+
+export function getWorkspaceView(state: ShellState): ShellWorkspaceView {
+  if (state.view === "settings") {
+    return state.settingsReturnView ?? state.returnDestination;
+  }
+  return state.view;
+}
+
+export function getPersistedDestination(
+  state: ShellState,
+): ShellPageDestination {
+  const workspace = getWorkspaceView(state);
+  if (workspace === "conversation") {
+    return state.returnDestination;
+  }
+  return workspace;
+}
+
 export function isComposerVisible(view: ShellView): boolean {
   return view !== "settings";
+}
+
+export function isComposerVisibleForState(state: ShellState): boolean {
+  return isComposerVisible(getWorkspaceView(state));
 }
 
 export function getRailActiveDestination(state: ShellState): ShellDestination | null {
@@ -377,7 +527,15 @@ export function readShellPreferences(
     }
     const record = parsed as Record<string, unknown>;
     const destination = record.destination;
-    if (!isShellDestination(destination)) {
+    if (destination === "settings") {
+      return {
+        destination: DEFAULT_SHELL_DESTINATION,
+        projectFocus: normalizeProjectFocus(
+          typeof record.projectFocus === "string" ? record.projectFocus : null,
+        ),
+      };
+    }
+    if (!isShellPageDestination(destination)) {
       return fallback;
     }
     return {
@@ -399,7 +557,16 @@ export function writeShellPreferences(
     return;
   }
   try {
-    storage.setItem(SHELL_PREFERENCES_KEY, JSON.stringify(preferences));
+    const destination = isShellPageDestination(preferences.destination)
+      ? preferences.destination
+      : DEFAULT_SHELL_DESTINATION;
+    storage.setItem(
+      SHELL_PREFERENCES_KEY,
+      JSON.stringify({
+        destination,
+        projectFocus: normalizeProjectFocus(preferences.projectFocus),
+      }),
+    );
   } catch {
     // Ignore storage failures; preferences are best-effort.
   }

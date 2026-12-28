@@ -666,40 +666,6 @@ function checkFieldRowLayout(
   );
 }
 
-function checkFieldStackedLayout(
-  checker: Checker,
-  label: string,
-  snapshot: SettingsSnapshot,
-): void {
-  const rects = snapshot.fields.map((field) => field.rect);
-  const allPresent = rects.length >= 2 && rects.every((rect) => rect !== null);
-  const first = rects[0] ?? null;
-  const sharedLeft =
-    allPresent &&
-    first !== null &&
-    rects.every(
-      (rect) =>
-        rect !== null && Math.abs(rect.left - first.left) <= GEOMETRY_TOLERANCE,
-    );
-  let increasingTop = true;
-  for (let index = 1; index < rects.length; index += 1) {
-    const previous = rects[index - 1];
-    const current = rects[index];
-    if (
-      previous === null ||
-      current === null ||
-      current.top <= previous.top + 1
-    ) {
-      increasingTop = false;
-    }
-  }
-  checker.check(
-    `${label}: editor fields stack in one column`,
-    allPresent && sharedLeft && increasingTop,
-    JSON.stringify(rects),
-  );
-}
-
 function checkDockedRail(
   checker: Checker,
   label: string,
@@ -830,11 +796,7 @@ async function runDesktopViewportChecks(
       checkDockedRail(checker, label, snapshot);
       checkSubnavLayout(checker, label, snapshot);
       checkModelRoleRows(checker, label, snapshot);
-      if (viewport.width <= DESKTOP_VIEWPORTS[0].width) {
-        checkFieldStackedLayout(checker, label, snapshot);
-      } else {
-        checkFieldRowLayout(checker, label, snapshot);
-      }
+      checkFieldRowLayout(checker, label, snapshot);
       checker.check(
         `${label}: single model role editor renders`,
         snapshot.editorCount === 1,
@@ -1200,21 +1162,21 @@ async function runNarrowViewportChecks(
         return;
       }
 
-      const stackedSnapshot = await waitForCondition(page, async () => {
+      const rowSnapshot = await waitForCondition(page, async () => {
         const next = await measureSettings(page);
         return next.fields.length >= 2 &&
           next.fields.every((field) => field.rect !== null)
           ? next
           : null;
       }, 4000);
-      if (stackedSnapshot === null) {
+      if (rowSnapshot === null) {
         checker.fail(
           `${label}: editor fields rendered`,
           "model role editor fields were not measurable",
         );
         return;
       }
-      checkFieldStackedLayout(checker, label, stackedSnapshot);
+      checkFieldRowLayout(checker, label, rowSnapshot);
     },
   );
 }

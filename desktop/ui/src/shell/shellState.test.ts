@@ -12,18 +12,23 @@ import { resolveNavigationTarget } from "./navigationTarget";
 import {
   DEFAULT_SHELL_DESTINATION,
   SHELL_DESTINATIONS,
+  SHELL_PAGE_DESTINATIONS,
   SHELL_PREFERENCES_KEY,
   createShellState,
   detectMacPlatform,
+  getPersistedDestination,
   getRailActiveDestination,
+  getWorkspaceView,
   isComposerVisible,
+  isComposerVisibleForState,
   isShellDestination,
+  isShellPageDestination,
   readShellPreferences,
   reduceShellState,
   resolveShellShortcut,
   writeShellPreferences,
-  type ShellDestination,
   type ShellKeyInput,
+  type ShellPageDestination,
   type ShellPreferences,
   type ShellState,
   type ShellView,
@@ -160,6 +165,7 @@ describe("createShellState", () => {
     expect(createShellState()).toEqual({
       view: "cards",
       returnDestination: "cards",
+      settingsReturnView: null,
       projectFocus: null,
       paletteOpen: false,
       settingsSection: "general",
@@ -171,11 +177,30 @@ describe("createShellState", () => {
     expect(createShellState({ view: "tasks", projectFocus: "  Alpha  " })).toEqual({
       view: "tasks",
       returnDestination: "tasks",
+      settingsReturnView: null,
       projectFocus: "Alpha",
       paletteOpen: false,
       settingsSection: "general",
       viewState: DEFAULT_SHELL_VIEW_STATE,
     });
+  });
+
+  test("never starts on settings and falls back to the default page destination", () => {
+    const settings = createShellState({
+      view: "settings",
+      projectFocus: "  Alpha  ",
+      settingsSection: "providers",
+    });
+    expect(settings.view).toBe(DEFAULT_SHELL_DESTINATION);
+    expect(settings.returnDestination).toBe(DEFAULT_SHELL_DESTINATION);
+    expect(settings.settingsReturnView).toBeNull();
+    expect(settings.projectFocus).toBe("Alpha");
+    expect(settings.settingsSection).toBe("providers");
+
+    const invalid = createShellState({ view: "bogus" as never });
+    expect(invalid.view).toBe(DEFAULT_SHELL_DESTINATION);
+    expect(invalid.returnDestination).toBe(DEFAULT_SHELL_DESTINATION);
+    expect(invalid.settingsReturnView).toBeNull();
   });
 
   test("normalizes whitespace-only project focus to null", () => {
@@ -215,6 +240,7 @@ describe("reduceShellState", () => {
     const state: ShellState = {
       view: "conversation",
       returnDestination: "cards",
+      settingsReturnView: null,
       projectFocus: "Alpha",
       paletteOpen: true,
       settingsSection: "general",
@@ -229,6 +255,7 @@ describe("reduceShellState", () => {
     expect(next).toEqual({
       view: "activity",
       returnDestination: "activity",
+      settingsReturnView: null,
       projectFocus: "Alpha",
       paletteOpen: false,
       settingsSection: "general",
@@ -300,6 +327,7 @@ describe("reduceShellState", () => {
     const state: ShellState = {
       view: "tasks",
       returnDestination: "cards",
+      settingsReturnView: null,
       projectFocus: null,
       paletteOpen: true,
       settingsSection: "general",
@@ -316,7 +344,8 @@ describe("reduceShellState", () => {
   test("openConversation while already in conversation keeps an earlier return destination", () => {
     const state: ShellState = {
       view: "conversation",
-      returnDestination: "settings",
+      returnDestination: "tasks",
+      settingsReturnView: null,
       projectFocus: null,
       paletteOpen: false,
       settingsSection: "general",
@@ -329,7 +358,8 @@ describe("reduceShellState", () => {
   test("openConversation while in conversation closes an open palette", () => {
     const state: ShellState = {
       view: "conversation",
-      returnDestination: "settings",
+      returnDestination: "tasks",
+      settingsReturnView: null,
       projectFocus: null,
       paletteOpen: true,
       settingsSection: "general",
@@ -339,7 +369,7 @@ describe("reduceShellState", () => {
     const next = reduceShellState(state, { type: "openConversation" });
 
     expect(next).toEqual({ ...state, paletteOpen: false });
-    expect(next.returnDestination).toBe("settings");
+    expect(next.returnDestination).toBe("tasks");
   });
 
   test("openConversation clears modal selections when leaving another view", () => {
@@ -401,6 +431,7 @@ describe("reduceShellState", () => {
     const state: ShellState = {
       view: "conversation",
       returnDestination: "activity",
+      settingsReturnView: null,
       projectFocus: "Beta",
       paletteOpen: false,
       settingsSection: "general",
@@ -415,7 +446,7 @@ describe("reduceShellState", () => {
   });
 
   test("closeConversation is a no-op reference when no conversation is active", () => {
-    const state = createShellState({ view: "settings" });
+    const state = createShellState({ view: "tasks" });
     expect(reduceShellState(state, { type: "closeConversation" })).toBe(state);
   });
 
@@ -541,6 +572,7 @@ describe("reduceShellState", () => {
     const state: ShellState = {
       view: "conversation",
       returnDestination: "tasks",
+      settingsReturnView: null,
       projectFocus: null,
       paletteOpen: true,
       settingsSection: "general",
@@ -560,6 +592,7 @@ describe("reduceShellState", () => {
     const state: ShellState = {
       view: "cards",
       returnDestination: "cards",
+      settingsReturnView: null,
       projectFocus: null,
       paletteOpen: true,
       settingsSection: "general",
@@ -981,6 +1014,7 @@ describe("reduceShellState", () => {
     const state = Object.freeze({
       view: "cards" as const,
       returnDestination: "cards" as const,
+      settingsReturnView: null,
       projectFocus: "Alpha",
       paletteOpen: false,
       settingsSection: "general",
@@ -1309,6 +1343,411 @@ describe("deep-link navigation sequences", () => {
   });
 });
 
+describe("settings destination state", () => {
+  const workspaceViews = [
+    "cards",
+    "tasks",
+    "activity",
+    "conversation",
+  ] as const;
+
+  test("opening settings from every workspace view preserves the workspace and clears only modal selections", () => {
+    for (const workspaceView of workspaceViews) {
+      const base = createShellState({
+        view: workspaceView === "conversation" ? "cards" : workspaceView,
+        projectFocus: "Alpha",
+        settingsSection: "providers",
+      });
+      const inWorkspace =
+        workspaceView === "conversation"
+          ? reduceShellState(base, { type: "openConversation" })
+          : base;
+      const seeded = seedViewSelections(inWorkspace);
+      const before = seeded.viewState;
+      const expectedDestination =
+        workspaceView === "conversation" ? seeded.returnDestination : workspaceView;
+
+      const next = reduceShellState(seeded, {
+        type: "navigate",
+        destination: "settings",
+        settingsSection: "devices",
+      });
+
+      expect(next.view).toBe("settings");
+      expect(next.settingsReturnView).toBe(workspaceView);
+      expect(next.returnDestination).toBe(expectedDestination);
+      expect(getRailActiveDestination(next)).toBe("settings");
+      expect(getWorkspaceView(next)).toBe(workspaceView);
+      expect(getPersistedDestination(next)).toBe(expectedDestination);
+      expect(isComposerVisibleForState(next)).toBe(true);
+      expect(next.projectFocus).toBe("Alpha");
+      expect(next.settingsSection).toBe("devices");
+      expect(next.viewState.cards).toEqual({
+        historyMode: true,
+        openSelectedId: null,
+        historySelectedId: null,
+        findOpen: true,
+        findQuery: "needle",
+        findIndex: 2,
+      });
+      expect(next.viewState.tasks).toEqual({
+        filter: "active",
+        selectedTaskId: null,
+        activeTab: "timeline",
+      });
+      expect(next.viewState.activity).toEqual({ selectedEventId: null });
+      expect(next.viewState.conversation).toBe(before.conversation);
+      expect(next.viewState.settings).toEqual({ section: "devices" });
+    }
+  });
+
+  test("opening settings without an explicit section keeps the current section", () => {
+    const seeded = seedViewSelections(
+      createShellState({ view: "tasks", settingsSection: "providers" }),
+    );
+    const next = reduceShellState(seeded, {
+      type: "navigate",
+      destination: "settings",
+    });
+
+    expect(next.view).toBe("settings");
+    expect(next.settingsReturnView).toBe("tasks");
+    expect(next.returnDestination).toBe("tasks");
+    expect(next.settingsSection).toBe("providers");
+    expect(next.viewState.settings).toBe(seeded.viewState.settings);
+    expect(next.viewState.cards.openSelectedId).toBeNull();
+    expect(next.viewState.cards.historySelectedId).toBeNull();
+    expect(next.viewState.cards.findOpen).toBe(true);
+    expect(next.viewState.cards.findQuery).toBe("needle");
+    expect(next.viewState.cards.findIndex).toBe(2);
+  });
+
+  test("dismissSettings and Escape restore the prior workspace with preserved view state", () => {
+    const seeded = seedViewSelections(
+      createShellState({
+        view: "tasks",
+        projectFocus: "Alpha",
+        settingsSection: "providers",
+      }),
+    );
+    const opened = reduceShellState(seeded, {
+      type: "navigate",
+      destination: "settings",
+    });
+    const openedState = opened.viewState;
+
+    const dismissed = reduceShellState(opened, { type: "dismissSettings" });
+    expect(dismissed.view).toBe("tasks");
+    expect(dismissed.settingsReturnView).toBeNull();
+    expect(dismissed.returnDestination).toBe("tasks");
+    expect(dismissed.projectFocus).toBe("Alpha");
+    expect(dismissed.settingsSection).toBe("providers");
+    expect(dismissed.paletteOpen).toBe(false);
+    expect(dismissed.viewState).toBe(openedState);
+
+    const paletteOpen = reduceShellState(opened, { type: "openPalette" });
+    const paletteClosed = reduceShellState(paletteOpen, { type: "escape" });
+    expect(paletteClosed.view).toBe("settings");
+    expect(paletteClosed.settingsReturnView).toBe("tasks");
+    expect(paletteClosed.paletteOpen).toBe(false);
+    expect(paletteClosed.viewState).toBe(openedState);
+
+    const escaped = reduceShellState(paletteClosed, { type: "escape" });
+    expect(escaped.view).toBe("tasks");
+    expect(escaped.settingsReturnView).toBeNull();
+    expect(escaped.paletteOpen).toBe(false);
+    expect(escaped.viewState).toBe(openedState);
+
+    const conversationSeeded = seedViewSelections(
+      reduceShellState(createShellState({ view: "activity", projectFocus: "Alpha" }), {
+        type: "openConversation",
+      }),
+    );
+    const conversationOpened = reduceShellState(conversationSeeded, {
+      type: "navigate",
+      destination: "settings",
+    });
+    const conversationDismissed = reduceShellState(conversationOpened, {
+      type: "dismissSettings",
+    });
+    expect(conversationDismissed.view).toBe("conversation");
+    expect(conversationDismissed.settingsReturnView).toBeNull();
+    expect(conversationDismissed.returnDestination).toBe("activity");
+    expect(conversationDismissed.projectFocus).toBe("Alpha");
+    expect(conversationDismissed.viewState).toBe(conversationOpened.viewState);
+  });
+
+  test("dismissSettings is a no-op reference outside settings", () => {
+    const state = createShellState({ view: "tasks" });
+    expect(reduceShellState(state, { type: "dismissSettings" })).toBe(state);
+  });
+
+  test("settings rail toggle returns to the prior destination and explicit section stays open", () => {
+    const seeded = seedViewSelections(
+      createShellState({
+        view: "activity",
+        projectFocus: "Alpha",
+        settingsSection: "providers",
+      }),
+    );
+    const opened = reduceShellState(seeded, {
+      type: "navigate",
+      destination: "settings",
+    });
+    const openedState = opened.viewState;
+
+    const toggled = reduceShellState(
+      reduceShellState(opened, { type: "openPalette" }),
+      { type: "navigate", destination: "settings" },
+    );
+    expect(toggled.view).toBe("activity");
+    expect(toggled.settingsReturnView).toBeNull();
+    expect(toggled.returnDestination).toBe("activity");
+    expect(toggled.projectFocus).toBe("Alpha");
+    expect(toggled.settingsSection).toBe("providers");
+    expect(toggled.paletteOpen).toBe(false);
+    expect(toggled.viewState).toBe(openedState);
+
+    const sectionChanged = reduceShellState(opened, {
+      type: "navigate",
+      destination: "settings",
+      settingsSection: "devices",
+    });
+    expect(sectionChanged.view).toBe("settings");
+    expect(sectionChanged.settingsReturnView).toBe("activity");
+    expect(sectionChanged.settingsSection).toBe("devices");
+    expect(sectionChanged.viewState.settings).toEqual({ section: "devices" });
+    expect(sectionChanged.viewState.cards).toBe(openedState.cards);
+    expect(sectionChanged.viewState.tasks).toBe(openedState.tasks);
+    expect(sectionChanged.viewState.activity).toBe(openedState.activity);
+    expect(sectionChanged.viewState.conversation).toBe(openedState.conversation);
+    expect(sectionChanged.paletteOpen).toBe(false);
+
+    expect(
+      reduceShellState(opened, {
+        type: "navigate",
+        destination: "settings",
+        settingsSection: "providers",
+      }),
+    ).toBe(opened);
+
+    const sameSectionPalette = reduceShellState(
+      reduceShellState(opened, { type: "openPalette" }),
+      {
+        type: "navigate",
+        destination: "settings",
+        settingsSection: "providers",
+      },
+    );
+    expect(sameSectionPalette).not.toBe(opened);
+    expect(sameSectionPalette.view).toBe("settings");
+    expect(sameSectionPalette.settingsReturnView).toBe("activity");
+    expect(sameSectionPalette.settingsSection).toBe("providers");
+    expect(sameSectionPalette.paletteOpen).toBe(false);
+    expect(sameSectionPalette.viewState).toBe(openedState);
+  });
+
+  test("palette stacks above settings without dismissing it", () => {
+    const opened = reduceShellState(createShellState(), {
+      type: "navigate",
+      destination: "settings",
+    });
+    const palette = reduceShellState(opened, { type: "openPalette" });
+    expect(palette.view).toBe("settings");
+    expect(palette.settingsReturnView).toBe("cards");
+    expect(palette.paletteOpen).toBe(true);
+    expect(reduceShellState(palette, { type: "closePalette" }).view).toBe(
+      "settings",
+    );
+    expect(reduceShellState(palette, { type: "togglePalette" }).view).toBe(
+      "settings",
+    );
+  });
+
+  test("navigate to another destination while settings is open closes settings and clears modal selections", () => {
+    const opened = seedViewSelections(
+      reduceShellState(
+        createShellState({
+          view: "tasks",
+          projectFocus: "Alpha",
+          settingsSection: "providers",
+        }),
+        { type: "navigate", destination: "settings" },
+      ),
+    );
+
+    const next = reduceShellState(opened, {
+      type: "navigate",
+      destination: "activity",
+    });
+    expect(next.view).toBe("activity");
+    expect(next.settingsReturnView).toBeNull();
+    expect(next.returnDestination).toBe("activity");
+    expect(next.settingsSection).toBe("providers");
+    expect(next.paletteOpen).toBe(false);
+    expect(next.projectFocus).toBe("Alpha");
+    expect(next.viewState.cards).toEqual({
+      historyMode: true,
+      openSelectedId: null,
+      historySelectedId: null,
+      findOpen: true,
+      findQuery: "needle",
+      findIndex: 2,
+    });
+    expect(next.viewState.tasks).toEqual({
+      filter: "active",
+      selectedTaskId: null,
+      activeTab: "timeline",
+    });
+    expect(next.viewState.activity).toEqual({ selectedEventId: null });
+
+    const backToTasks = reduceShellState(opened, {
+      type: "navigate",
+      destination: "tasks",
+    });
+    expect(backToTasks.view).toBe("tasks");
+    expect(backToTasks.settingsReturnView).toBeNull();
+    expect(backToTasks.returnDestination).toBe("tasks");
+    expect(backToTasks.viewState.cards.openSelectedId).toBeNull();
+    expect(backToTasks.viewState.tasks.selectedTaskId).toBeNull();
+    expect(backToTasks.viewState.cards.findQuery).toBe("needle");
+  });
+
+  test("openConversation while settings is open closes settings and performs the action", () => {
+    const opened = seedViewSelections(
+      reduceShellState(createShellState({ view: "tasks", projectFocus: "Alpha" }), {
+        type: "navigate",
+        destination: "settings",
+      }),
+    );
+
+    const conversation = reduceShellState(opened, { type: "openConversation" });
+    expect(conversation.view).toBe("conversation");
+    expect(conversation.settingsReturnView).toBeNull();
+    expect(conversation.returnDestination).toBe("tasks");
+    expect(conversation.paletteOpen).toBe(false);
+    expect(conversation.projectFocus).toBe("Alpha");
+    expect(conversation.viewState.cards.openSelectedId).toBeNull();
+    expect(conversation.viewState.cards.historySelectedId).toBeNull();
+    expect(conversation.viewState.cards.findOpen).toBe(true);
+    expect(conversation.viewState.cards.findQuery).toBe("needle");
+    expect(conversation.viewState.tasks).toEqual({
+      filter: "active",
+      selectedTaskId: null,
+      activeTab: "timeline",
+    });
+    expect(conversation.viewState.activity).toEqual({ selectedEventId: null });
+
+    const conversationBase = reduceShellState(
+      createShellState({ view: "activity" }),
+      { type: "openConversation" },
+    );
+    const conversationSettings = reduceShellState(conversationBase, {
+      type: "navigate",
+      destination: "settings",
+    });
+    const result = reduceShellState(
+      reduceShellState(conversationSettings, { type: "openPalette" }),
+      { type: "openConversation" },
+    );
+    expect(result.view).toBe("conversation");
+    expect(result.settingsReturnView).toBeNull();
+    expect(result.returnDestination).toBe("activity");
+    expect(result.paletteOpen).toBe(false);
+    expect(result.viewState).toBe(conversationSettings.viewState);
+  });
+
+  test("setProjectFocus while settings is open closes settings and applies the focus", () => {
+    const opened = seedViewSelections(
+      reduceShellState(
+        createShellState({
+          view: "tasks",
+          projectFocus: "Alpha",
+          settingsSection: "providers",
+        }),
+        { type: "navigate", destination: "settings" },
+      ),
+    );
+
+    const unchanged = reduceShellState(opened, {
+      type: "setProjectFocus",
+      projectId: "  Alpha  ",
+    });
+    expect(unchanged.view).toBe("tasks");
+    expect(unchanged.settingsReturnView).toBeNull();
+    expect(unchanged.projectFocus).toBe("Alpha");
+    expect(unchanged.settingsSection).toBe("providers");
+    expect(unchanged.viewState).toBe(opened.viewState);
+
+    const changed = reduceShellState(opened, {
+      type: "setProjectFocus",
+      projectId: "  Beta  ",
+    });
+    expect(changed.view).toBe("tasks");
+    expect(changed.settingsReturnView).toBeNull();
+    expect(changed.projectFocus).toBe("Beta");
+    expect(changed.settingsSection).toBe("providers");
+    expect(changed.viewState.cards).toEqual({
+      historyMode: true,
+      openSelectedId: null,
+      historySelectedId: null,
+      findOpen: true,
+      findQuery: "needle",
+      findIndex: 2,
+    });
+    expect(changed.viewState.tasks).toEqual({
+      filter: "active",
+      selectedTaskId: null,
+      activeTab: "overview",
+    });
+    expect(changed.viewState.activity).toEqual({ selectedEventId: null });
+
+    const conversationOpened = reduceShellState(
+      reduceShellState(createShellState({ view: "cards", projectFocus: "Alpha" }), {
+        type: "openConversation",
+      }),
+      { type: "navigate", destination: "settings" },
+    );
+    const conversationFocus = reduceShellState(conversationOpened, {
+      type: "setProjectFocus",
+      projectId: "Alpha",
+    });
+    expect(conversationFocus.view).toBe("conversation");
+    expect(conversationFocus.settingsReturnView).toBeNull();
+    expect(conversationFocus.returnDestination).toBe("cards");
+  });
+
+  test("escape ordering handles palette then settings then conversation", () => {
+    const conversation = reduceShellState(createShellState({ view: "cards" }), {
+      type: "openConversation",
+    });
+    const settings = reduceShellState(conversation, {
+      type: "navigate",
+      destination: "settings",
+    });
+    const stacked = reduceShellState(settings, { type: "openPalette" });
+
+    const paletteClosed = reduceShellState(stacked, { type: "escape" });
+    expect(paletteClosed.view).toBe("settings");
+    expect(paletteClosed.settingsReturnView).toBe("conversation");
+    expect(paletteClosed.paletteOpen).toBe(false);
+    expect(paletteClosed.viewState).toBe(settings.viewState);
+
+    const settingsClosed = reduceShellState(paletteClosed, { type: "escape" });
+    expect(settingsClosed.view).toBe("conversation");
+    expect(settingsClosed.settingsReturnView).toBeNull();
+    expect(settingsClosed.returnDestination).toBe("cards");
+    expect(settingsClosed.viewState).toBe(settings.viewState);
+
+    const conversationClosed = reduceShellState(settingsClosed, {
+      type: "escape",
+    });
+    expect(conversationClosed.view).toBe("cards");
+    expect(conversationClosed.returnDestination).toBe("cards");
+    expect(conversationClosed.viewState).toBe(settings.viewState);
+  });
+});
+
 describe("view helpers", () => {
   test("isShellDestination accepts only the four destinations", () => {
     for (const destination of SHELL_DESTINATIONS) {
@@ -1318,6 +1757,17 @@ describe("view helpers", () => {
     expect(isShellDestination("settings ")).toBe(false);
     expect(isShellDestination(null)).toBe(false);
     expect(isShellDestination(1)).toBe(false);
+  });
+
+  test("isShellPageDestination accepts only the three page destinations", () => {
+    for (const destination of SHELL_PAGE_DESTINATIONS) {
+      expect(isShellPageDestination(destination)).toBe(true);
+    }
+    expect(isShellPageDestination("settings")).toBe(false);
+    expect(isShellPageDestination("conversation")).toBe(false);
+    expect(isShellPageDestination("cards ")).toBe(false);
+    expect(isShellPageDestination(null)).toBe(false);
+    expect(isShellPageDestination(1)).toBe(false);
   });
 
   test("isComposerVisible is false only for settings", () => {
@@ -1334,12 +1784,91 @@ describe("view helpers", () => {
     }
   });
 
-  test("getRailActiveDestination mirrors destination views and is null in conversation", () => {
-    for (const destination of SHELL_DESTINATIONS) {
+  test("isComposerVisibleForState uses the preserved workspace view while settings is open", () => {
+    for (const destination of SHELL_PAGE_DESTINATIONS) {
+      const state = reduceShellState(
+        createShellState({ view: destination }),
+        { type: "navigate", destination: "settings" },
+      );
+      expect(isComposerVisibleForState(state)).toBe(true);
+    }
+
+    const conversation = reduceShellState(
+      reduceShellState(createShellState({ view: "tasks" }), {
+        type: "openConversation",
+      }),
+      { type: "navigate", destination: "settings" },
+    );
+    expect(isComposerVisibleForState(conversation)).toBe(true);
+    expect(isComposerVisible("settings")).toBe(false);
+  });
+
+  test("getWorkspaceView returns the prior workspace view while settings is open", () => {
+    for (const destination of SHELL_PAGE_DESTINATIONS) {
+      const state = reduceShellState(
+        createShellState({ view: destination }),
+        { type: "navigate", destination: "settings" },
+      );
+      expect(getWorkspaceView(state)).toBe(destination);
+    }
+
+    const conversation = reduceShellState(
+      reduceShellState(createShellState({ view: "activity" }), {
+        type: "openConversation",
+      }),
+      { type: "navigate", destination: "settings" },
+    );
+    expect(getWorkspaceView(conversation)).toBe("conversation");
+
+    const fallback = reduceShellState(createShellState({ view: "tasks" }), {
+      type: "navigate",
+      destination: "settings",
+    });
+    expect(
+      getWorkspaceView({
+        ...fallback,
+        settingsReturnView: null,
+        returnDestination: "cards",
+      }),
+    ).toBe("cards");
+  });
+
+  test("getPersistedDestination excludes settings and conversation", () => {
+    for (const destination of SHELL_PAGE_DESTINATIONS) {
+      const state = createShellState({ view: destination });
+      expect(getPersistedDestination(state)).toBe(destination);
+
+      const settings = reduceShellState(state, {
+        type: "navigate",
+        destination: "settings",
+      });
+      expect(getPersistedDestination(settings)).toBe(destination);
+    }
+
+    const conversation = reduceShellState(createShellState({ view: "tasks" }), {
+      type: "openConversation",
+    });
+    expect(getPersistedDestination(conversation)).toBe("tasks");
+
+    const settingsOverConversation = reduceShellState(conversation, {
+      type: "navigate",
+      destination: "settings",
+    });
+    expect(getPersistedDestination(settingsOverConversation)).toBe("tasks");
+  });
+
+  test("getRailActiveDestination mirrors destination views, includes settings, and is null in conversation", () => {
+    for (const destination of SHELL_PAGE_DESTINATIONS) {
       expect(
         getRailActiveDestination(createShellState({ view: destination })),
       ).toBe(destination);
     }
+
+    const settings = reduceShellState(createShellState(), {
+      type: "navigate",
+      destination: "settings",
+    });
+    expect(getRailActiveDestination(settings)).toBe("settings");
 
     const conversation = reduceShellState(createShellState({ view: "tasks" }), {
       type: "openConversation",
@@ -1552,7 +2081,7 @@ describe("shell preferences", () => {
 
   test("trims project focus on read and normalizes whitespace to null", () => {
     const storage = new MemoryStorage();
-    const destination: ShellDestination = "activity";
+    const destination: ShellPageDestination = "activity";
 
     storage.setItem(
       SHELL_PREFERENCES_KEY,
@@ -1613,9 +2142,52 @@ describe("shell preferences", () => {
       JSON.stringify({ destination: "settings", projectFocus: 7 }),
     );
     expect(readShellPreferences(storage)).toEqual({
-      destination: "settings",
+      destination: DEFAULT_SHELL_DESTINATION,
       projectFocus: null,
     });
+  });
+
+  test("ignores a stored settings destination while preserving project focus", () => {
+    const storage = new MemoryStorage();
+    storage.setItem(
+      SHELL_PREFERENCES_KEY,
+      JSON.stringify({ destination: "settings", projectFocus: "  Alpha  " }),
+    );
+    expect(readShellPreferences(storage)).toEqual({
+      destination: DEFAULT_SHELL_DESTINATION,
+      projectFocus: "Alpha",
+    });
+  });
+
+  test("coerces non-page destinations and normalizes focus when writing", () => {
+    for (const destination of ["settings", "conversation", "bogus"]) {
+      const storage = new MemoryStorage();
+      writeShellPreferences(storage, {
+        destination: destination as unknown as ShellPageDestination,
+        projectFocus: "  Beta  ",
+      });
+      expect(storage.getItem(SHELL_PREFERENCES_KEY)).toBe(
+        JSON.stringify({ destination: DEFAULT_SHELL_DESTINATION, projectFocus: "Beta" }),
+      );
+      expect(readShellPreferences(storage)).toEqual({
+        destination: DEFAULT_SHELL_DESTINATION,
+        projectFocus: "Beta",
+      });
+    }
+  });
+
+  test("round-trips every page destination and normalizes written focus", () => {
+    for (const destination of SHELL_PAGE_DESTINATIONS) {
+      const storage = new MemoryStorage();
+      writeShellPreferences(storage, {
+        destination,
+        projectFocus: "   ",
+      });
+      expect(readShellPreferences(storage)).toEqual({
+        destination,
+        projectFocus: null,
+      });
+    }
   });
 
   test("swallows throwing storage on read and write", () => {
@@ -1639,14 +2211,22 @@ describe("shell preferences", () => {
     expect(() => writeShellPreferences(undefined, preferences)).not.toThrow();
   });
 
-  test("validates each shell destination on read", () => {
+  test("validates each shell page destination on read and ignores settings", () => {
     const storage = new MemoryStorage();
-    for (const destination of SHELL_DESTINATIONS) {
+    for (const destination of SHELL_PAGE_DESTINATIONS) {
       storage.setItem(
         SHELL_PREFERENCES_KEY,
         JSON.stringify({ destination, projectFocus: null }),
       );
       expect(readShellPreferences(storage).destination).toBe(destination);
     }
+
+    storage.setItem(
+      SHELL_PREFERENCES_KEY,
+      JSON.stringify({ destination: "settings", projectFocus: null }),
+    );
+    expect(readShellPreferences(storage).destination).toBe(
+      DEFAULT_SHELL_DESTINATION,
+    );
   });
 });

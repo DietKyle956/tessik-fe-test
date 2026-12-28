@@ -1390,13 +1390,38 @@ export const controlBoundarySuite: BrowserSuite = {
         );
         const tokens = await resolveTokens(page, checker);
 
+        const dialogInfo = await page.evaluate(() => {
+          const dialog = document.querySelector("[data-settings-dialog]");
+          if (!(dialog instanceof HTMLElement)) {
+            return null;
+          }
+          const labelledBy = dialog.getAttribute("aria-labelledby");
+          const label =
+            labelledBy === null
+              ? null
+              : document.getElementById(labelledBy)?.textContent?.trim() ?? null;
+          return {
+            role: dialog.getAttribute("role"),
+            ariaModal: dialog.getAttribute("aria-modal"),
+            label,
+          };
+        });
+        checker.check(
+          "control-boundary: settings dialog is a non-modal labelled dialog",
+          dialogInfo !== null &&
+            dialogInfo.role === "dialog" &&
+            dialogInfo.ariaModal === null &&
+            dialogInfo.label === "Settings",
+          JSON.stringify(dialogInfo),
+        );
         await checkSelectorBorder(
           page,
           checker,
-          ".settings-stage",
-          ".settings-stage",
-          tokens.subtle,
-          "border-subtle",
+          "[data-settings-dialog]",
+          "[data-settings-dialog]",
+          tokens.strong,
+          "border-strong",
+          { sides: ["top", "right", "bottom", "left"] },
         );
         await checkSelectorBorder(
           page,

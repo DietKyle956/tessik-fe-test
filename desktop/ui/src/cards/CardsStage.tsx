@@ -69,6 +69,7 @@ export interface CardsStageProps {
   onOpenProject?: (projectId: string) => void;
   onOpenTask?: (taskId: string) => void;
   onOpenDrone?: (droneId: string) => void;
+  keyboardSuspended?: boolean;
 }
 
 export function cardsHistoryTogglePatch(
@@ -221,6 +222,7 @@ export default function CardsStage({
   onOpenProject,
   onOpenTask,
   onOpenDrone,
+  keyboardSuspended = false,
 }: CardsStageProps) {
   const openCards = useMemo(() => orderOpenCards(cards), [cards]);
   const historyCards = useMemo(() => orderHistoryCards(cards), [cards]);
@@ -552,6 +554,9 @@ export default function CardsStage({
       if (event.isComposing) {
         return;
       }
+      if (keyboardSuspended) {
+        return;
+      }
       const key = event.key;
       const modPressed = isMac
         ? event.metaKey && !event.ctrlKey
@@ -608,6 +613,7 @@ export default function CardsStage({
     };
   }, [
     isMac,
+    keyboardSuspended,
     findOpen,
     selectedCard,
     queueIds,
@@ -637,7 +643,10 @@ export default function CardsStage({
 
   if (error) {
     return (
-      <div className="cards-stage" data-cards-stage="">
+      <div
+        className="cards-stage"
+        data-cards-stage=""
+      >
         <div
           className="cards-status-error"
           data-cards-error=""
@@ -663,7 +672,10 @@ export default function CardsStage({
 
   if (loading) {
     return (
-      <div className="cards-stage" data-cards-stage="">
+      <div
+        className="cards-stage"
+        data-cards-stage=""
+      >
         <p
           className="cards-status-message"
           data-cards-loading=""

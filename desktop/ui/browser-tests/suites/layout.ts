@@ -12,6 +12,7 @@ import type {
 } from "../lib/types";
 
 type ViewName = "cards" | "tasks" | "activity" | "conversation" | "settings";
+type WorkspaceViewName = Exclude<ViewName, "settings">;
 
 interface ViewportSize {
   width: number;
@@ -46,7 +47,7 @@ const RAIL_WIDTH = 176;
 const FIXED_DESTINATION_RAIL_WIDTH = RAIL_WIDTH * 2;
 
 const DESTINATION_CLAMPS: Record<
-  ViewName,
+  WorkspaceViewName,
   { min: number; percent: number; max: number }
 > = {
   cards: {
@@ -65,7 +66,6 @@ const DESTINATION_CLAMPS: Record<
     max: FIXED_DESTINATION_RAIL_WIDTH,
   },
   conversation: { min: 440, percent: 40, max: 640 },
-  settings: { min: 520, percent: 48, max: 720 },
 };
 
 const PREFERENCES_KEY = "tessik.shell.preferences.v1";
@@ -78,6 +78,7 @@ const NARROW_DRAWER_VIEWPORT: ViewportSize = { width: 820, height: 768 };
 const SHEET_INSET = 16;
 const DEFAULT_OPEN_CARD_COUNT = 2;
 const CARD_MODAL_MAX_WIDTH = 768;
+const SETTINGS_DIALOG_MAX_WIDTH = 960;
 const CARD_ROW_TYPE_LABELS: Record<string, string> = {
   decision: "Decision",
   note: "Note",
@@ -133,6 +134,33 @@ interface ElementInfo {
   visible: boolean;
 }
 
+interface SettingsDialogSnapshot {
+  layer: ElementInfo;
+  scrim: ElementInfo;
+  dialog: ElementInfo & {
+    role: string | null;
+    ariaModal: string | null;
+    labelledBy: string | null;
+  };
+  stageInsideDialog: boolean;
+}
+
+interface ShellInertSnapshot {
+  shellStage: boolean;
+  contentSheet: boolean;
+  header: boolean;
+  rail: boolean;
+  composerRegion: boolean;
+}
+
+interface UnderlyingWorkspaceSnapshot {
+  sectionDestination: string | null;
+  sectionFound: boolean;
+  sectionVisible: boolean;
+  stage: ElementInfo;
+  stageInsideSection: boolean;
+}
+
 interface LayoutSnapshot {
   viewport: {
     width: number;
@@ -153,6 +181,7 @@ interface LayoutSnapshot {
     clientHeight: number;
   };
   activeDestination: string | null;
+  workspaceView: string | null;
   contentRailOpen: string | null;
   railRole: string | null;
   railAriaModal: string | null;
@@ -165,6 +194,9 @@ interface LayoutSnapshot {
   appComposer: ElementInfo & { count: number };
   panel: ElementInfo;
   section: ElementInfo;
+  settingsDialog: SettingsDialogSnapshot | null;
+  inert: ShellInertSnapshot;
+  underlying: UnderlyingWorkspaceSnapshot;
   divider: {
     separatorCount: number;
     attrCount: number;
@@ -453,7 +485,7 @@ async function navigateTo(page: Page, view: ViewName): Promise<boolean> {
   return ready;
 }
 
-function clampValue(view: ViewName, viewportWidth: number): number {
+function clampValue(view: WorkspaceViewName, viewportWidth: number): number {
   const clamp = DESTINATION_CLAMPS[view];
   return Math.min(
     clamp.max,
@@ -461,8 +493,19 @@ function clampValue(view: ViewName, viewportWidth: number): number {
   );
 }
 
+function isWorkspaceViewName(
+  value: string | null,
+): value is WorkspaceViewName {
+  return (
+    value === "cards" ||
+    value === "tasks" ||
+    value === "activity" ||
+    value === "conversation"
+  );
+}
+
 function expectedDesktopRailWidth(
-  view: ViewName,
+  view: WorkspaceViewName,
   viewportWidth: number,
 ): number {
   return Math.min(
@@ -499,9 +542,11 @@ async function measureLayout(
     ({
       viewName,
       panelSelector,
+      stageSelectors,
     }: {
       viewName: ViewName;
       panelSelector: string;
+      stageSelectors: Record<ViewName, string>;
     }): LayoutSnapshot => {
       const toInfo = (el: Element | null): ElementInfo => {
         if (el === null) {
@@ -555,6 +600,34 @@ async function measureLayout(
       const currentItem = document.querySelector(
         '.shell-rail-item[aria-current="page"]',
       );
+      const workspaceView = app?.getAttribute("data-workspace-view") ?? null;
+      const contentSheet = document.querySelector(".shell-content-sheet");
+      const shellHeader = document.querySelector(".shell-header");
+      const shellRail = document.querySelector("nav.shell-rail");
+      const settingsDialogLayer = document.querySelector(
+        "[data-settings-dialog-layer]",
+      );
+      const settingsScrim = document.querySelector("[data-settings-scrim]");
+      const settingsDialogElement = document.querySelector(
+        "[data-settings-dialog]",
+      );
+      const settingsStageElement = document.querySelector(
+        "[data-settings-stage]",
+      );
+      const preservedSection =
+        contentSheet?.querySelector("section[data-shell-destination]") ?? null;
+      const preservedDestination =
+        preservedSection?.getAttribute("data-shell-destination") ?? null;
+      const preservedStageSelector =
+        preservedDestination !== null
+          ? (stageSelectors[preservedDestination as ViewName] ?? null)
+          : null;
+      const preservedStageElement =
+        preservedSection !== null && preservedStageSelector !== null
+          ? preservedSection.querySelector(preservedStageSelector)
+          : null;
+      const hasInertAncestor = (el: Element | null): boolean =>
+        el !== null && el.closest("[inert]") !== null;
 
       const shellElements = document.querySelectorAll(".app, .app *");
       let colResizeCount = 0;
@@ -599,6 +672,7 @@ async function measureLayout(
           clientHeight: body.clientHeight,
         },
         activeDestination: app?.getAttribute("data-active-destination") ?? null,
+        workspaceView,
         contentRailOpen: app?.getAttribute("data-content-rail") ?? null,
         railRole: rail?.getAttribute("role") ?? null,
         railAriaModal: rail?.getAttribute("aria-modal") ?? null,
@@ -621,6 +695,40 @@ async function measureLayout(
         },
         panel: toInfo(panel),
         section: toInfo(section),
+        settingsDialog:
+          settingsDialogElement === null
+            ? null
+            : {
+                layer: toInfo(settingsDialogLayer),
+                scrim: toInfo(settingsScrim),
+                dialog: {
+                  ...toInfo(settingsDialogElement),
+                  role: settingsDialogElement.getAttribute("role"),
+                  ariaModal: settingsDialogElement.getAttribute("aria-modal"),
+                  labelledBy:
+                    settingsDialogElement.getAttribute("aria-labelledby"),
+                },
+                stageInsideDialog:
+                  settingsStageElement !== null &&
+                  settingsDialogElement.contains(settingsStageElement),
+              },
+        inert: {
+          shellStage: hasInertAncestor(stage),
+          contentSheet: hasInertAncestor(contentSheet),
+          header: hasInertAncestor(shellHeader),
+          rail: hasInertAncestor(shellRail),
+          composerRegion: hasInertAncestor(composerRegion),
+        },
+        underlying: {
+          sectionDestination: preservedDestination,
+          sectionFound: preservedSection !== null,
+          sectionVisible: toInfo(preservedSection).visible,
+          stage: toInfo(preservedStageElement),
+          stageInsideSection:
+            preservedSection !== null &&
+            preservedStageElement !== null &&
+            preservedSection.contains(preservedStageElement),
+        },
         divider: {
           separatorCount: document.querySelectorAll('[role="separator"]')
             .length,
@@ -632,7 +740,11 @@ async function measureLayout(
         },
       };
     },
-    { viewName: view, panelSelector: STAGE_SELECTORS[view] },
+    {
+      viewName: view,
+      panelSelector: STAGE_SELECTORS[view],
+      stageSelectors: STAGE_SELECTORS,
+    },
   );
 }
 
@@ -651,10 +763,14 @@ function checkDesktopLayout(
   const appComposerRect = snapshot.appComposer.rect;
 
   const railWidth = railRect?.width ?? 0;
-  const expectedRail = expectedDesktopRailWidth(view, viewportWidth);
+  const railView: WorkspaceViewName =
+    view === "settings"
+      ? isWorkspaceViewName(snapshot.workspaceView)
+        ? snapshot.workspaceView
+        : "conversation"
+      : view;
+  const expectedRail = expectedDesktopRailWidth(railView, viewportWidth);
   const maxRail = viewportWidth - RAIL_WIDTH - FIELD_MIN_WIDTH;
-  const clamp = DESTINATION_CLAMPS[view];
-  const clamped = clampValue(view, viewportWidth);
   const clampInset = RAIL_BORDER_WIDTH + 2 * PANEL_INSET_PADDING;
   const expectedPanelWidth =
     railRect === null ? 0 : railRect.width - clampInset;
@@ -669,12 +785,25 @@ function checkDesktopLayout(
   );
 
   checker.check(
+    `${label}: data-workspace-view ${view === "settings" ? "preserves conversation behind Settings" : "matches destination"}`,
+    view === "settings"
+      ? snapshot.workspaceView === "conversation"
+      : snapshot.workspaceView === view,
+    JSON.stringify({
+      view,
+      workspaceView: snapshot.workspaceView,
+    }),
+  );
+
+  checker.check(
     `${label}: content rail width matches destination clamp`,
     Math.abs(railWidth - expectedRail) <= GEOMETRY_TOLERANCE &&
       railWidth <= maxRail + GEOMETRY_TOLERANCE,
     JSON.stringify({
       viewportWidth,
       view,
+      railView,
+      workspaceView: snapshot.workspaceView,
       railWidth,
       expectedRail,
       maxRail,
@@ -720,52 +849,125 @@ function checkDesktopLayout(
     JSON.stringify({ panel: snapshot.panel }),
   );
 
-  checker.check(
-    `${label}: destination panel fills rail minus inset padding`,
-    panelRect !== null &&
-      Math.abs(panelRect.width - expectedPanelWidth) <= GEOMETRY_TOLERANCE,
-    JSON.stringify({
-      view,
-      panelWidth: panelRect?.width ?? null,
-      expectedPanelWidth,
-      railWidth: railRect?.width ?? null,
-      railRect,
-      panelRect,
-    }),
-  );
+  if (view === "settings") {
+    const settingsDialog = snapshot.settingsDialog;
+    const settingsDialogRect = settingsDialog?.dialog.rect ?? null;
+    checker.check(
+      `${label}: Settings dialog visible with role dialog and no aria-modal`,
+      settingsDialog !== null &&
+        settingsDialog.layer.visible &&
+        settingsDialog.scrim.visible &&
+        settingsDialog.dialog.visible &&
+        settingsDialog.dialog.role === "dialog" &&
+        settingsDialog.dialog.ariaModal === null &&
+        settingsDialog.dialog.labelledBy === "shell-stage-heading",
+      JSON.stringify({ settingsDialog }),
+    );
 
-  checker.check(
-    `${label}: destination panel within destination clamp min/max minus rail inset`,
-    panelRect !== null &&
-      panelRect.width >=
-        clamp.min - clampInset - GEOMETRY_TOLERANCE &&
-      panelRect.width <=
-        clamp.max - clampInset + GEOMETRY_TOLERANCE &&
-      panelRect.width <=
-        clamped - clampInset + GEOMETRY_TOLERANCE,
-    JSON.stringify({
-      view,
-      panelWidth: panelRect?.width ?? null,
-      expectedPanelWidth,
-      clampInset,
-      clampMinPanel: clamp.min - clampInset,
-      clampMaxPanel: clamp.max - clampInset,
-      clampedPanel: clamped - clampInset,
-      clampMin: clamp.min,
-      clampMax: clamp.max,
-      clamped,
-      panelRect,
-    }),
-  );
+    checker.check(
+      `${label}: Settings dialog within 960px max width and inside viewport`,
+      settingsDialogRect !== null &&
+        settingsDialogRect.width > 0 &&
+        settingsDialogRect.width <=
+          SETTINGS_DIALOG_MAX_WIDTH + GEOMETRY_TOLERANCE &&
+        settingsDialogRect.left >= -GEOMETRY_TOLERANCE &&
+        settingsDialogRect.right <= viewportWidth + GEOMETRY_TOLERANCE &&
+        settingsDialogRect.top >= -GEOMETRY_TOLERANCE &&
+        settingsDialogRect.bottom <=
+          snapshot.viewport.height + GEOMETRY_TOLERANCE,
+      JSON.stringify({
+        settingsDialogRect,
+        maxWidth: SETTINGS_DIALOG_MAX_WIDTH,
+        viewport: snapshot.viewport,
+      }),
+    );
 
-  checker.check(
-    `${label}: destination panel inside rail horizontal bounds`,
-    railRect !== null &&
+    checker.check(
+      `${label}: settings-stage visible inside Settings dialog`,
+      settingsDialog !== null &&
+        settingsDialog.stageInsideDialog &&
+        settingsDialog.dialog.visible &&
+        snapshot.panel.visible &&
+        panelRect !== null &&
+        panelRect.width > 0 &&
+        settingsDialogRect !== null &&
+        panelRect.left >= settingsDialogRect.left - GEOMETRY_TOLERANCE &&
+        panelRect.right <= settingsDialogRect.right + GEOMETRY_TOLERANCE &&
+        panelRect.top >= settingsDialogRect.top - GEOMETRY_TOLERANCE &&
+        panelRect.bottom <= settingsDialogRect.bottom + GEOMETRY_TOLERANCE,
+      JSON.stringify({
+        settingsStage: snapshot.panel,
+        stageInsideDialog: settingsDialog?.stageInsideDialog ?? false,
+        settingsDialogRect,
+      }),
+    );
+
+    checker.check(
+      `${label}: underlying workspace content remains visible and mounted`,
+      snapshot.rail.visible &&
+        snapshot.underlying.sectionFound &&
+        snapshot.underlying.sectionDestination === snapshot.workspaceView &&
+        snapshot.underlying.sectionVisible &&
+        snapshot.underlying.stage.visible &&
+        snapshot.underlying.stage.rect !== null &&
+        snapshot.underlying.stage.rect.width > 0 &&
+        snapshot.underlying.stageInsideSection,
+      JSON.stringify({
+        rail: snapshot.rail,
+        workspaceView: snapshot.workspaceView,
+        underlying: snapshot.underlying,
+      }),
+    );
+  } else {
+    const clamp = DESTINATION_CLAMPS[view];
+    const clamped = clampValue(view, viewportWidth);
+    checker.check(
+      `${label}: destination panel fills rail minus inset padding`,
       panelRect !== null &&
-      panelRect.left >= railRect.left - GEOMETRY_TOLERANCE &&
-      panelRect.right <= railRect.right + GEOMETRY_TOLERANCE,
-    JSON.stringify({ railRect, panelRect }),
-  );
+        Math.abs(panelRect.width - expectedPanelWidth) <= GEOMETRY_TOLERANCE,
+      JSON.stringify({
+        view,
+        panelWidth: panelRect?.width ?? null,
+        expectedPanelWidth,
+        railWidth: railRect?.width ?? null,
+        railRect,
+        panelRect,
+      }),
+    );
+
+    checker.check(
+      `${label}: destination panel within destination clamp min/max minus rail inset`,
+      panelRect !== null &&
+        panelRect.width >=
+          clamp.min - clampInset - GEOMETRY_TOLERANCE &&
+        panelRect.width <=
+          clamp.max - clampInset + GEOMETRY_TOLERANCE &&
+        panelRect.width <=
+          clamped - clampInset + GEOMETRY_TOLERANCE,
+      JSON.stringify({
+        view,
+        panelWidth: panelRect?.width ?? null,
+        expectedPanelWidth,
+        clampInset,
+        clampMinPanel: clamp.min - clampInset,
+        clampMaxPanel: clamp.max - clampInset,
+        clampedPanel: clamped - clampInset,
+        clampMin: clamp.min,
+        clampMax: clamp.max,
+        clamped,
+        panelRect,
+      }),
+    );
+
+    checker.check(
+      `${label}: destination panel inside rail horizontal bounds`,
+      railRect !== null &&
+        panelRect !== null &&
+        panelRect.left >= railRect.left - GEOMETRY_TOLERANCE &&
+        panelRect.right <= railRect.right + GEOMETRY_TOLERANCE,
+      JSON.stringify({ railRect, panelRect }),
+    );
+  }
 
   checker.check(
     `${label}: particle stage visible with positive width`,
@@ -805,12 +1007,37 @@ function checkDesktopLayout(
 
   if (view === "settings") {
     checker.check(
-      `${label}: Settings hides composer`,
-      !snapshot.composerRegion.visible && !snapshot.appComposer.visible,
+      `${label}: composer region and form remain visible in underlying stage`,
+      snapshot.composerRegion.visible &&
+        snapshot.appComposer.visible &&
+        composerRegionRect !== null &&
+        appComposerRect !== null &&
+        composerRegionRect.width > 0 &&
+        appComposerRect.width > 0 &&
+        stageRect !== null &&
+        composerRegionRect.left >= stageRect.left - GEOMETRY_TOLERANCE &&
+        composerRegionRect.right <= stageRect.right + GEOMETRY_TOLERANCE &&
+        appComposerRect.left >= stageRect.left - GEOMETRY_TOLERANCE &&
+        appComposerRect.right <= stageRect.right + GEOMETRY_TOLERANCE,
       JSON.stringify({
+        stageRect,
         composerRegion: snapshot.composerRegion,
         appComposer: snapshot.appComposer,
       }),
+    );
+
+    checker.check(
+      `${label}: shell stage and content sheet inert behind Settings dialog`,
+      snapshot.inert.shellStage &&
+        snapshot.inert.contentSheet &&
+        snapshot.inert.composerRegion,
+      JSON.stringify({ inert: snapshot.inert }),
+    );
+
+    checker.check(
+      `${label}: header and rail stay interactive while Settings is open`,
+      !snapshot.inert.header && !snapshot.inert.rail,
+      JSON.stringify({ inert: snapshot.inert }),
     );
   } else {
     checker.check(
@@ -927,8 +1154,15 @@ function checkOverflow(
   );
 
   if (viewport.width <= NARROW_DRAWER_MAX_WIDTH) {
+    const drawerView: WorkspaceViewName = isWorkspaceViewName(
+      snapshot.workspaceView,
+    )
+      ? snapshot.workspaceView
+      : isWorkspaceViewName(view)
+        ? view
+        : "conversation";
     const expectedDrawerWidth = Math.min(
-      clampValue(view, viewportWidth),
+      clampValue(drawerView, viewportWidth),
       viewportWidth - 2 * SHEET_INSET,
     );
     checker.check(

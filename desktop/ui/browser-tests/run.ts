@@ -19,6 +19,7 @@ import { containmentBridgeSuite } from "./suites/containmentBridge";
 import { navigationSuite } from "./suites/navigation";
 import { layoutSuite } from "./suites/layout";
 import { settingsSuite } from "./suites/settings";
+import { settingsDestinationSuite } from "./suites/settingsDestination";
 import { conversationSuite } from "./suites/conversation";
 import { paletteSuite } from "./suites/palette";
 import { settleGateSuite } from "./suites/settleGate";
@@ -164,6 +165,7 @@ async function main(): Promise<number> {
       navigationSuite,
       layoutSuite,
       settingsSuite,
+      settingsDestinationSuite,
       conversationSuite,
       paletteSuite,
       settleGateSuite,

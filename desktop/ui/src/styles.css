@@ -63,17 +63,13 @@ body {
   line-height: var(--line-height-body);
 }
 
-.app[data-active-destination="cards"],
-.app[data-active-destination="tasks"],
-.app[data-active-destination="activity"] {
+.app[data-workspace-view="cards"],
+.app[data-workspace-view="tasks"],
+.app[data-workspace-view="activity"] {
   --shell-destination-panel-width: calc(var(--shell-rail-width) * 2);
 }
 
-.app[data-active-destination="settings"] {
-  --shell-destination-panel-width: clamp(520px, 48vw, 720px);
-}
-
-.app[data-active-destination="conversation"] {
+.app[data-workspace-view="conversation"] {
   --shell-destination-panel-width: clamp(440px, 40vw, 640px);
 }
 
@@ -3995,6 +3991,77 @@ body {
   filter: drop-shadow(var(--elevation-dialog));
 }
 
+.settings-dialog-layer {
+  grid-column: 2 / -1;
+  grid-row: 2 / -1;
+  position: relative;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  min-width: 0;
+  min-height: 0;
+}
+
+.settings-dialog-scrim {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--surface-canvas) 72%, transparent);
+}
+
+.settings-dialog-layer .settings-dialog {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: min(100%, calc(var(--space-8) * 30));
+  height: 100%;
+  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-4);
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius-panel);
+  filter: drop-shadow(var(--elevation-dialog));
+  overflow: hidden;
+}
+
+.settings-dialog-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.settings-dialog-close {
+  margin-left: auto;
+}
+
+.settings-dialog-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-dialog-body > .settings-stage {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+}
+
 .settings-dialog-title {
   margin: 0;
   color: var(--text-primary);
@@ -4104,6 +4171,11 @@ body {
 
   .shell-content-toggle {
     display: inline-flex;
+  }
+
+  .settings-dialog-layer {
+    grid-column: 2 / 3;
+    grid-row: 2 / 3;
   }
 
   .shell-content-sheet {
