@@ -35,8 +35,7 @@ The particle field is the workspace backdrop, not a hero graphic panel. It keeps
 - The prototype-only PrototypeDriver is a collapsed-by-default dev drawer, clearly labeled and outside the normal tab order until opened.
 - The content rail is docked on the right of the particle stage:
   - Cards, Tasks, and Activity use a fixed 352px rail, `calc(var(--shell-rail-width) * 2)` (twice the 176px left rail). At 1024x768 the 352px dock plus the 320px field minimum fits without overflow.
-  - Conversation keeps `clamp(440px, 40vw, 640px)`; its content and width are unchanged.
-  - Settings opens as its own modal dialog over the full shell-stage and shell-content-sheet area instead of being a destination that widens the content sheet. The active destination and content-rail width stay unchanged behind it; the modal has its own title, close control, scrim, inert background, trapped focus, Escape/backdrop dismissal, and focus return to the Settings rail trigger. On narrow screens it covers the app while the narrow content sheet stays closed. Settings section state persists, but Settings is not stored as a destination.
+  - Conversation keeps `clamp(440px, 40vw, 640px)` and Settings keeps `clamp(520px, 48vw, 720px)`; their content and widths are unchanged.
   - Below 860px (176px rail + 352px dock + 320px field minimum, with margin) the modal-sheet fallback applies. It keeps the existing default-open sheet behavior: labeled toggle with count, scrim, inert background, trapped focus, Escape/backdrop/close dismissal, and session-scoped dismissal.
 
 ### Hierarchy
@@ -93,7 +92,7 @@ This direction reverses the earlier wide destination rails, Cards pager/inline/E
 
 - Loading, truly-empty, and error states are visually distinct. Empty copy renders only after a successful load with no data. Errors use `role="alert"` and offer Retry.
 - The header carries a persistent connection status control for connected, reconnecting, and offline states with Retry on failure.
-- Settings keeps its existing section content and behavior, remains reachable from the rail and shortcuts, and opens as a modal overlay rather than a wider destination rail; its underlying destination keeps its composer and width. Its content work remains fe-020.
+- Settings keeps its wider rail and existing placeholder/content behavior, remains reachable, and hides the composer. Its content work remains fe-020; the rail-width and modal changes do not alter Settings.
 - Conversation keeps its existing wider rail and content.
 - Scope chips are human-readable and clickable. The composer scope, header Project control, and filtered stages agree.
 

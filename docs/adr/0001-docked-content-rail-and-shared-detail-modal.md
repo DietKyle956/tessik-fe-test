@@ -16,8 +16,7 @@ Adopt a fixed, narrow docked content rail and one shared detail modal for Cards,
 ### Layout and responsive shell
 
 - Cards, Tasks, and Activity use a fixed 352px content rail: `calc(var(--shell-rail-width) * 2)`, twice the 176px left rail.
-- Conversation keeps `clamp(440px, 40vw, 640px)`.
-- Settings opens as its own modal dialog over the entire shell-stage and shell-content-sheet area rather than widening the content sheet as a destination. The active destination and content-sheet width stay unchanged behind it; the modal provides the Settings title, close control, scrim, inert background, focus trap, Escape/backdrop dismissal, and focus return to the Settings rail trigger. Narrow screens cover the app with the modal while the narrow content sheet stays closed. Settings keeps its section content/state and is not persisted as a destination.
+- Conversation keeps `clamp(440px, 40vw, 640px)` and Settings keeps `clamp(520px, 48vw, 720px)`.
 - The 320px particle field minimum remains. At 1024x768 the docked 352px rail renders with no overflow.
 - The modal-sheet fallback breakpoint moves from 1180px to 860px (176px rail + 352px dock + 320px field minimum, with margin). Below 860px the existing default-open sheet behavior remains: labeled toggle with count, scrim, inert background, trapped focus, Escape/backdrop/close, and session-scoped dismissal.
 - The particle field, composer placement, header, left rail, tokens, and motion rules are unchanged.
@@ -78,7 +77,7 @@ Adopt a fixed, narrow docked content rail and one shared detail modal for Cards,
 
 ### Neutral
 
-- Conversation rail, content, and width are unchanged. Settings content and sections are unchanged, but Settings now opens as its own modal over the shell-stage and shell-content-sheet instead of using a wider destination rail, so switching to Settings never resizes the content sheet.
+- Conversation and Settings rails, content, and widths are unchanged.
 - Card type derivation (Decision/Note from actions), trust states, palette, Settings placeholder scope, motion, and deferred scope stay as previously directed.
 - Documentation, local fixtures, and browser/unit coverage migrate to the list-and-modal model; no runtime, backend, or contract behavior changes.
 
@@ -86,7 +85,7 @@ Adopt a fixed, narrow docked content rail and one shared detail modal for Cards,
 
 - This ADR reverses earlier local direction for wide destination-aware content rails, the Cards fixed panel + pager + inline/expanded viewer, Tasks stable two-pane detail, and the 1180px sheet breakpoint.
 - It does not edit canonical Tessik ADRs 0014 and 0015, the canonical GLOSSARY, or the 2026-12-21 direction record in the canonical repository. `frontend-direction.md` is updated in this repository.
-- Scope is frontend prototype layout and interaction only: no Hub contract change, no new Card fields/types, no Project filtering of Cards, no Conversation redesign, no Settings section/content redesign beyond opening Settings as its own modal, no particle/token/motion changes, and no drag-and-drop, resizable rails, URL routing, or shortcuts beyond `[`/`]` and existing modal/Escape semantics.
+- Scope is frontend prototype layout and interaction only: no Hub contract change, no new Card fields/types, no Project filtering of Cards, no Conversation/Settings redesign, no particle/token/motion changes, and no drag-and-drop, resizable rails, URL routing, or shortcuts beyond `[`/`]` and existing modal/Escape semantics.
 
 ## References
 

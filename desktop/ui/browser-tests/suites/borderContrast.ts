@@ -1381,28 +1381,22 @@ export const controlBoundarySuite: BrowserSuite = {
           .first()
           .click();
         checker.check(
-          "control-boundary: settings modal visible",
-          await waitForVisible(
-            page,
-            "[data-settings-modal] [data-settings-stage]",
-          ),
+          "control-boundary: settings view visible",
+          await waitForShellView(page, "settings"),
         );
         checker.check(
-          "control-boundary: settings modal is a dialog",
-          (await page
-            .locator("[data-settings-modal]")
-            .first()
-            .getAttribute("role")) === "dialog",
+          "control-boundary: settings stage visible",
+          await waitForVisible(page, "[data-settings-stage]"),
         );
         const tokens = await resolveTokens(page, checker);
 
         await checkSelectorBorder(
           page,
           checker,
-          ".settings-modal-panel",
-          ".settings-modal-panel",
-          tokens.strong,
-          "border-strong",
+          ".settings-stage",
+          ".settings-stage",
+          tokens.subtle,
+          "border-subtle",
         );
         await checkSelectorBorder(
           page,

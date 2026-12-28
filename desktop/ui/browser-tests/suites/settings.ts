@@ -50,20 +50,6 @@ interface DockedRailSnapshot {
 interface SettingsSnapshot {
   stageRect: Rect | null;
   stageContentWidth: number;
-  activeDestination: string | null;
-  settingsOpen: string | null;
-  modalRole: string | null;
-  modalAriaModal: string | null;
-  modalLabelledBy: string | null;
-  modalHeadingText: string;
-  closeButtonPresent: boolean;
-  layerRect: Rect | null;
-  modalPanelRect: Rect | null;
-  shellStageRect: Rect | null;
-  sheetRect: Rect | null;
-  headerRect: Rect | null;
-  navRailRect: Rect | null;
-  contentRailWidth: number;
   tablist: {
     found: boolean;
     role: string | null;
@@ -111,7 +97,6 @@ const DESKTOP_VIEWPORTS: readonly ViewportSize[] = [
 ];
 
 const NARROW_VIEWPORT: ViewportSize = { width: 820, height: 768 };
-const NARROW_VIEWPORT_MAX_WIDTH = 860;
 
 const WAIT_TIMEOUT_MS = 5000;
 const GEOMETRY_TOLERANCE = 2;
@@ -215,13 +200,37 @@ async function ensureSettingsOpen(
     .locator('button[data-shell-destination="settings"]')
     .first()
     .click();
-  const modalVisible = await waitForVisible(
-    page,
-    "[data-settings-modal] [data-settings-stage]",
-    10000,
-  );
-  if (!modalVisible) {
+  const stageVisible = await waitForVisible(page, "[data-settings-stage]", 10000);
+  if (!stageVisible) {
     return false;
+  }
+  if (viewport.width <= 860) {
+    const drawerOpen = await waitForCondition(
+      page,
+      async () =>
+        (await page.evaluate(
+          () =>
+            document.querySelector(".app")?.getAttribute("data-content-rail") ===
+            "open",
+        )) === true,
+      1500,
+    );
+    if (drawerOpen === null) {
+      const toggle = page.locator("[data-content-toggle]").first();
+      if ((await toggle.count()) > 0) {
+        await toggle.click();
+      }
+      await waitForCondition(
+        page,
+        async () =>
+          (await page.evaluate(
+            () =>
+              document.querySelector(".app")?.getAttribute("data-content-rail") ===
+              "open",
+          )) === true,
+        3000,
+      );
+    }
   }
   await waitForNoSelector(page, "[data-settings-loading]", 8000);
   const tabCount = await page.locator("[data-settings-tab]").count();
@@ -336,28 +345,10 @@ async function measureSettings(page: Page): Promise<SettingsSnapshot> {
     const rail = document.querySelector(".shell-content-rail");
     const contentToggle = document.querySelector("[data-content-toggle]");
     const sheetClose = document.querySelector("[data-sheet-close]");
-    const modal = document.querySelector("[data-settings-modal]");
-    const layer = document.querySelector("[data-settings-modal-layer]");
-    const modalHeading = document.querySelector("#settings-modal-title");
 
     return {
       stageRect: toRect(stage),
       stageContentWidth,
-      activeDestination: app?.getAttribute("data-active-destination") ?? null,
-      settingsOpen: app?.getAttribute("data-settings-open") ?? null,
-      modalRole: modal?.getAttribute("role") ?? null,
-      modalAriaModal: modal?.getAttribute("aria-modal") ?? null,
-      modalLabelledBy: modal?.getAttribute("aria-labelledby") ?? null,
-      modalHeadingText: text(modalHeading),
-      closeButtonPresent:
-        document.querySelector("[data-settings-modal-close]") !== null,
-      layerRect: toRect(layer),
-      modalPanelRect: toRect(modal),
-      shellStageRect: toRect(document.querySelector(".shell-stage")),
-      sheetRect: toRect(document.querySelector(".shell-content-sheet")),
-      headerRect: toRect(document.querySelector(".shell-header")),
-      navRailRect: toRect(document.querySelector(".shell-rail")),
-      contentRailWidth: rail instanceof HTMLElement ? rail.getBoundingClientRect().width : 0,
       tablist: {
         found: tablist !== null,
         role: tablist?.getAttribute("role") ?? null,
@@ -675,6 +666,40 @@ function checkFieldRowLayout(
   );
 }
 
+function checkFieldStackedLayout(
+  checker: Checker,
+  label: string,
+  snapshot: SettingsSnapshot,
+): void {
+  const rects = snapshot.fields.map((field) => field.rect);
+  const allPresent = rects.length >= 2 && rects.every((rect) => rect !== null);
+  const first = rects[0] ?? null;
+  const sharedLeft =
+    allPresent &&
+    first !== null &&
+    rects.every(
+      (rect) =>
+        rect !== null && Math.abs(rect.left - first.left) <= GEOMETRY_TOLERANCE,
+    );
+  let increasingTop = true;
+  for (let index = 1; index < rects.length; index += 1) {
+    const previous = rects[index - 1];
+    const current = rects[index];
+    if (
+      previous === null ||
+      current === null ||
+      current.top <= previous.top + 1
+    ) {
+      increasingTop = false;
+    }
+  }
+  checker.check(
+    `${label}: editor fields stack in one column`,
+    allPresent && sharedLeft && increasingTop,
+    JSON.stringify(rects),
+  );
+}
+
 function checkDockedRail(
   checker: Checker,
   label: string,
@@ -699,94 +724,6 @@ function checkDockedRail(
     `${label}: settings panel is visible`,
     docked.panelVisible,
     JSON.stringify({ panelVisible: docked.panelVisible }),
-  );
-}
-
-function checkSettingsModal(
-  checker: Checker,
-  label: string,
-  snapshot: SettingsSnapshot,
-  viewportWidth: number,
-): void {
-  checker.check(
-    `${label}: Settings opens as a modal dialog`,
-    snapshot.modalRole === "dialog" &&
-      snapshot.modalAriaModal === "true" &&
-      snapshot.modalLabelledBy === "settings-modal-title" &&
-      snapshot.modalHeadingText === "Settings" &&
-      snapshot.closeButtonPresent &&
-      snapshot.settingsOpen === "open" &&
-      snapshot.layerRect !== null &&
-      snapshot.modalPanelRect !== null,
-    JSON.stringify({
-      role: snapshot.modalRole,
-      ariaModal: snapshot.modalAriaModal,
-      labelledBy: snapshot.modalLabelledBy,
-      heading: snapshot.modalHeadingText,
-      close: snapshot.closeButtonPresent,
-      settingsOpen: snapshot.settingsOpen,
-      layerRect: snapshot.layerRect,
-      panelRect: snapshot.modalPanelRect,
-    }),
-  );
-
-  const layer = snapshot.layerRect;
-  const stage = snapshot.shellStageRect;
-  const sheet = snapshot.sheetRect;
-  const union =
-    stage !== null && sheet !== null
-      ? {
-          left: Math.min(stage.left, sheet.left),
-          top: Math.min(stage.top, sheet.top),
-          right: Math.max(stage.right, sheet.right),
-          bottom: Math.max(stage.bottom, sheet.bottom),
-        }
-      : null;
-  checker.check(
-    `${label}: Settings modal layer covers shell-stage and shell-content-sheet`,
-    layer !== null &&
-      union !== null &&
-      layer.left <= union.left + GEOMETRY_TOLERANCE &&
-      layer.top <= union.top + GEOMETRY_TOLERANCE &&
-      layer.right >= union.right - GEOMETRY_TOLERANCE &&
-      layer.bottom >= union.bottom - GEOMETRY_TOLERANCE,
-    JSON.stringify({ layer, union, stage, sheet }),
-  );
-
-  const panel = snapshot.modalPanelRect;
-  checker.check(
-    `${label}: Settings modal panel sits inside the overlay layer`,
-    layer !== null &&
-      panel !== null &&
-      panel.left >= layer.left - GEOMETRY_TOLERANCE &&
-      panel.top >= layer.top - GEOMETRY_TOLERANCE &&
-      panel.right <= layer.right + GEOMETRY_TOLERANCE &&
-      panel.bottom <= layer.bottom + GEOMETRY_TOLERANCE,
-    JSON.stringify({ layer, panel }),
-  );
-
-  if (viewportWidth > NARROW_VIEWPORT_MAX_WIDTH) {
-    const header = snapshot.headerRect;
-    const navRail = snapshot.navRailRect;
-    checker.check(
-      `${label}: desktop Settings modal leaves header and rail outside the scrim`,
-      layer !== null &&
-        header !== null &&
-        navRail !== null &&
-        layer.top >= header.bottom - GEOMETRY_TOLERANCE &&
-        layer.left >= navRail.right - GEOMETRY_TOLERANCE,
-      JSON.stringify({ layer, header, navRail }),
-    );
-  }
-
-  checker.check(
-    `${label}: Settings modal keeps Cards active and its 352px content rail`,
-    snapshot.activeDestination === "cards" &&
-      Math.abs(snapshot.contentRailWidth - 352) <= GEOMETRY_TOLERANCE,
-    JSON.stringify({
-      activeDestination: snapshot.activeDestination,
-      contentRailWidth: snapshot.contentRailWidth,
-    }),
   );
 }
 
@@ -891,10 +828,13 @@ async function runDesktopViewportChecks(
 
       const snapshot = await measureSettings(page);
       checkDockedRail(checker, label, snapshot);
-      checkSettingsModal(checker, label, snapshot, viewport.width);
       checkSubnavLayout(checker, label, snapshot);
       checkModelRoleRows(checker, label, snapshot);
-      checkFieldRowLayout(checker, label, snapshot);
+      if (viewport.width <= DESKTOP_VIEWPORTS[0].width) {
+        checkFieldStackedLayout(checker, label, snapshot);
+      } else {
+        checkFieldRowLayout(checker, label, snapshot);
+      }
       checker.check(
         `${label}: single model role editor renders`,
         snapshot.editorCount === 1,
@@ -1223,51 +1163,34 @@ async function runNarrowViewportChecks(
     { viewport: NARROW_VIEWPORT },
     async ({ page }) => {
       const opened = await ensureSettingsOpen(page, NARROW_VIEWPORT);
-      checker.check(`${label}: settings modal ready`, opened);
+      checker.check(`${label}: settings stage ready with drawer open`, opened);
       if (!opened) {
         return;
       }
-      const modalState = await waitForCondition(page, async () => {
-        const state = await page.evaluate(() => {
-          const layer = document.querySelector("[data-settings-modal-layer]");
-          const layerRect =
-            layer instanceof HTMLElement ? layer.getBoundingClientRect() : null;
-          const panel = document.querySelector(".settings-panel");
-          const panelRect =
-            panel instanceof HTMLElement ? panel.getBoundingClientRect() : null;
-          return {
-            contentRail: document
-              .querySelector(".app")
-              ?.getAttribute("data-content-rail"),
-            settingsOpen: document
-              .querySelector(".app")
-              ?.getAttribute("data-settings-open"),
-            layerRect:
-              layerRect === null
-                ? null
-                : {
-                    width: layerRect.width,
-                    height: layerRect.height,
-                  },
-            panelVisible:
-              panelRect !== null && panelRect.width > 0 && panelRect.height > 0,
-          };
-        });
-        return state.contentRail === "closed" &&
-          state.settingsOpen === "open" &&
-          state.layerRect !== null &&
-          state.layerRect.width >= NARROW_VIEWPORT.width - 1 &&
-          state.layerRect.height >= NARROW_VIEWPORT.height - 1 &&
-          state.panelVisible
+      const drawerState = await waitForCondition(page, async () => {
+        const state = await page.evaluate(() => ({
+          contentRail: document
+            .querySelector(".app")
+            ?.getAttribute("data-content-rail"),
+          panelVisible: (() => {
+            const panel = document.querySelector(".settings-panel");
+            if (!(panel instanceof HTMLElement)) {
+              return false;
+            }
+            const rect = panel.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0;
+          })(),
+        }));
+        return state.contentRail === "open" && state.panelVisible
           ? state
           : null;
       }, 4000);
       checker.check(
-        `${label}: Settings modal covers the narrow app while the content drawer stays closed`,
-        modalState !== null,
-        JSON.stringify(modalState),
+        `${label}: content drawer is open`,
+        drawerState !== null,
+        JSON.stringify(drawerState),
       );
-      if (modalState === null) {
+      if (drawerState === null) {
         return;
       }
 
@@ -1277,23 +1200,21 @@ async function runNarrowViewportChecks(
         return;
       }
 
-      const rowSnapshot = await waitForCondition(page, async () => {
+      const stackedSnapshot = await waitForCondition(page, async () => {
         const next = await measureSettings(page);
         return next.fields.length >= 2 &&
           next.fields.every((field) => field.rect !== null)
           ? next
           : null;
       }, 4000);
-      if (rowSnapshot === null) {
+      if (stackedSnapshot === null) {
         checker.fail(
           `${label}: editor fields rendered`,
           "model role editor fields were not measurable",
         );
         return;
       }
-      checkSettingsModal(checker, label, rowSnapshot, NARROW_VIEWPORT.width);
-      checkSubnavLayout(checker, label, rowSnapshot);
-      checkFieldRowLayout(checker, label, rowSnapshot);
+      checkFieldStackedLayout(checker, label, stackedSnapshot);
     },
   );
 }

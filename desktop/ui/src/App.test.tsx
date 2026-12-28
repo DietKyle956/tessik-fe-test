@@ -728,7 +728,7 @@ describe("App shell", () => {
     expect(html).toContain('data-composer=""');
   });
 
-  test("ignores a stored Settings destination and boots on Cards", () => {
+  test("renders SettingsStage in the shell when Settings is the stored destination", () => {
     const store = createViewStore();
     store.getState().setStatus("live");
     store.getState().applySnapshot({
@@ -742,16 +742,18 @@ describe("App shell", () => {
 
     const html = withStoredDestination("settings", () => renderApp(store));
 
-    expect(html).toContain('data-shell-view="cards"');
+    expect(html).toContain('data-shell-view="settings"');
     expect(html).toMatch(
-      /<div(?=[^>]*class="app")(?=[^>]*data-active-destination="cards")[^>]*>/,
+      /<div(?=[^>]*class="app")(?=[^>]*data-active-destination="settings")[^>]*>/,
     );
-    expect(html).not.toContain("data-settings-modal");
-    expect(html).not.toContain("data-settings-stage");
-    expect(html).toContain('data-cards-stage');
-    expect(html).toContain('data-composer=""');
-    expect(html).not.toMatch(
-      /<button(?=[^>]*data-shell-destination="settings")(?=[^>]*aria-current="page")[^>]*>/,
+    expect(html).toContain('data-settings-section="general"');
+    expect(html).not.toContain("data-settings-placeholder");
+    expect(html).not.toContain("data-composer");
+    expect(html).not.toContain("data-cards-stage");
+    expect(html).toContain(getMessage("settings.subnav.label"));
+    expect(html).toContain(getMessage("settings.section.general"));
+    expect(html).toMatch(
+      /<button(?=[^>]*class="shell-rail-item")(?=[^>]*data-shell-destination="settings")(?=[^>]*aria-current="page")[^>]*>/,
     );
   });
 
@@ -820,10 +822,9 @@ describe("App menu wiring", () => {
     expect(isComposerVisible(harness.getState().view)).toBe(true);
 
     harness.dispatch({ type: "navigate", destination: "settings" });
-    expect(harness.getState().view).toBe("tasks");
-    expect(harness.getState().settingsOpen).toBe(true);
-    expect(getRailActiveDestination(harness.getState())).toBe("tasks");
-    expect(isComposerVisible(harness.getState().view)).toBe(true);
+    expect(harness.getState().view).toBe("settings");
+    expect(getRailActiveDestination(harness.getState())).toBe("settings");
+    expect(isComposerVisible(harness.getState().view)).toBe(false);
   });
 
   test("conversation events open the conversation view", () => {

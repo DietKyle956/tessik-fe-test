@@ -1365,40 +1365,24 @@
       "notes": "Blocked by: fe-055, fe-056, fe-057, fe-058, fe-059, fe-060, and fe-061. Source: spec/2026-12-23-docked-content-rail-and-detail-modal.md (documentation and prototype constraints, testing decisions).\n[2026-12-28T14:01:29Z] Session 074: recording the docked rail and shared detail modal direction in frontend-direction.md and a local ADR, then running the migration gate.\n[2026-12-28T14:07:27Z] Session 074: recorded the docked rail and shared detail modal direction in frontend-direction.md and local ADR; migration gate green."
     },
     {
-      "id": "fe-063",
-      "priority": 63,
-      "area": "shell",
-      "title": "Open Settings as its own modal over the stage and content sheet instead of a wider destination rail",
-      "user_visible_behavior": "Opening Settings leaves the active destination and its content-rail width unchanged (Cards, Tasks, and Activity stay at 352px; Conversation keeps its clamp; no destination-width jump). Settings opens as a modal dialog whose scrim and panel overlay the entire shell-stage and shell-content-sheet area, with its own title, close control, focus trap, return focus, Escape/backdrop dismissal, and all six Settings sections, deep links, and confirmations working inside it. Closing Settings preserves the underlying destination, modal-free view state, and stored destination preference.",
-      "status": "passing",
-      "verification": [
-        "Open Settings from Cards, Tasks, Activity, and Conversation and confirm the active destination and shell-content-sheet width do not change and the settings modal layer covers the full shell-stage and shell-content-sheet bounds at desktop and narrow viewports.",
-        "Verify the Settings modal has dialog semantics, labeled title, close button, focus trap and return focus, Escape and backdrop dismissal, and nested Settings confirmations still close topmost first.",
-        "Verify all six Settings sections, palette and shortcut entry, open_provider_settings cards, and compositor visibility remain intact, and closing Settings restores the prior destination without persisting Settings as a destination.",
-        "Run drift checks, strict TypeScript, Bun tests, and the built-UI browser suite with clean axe scans and zero console/page errors."
-      ],
-      "evidence": [
-        "[2026-12-28T15:02:00Z] Settings state split from destination views: SettingsState.settingsOpen with navigate->settings opening the modal, closeSettings, Escape/backdrop/close semantics, destination preserving view/rail width, Settings rejected as a persisted destination; SettingsModal provides dialog/aria-modal/title/close/focus trap/return focus; styles place the layer over the stage+sheet grid area (and full app at <=860px) with a centered 960px settings body.",
-        "[2026-12-28T15:02:00Z] ./init.sh green: drift gates tokens/messages/bridge 6222f5067de66bfbf75117968d11268efe50c261b20075cac8795fad2f654b95/contract mirror 80 files; strict tsc --noEmit exit 0; 1496 Bun tests pass / 0 fail across 70 files (364965 expect calls); built-UI browser suite 4178/4178 checks across 20 suites with clean axe scans and zero console/page errors; Settings suite 169/169, accessibility 204/204, layout 651/651, navigation 357/357, palette 173/173, control-boundary 337/337, target-sizes 1038/1038.",
-        "[2026-12-28T15:02:00Z] Browser geometry smoke at 1440x900: shell-content-sheet stays 352px while Settings modal layer covers exact stage+sheet union (left 176, top 64, right 1440, bottom 900), panel inset 16px, settings body width 960px, data-active-destination remains cards; narrow 820x768 Settings modal covers the app with data-content-rail closed."
-      ],
-      "notes": "User-requested change: Settings should be its own modal overlaying shell-stage and shell-content-sheet instead of widening shell-content-sheet as a destination.\n[2026-12-28T14:49:46Z] Session 075: implementing Settings as its own modal over shell-stage and shell-content-sheet.\n[2026-12-28T15:02:00Z] Session 075: Settings now opens as its own modal over shell-stage and shell-content-sheet without resizing the active destination rail; docs/ADR updated."
-    },
-    {
       "id": "fe-064",
       "priority": 64,
       "area": "quality",
       "title": "Revert the rejected fe-063 Settings modal to the fe-062 baseline while keeping the ticket plan",
       "user_visible_behavior": "The application, its tests, direction documentation, local ADR, feature state, and feature event log are back at the fe-062 baseline with the rejected destination-less Settings modal and its app-wide aria-modal, focus-trap, and narrow full-app coverage behavior removed. The newly generated Settings destination dialog ticket entries remain in feature_list.json as not_started so the clean redo can start from the baseline.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Revert the fe-063 implementation commit so code, tests, frontend direction documentation, local ADR, feature state, and feature event log match the fe-062 baseline and no rejected Settings modal behavior remains.",
         "Keep the new Settings destination dialog ticket entries present as not_started in feature_list.json without deleting existing history for other features.",
         "Confirm canonical Tessik docs, ADRs, GLOSSARY, contract mirror, generated tokens and messages, particle field, and header and rail chrome are untouched.",
         "Run ./init.sh and confirm verify-state passes, drift checks are green, strict type checking passes, Bun tests pass, and the built-UI browser suite passes with clean axe scans and zero console or page errors."
       ],
-      "evidence": [],
-      "notes": "Blocked by: None (can start immediately). Prefactor ticket. Source: spec/2026-12-28-settings-destination-dialog.md (revert, redo, and documentation). Fully revert fe-063 commit 7fa6b38 to the fe-062 baseline 9aed0f6, including the fe-063 feature_list entry and feature event-log transitions, while preserving the new fe-064..fe-069 ticket entries in feature_list.json. The corrected Settings destination dialog feature is redone and recorded under fe-063 in the final ticket."
+      "evidence": [
+        "[2026-12-28T15:39:14Z] Reverted fe-063 commit 7fa6b38 to fe-062 baseline 9aed0f6: restored 17 files (desktop/ui/src App/shell/styles, 7 browser suites, frontend-direction.md, local ADR, state/docs) and deleted desktop/ui/src/settings/SettingsModal.tsx and SettingsModal.test.tsx; git diff 9aed0f6 -- desktop/ui docs frontend-direction.md is empty; feature-events.jsonl restored to baseline plus fe-064 transition; no rejected identifiers (SettingsModal, settingsOpen, closeSettings, data-settings-modal, data-settings-open) remain in source/browser-tests/docs.",
+        "[2026-12-28T15:39:14Z] feature_list.json rebuilt from 9aed0f6 baseline plus verbatim fe-064..fe-069 tickets: 68 features, fe-063 absent, fe-065..fe-069 not_started; spec/2026-12-28-settings-destination-dialog.md preserved; canonical/generated artifacts untouched vs 9aed0f6 (design/tokens.json, design/messages/en.json, generated tokens/messages/bridge/frameHostStylesheet, contract mirror 80 files, particle field, header/rail chrome).",
+        "[2026-12-28T15:39:14Z] ./init.sh green after revert: verify-state all checks passed; frozen install no changes; drift gates green (tokens up to date, messages up to date, bridge 6222f5067de66bfbf75117968d11268efe50c261b20075cac8795fad2f654b95, contract mirror 80 files); strict tsc --noEmit exit 0; bun test 1493 pass / 0 fail across 69 files (364944 expect calls); built-UI browser suite 4310/4310 checks across 20 suites with clean axe scans and zero console/page errors."
+      ],
+      "notes": "Blocked by: None (can start immediately). Prefactor ticket. Source: spec/2026-12-28-settings-destination-dialog.md (revert, redo, and documentation). Fully revert fe-063 commit 7fa6b38 to the fe-062 baseline 9aed0f6, including the fe-063 feature_list entry and feature event-log transitions, while preserving the new fe-064..fe-069 ticket entries in feature_list.json. The corrected Settings destination dialog feature is redone and recorded under fe-063 in the final ticket.\n[2026-12-28T15:34:42Z] Session 076: reverting rejected fe-063 Settings modal to the fe-062 baseline while keeping the fe-064..fe-069 ticket plan.\n[2026-12-28T15:39:14Z] Session 076: reverted rejected fe-063 Settings modal to the fe-062 baseline while preserving the fe-064..fe-069 ticket plan and Settings destination dialog spec."
     },
     {
       "id": "fe-065",

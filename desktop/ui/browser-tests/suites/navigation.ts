@@ -686,34 +686,6 @@ async function waitForTaskTabSelected(
   return result === true;
 }
 
-async function waitForSettingsModal(
-  page: Page,
-  timeoutMs = 10000,
-): Promise<boolean> {
-  const stageVisible = await waitForVisible(
-    page,
-    "[data-settings-modal] [data-settings-stage]",
-    timeoutMs,
-  );
-  if (!stageVisible) {
-    return false;
-  }
-  const modal = page.locator("[data-settings-modal]").first();
-  const role = await modal.getAttribute("role");
-  const ariaModal = await modal.getAttribute("aria-modal");
-  return role === "dialog" && ariaModal === "true";
-}
-
-async function closeSettingsModal(page: Page): Promise<boolean> {
-  const close = page.locator("[data-settings-modal-close]").first();
-  if ((await close.count()) > 0) {
-    await close.click();
-  } else {
-    await page.keyboard.press("Escape");
-  }
-  return await waitForAbsent(page, "[data-settings-modal]", 3000);
-}
-
 async function waitForSettingsSection(
   page: Page,
   section: string,
@@ -731,7 +703,7 @@ async function waitForSettingsSection(
       return false;
     }
     const sectionAttr = await page
-      .locator("[data-settings-modal]")
+      .locator('section[data-shell-destination="settings"]')
       .first()
       .getAttribute("data-settings-section");
     return sectionAttr === section;
@@ -2240,28 +2212,21 @@ export const navigationSuite: BrowserSuite = {
           .first()
           .click();
         checker.check(
-          "settings-section: rail opens the Settings modal",
-          await waitForSettingsModal(page),
-        );
-        const activeUnderModal = await page.evaluate(() =>
-          document
-            .querySelector(".app")
-            ?.getAttribute("data-active-destination"),
-        );
-        checker.check(
-          "settings-section: Settings opens over the current destination",
-          activeUnderModal === "cards",
-          `active=${String(activeUnderModal)}`,
+          "settings-section: rail opens Settings",
+          await waitForShellView(page, "settings"),
         );
         await page.locator('[data-settings-tab="providers"]').first().click();
         checker.check(
           "settings-section: providers section active",
           await waitForSettingsSection(page, "providers"),
         );
+        await page
+          .locator('button[data-shell-destination="cards"]')
+          .first()
+          .click();
         checker.check(
-          "settings-section: closing Settings keeps Cards active",
-          (await closeSettingsModal(page)) &&
-            (await waitForShellView(page, "cards")),
+          "settings-section: rail opens Cards",
+          await waitForShellView(page, "cards"),
         );
         await page
           .locator('button[data-shell-destination="settings"]')
@@ -2269,7 +2234,7 @@ export const navigationSuite: BrowserSuite = {
           .click();
         checker.check(
           "settings-section: rail returns to Settings",
-          await waitForSettingsModal(page),
+          await waitForShellView(page, "settings"),
         );
         checker.check(
           "settings-section: providers section restored",
@@ -2336,27 +2301,13 @@ export const navigationSuite: BrowserSuite = {
           .first()
           .click();
         checker.check(
-          "preferences-load: rail opens the Settings modal",
-          await waitForSettingsModal(page),
-        );
-        checker.check(
-          "preferences-load: Settings leaves Tasks active underneath",
-          (await page.evaluate(
-            () =>
-              document
-                .querySelector(".app")
-                ?.getAttribute("data-active-destination"),
-          )) === "tasks",
+          "preferences-load: rail opens Settings",
+          await waitForShellView(page, "settings"),
         );
         await page.locator('[data-settings-tab="providers"]').first().click();
         checker.check(
           "preferences-load: providers section active",
           await waitForSettingsSection(page, "providers"),
-        );
-        checker.check(
-          "preferences-load: closing Settings restores Tasks",
-          (await closeSettingsModal(page)) &&
-            (await waitForShellView(page, "tasks")),
         );
         await page
           .locator('button[data-shell-destination="cards"]')

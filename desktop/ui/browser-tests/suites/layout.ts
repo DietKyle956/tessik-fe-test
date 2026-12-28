@@ -11,7 +11,7 @@ import type {
   SuiteReport,
 } from "../lib/types";
 
-type ViewName = "cards" | "tasks" | "activity" | "conversation";
+type ViewName = "cards" | "tasks" | "activity" | "conversation" | "settings";
 
 interface ViewportSize {
   width: number;
@@ -23,6 +23,7 @@ const VIEWS: readonly ViewName[] = [
   "tasks",
   "activity",
   "conversation",
+  "settings",
 ];
 
 const STAGE_SELECTORS: Record<ViewName, string> = {
@@ -30,6 +31,7 @@ const STAGE_SELECTORS: Record<ViewName, string> = {
   tasks: "[data-tasks-stage]",
   activity: "[data-activity-stage]",
   conversation: "[data-conversation-stage]",
+  settings: "[data-settings-stage]",
 };
 
 const STAGE_LOADING_SELECTORS: Record<ViewName, readonly string[]> = {
@@ -37,6 +39,7 @@ const STAGE_LOADING_SELECTORS: Record<ViewName, readonly string[]> = {
   tasks: ["[data-tasks-loading]"],
   activity: ["[data-activity-loading]"],
   conversation: ["[data-conversation-loading]"],
+  settings: ["[data-settings-loading]"],
 };
 
 const RAIL_WIDTH = 176;
@@ -62,6 +65,7 @@ const DESTINATION_CLAMPS: Record<
     max: FIXED_DESTINATION_RAIL_WIDTH,
   },
   conversation: { min: 440, percent: 40, max: 640 },
+  settings: { min: 520, percent: 48, max: 720 },
 };
 
 const PREFERENCES_KEY = "tessik.shell.preferences.v1";
@@ -799,37 +803,48 @@ function checkDesktopLayout(
     JSON.stringify({ stageRect, railRect }),
   );
 
-  checker.check(
-    `${label}: composer region and form visible with positive width`,
-    snapshot.composerRegion.visible &&
-      snapshot.appComposer.visible &&
-      composerRegionRect !== null &&
-      appComposerRect !== null &&
-      composerRegionRect.width > 0 &&
-      appComposerRect.width > 0,
-    JSON.stringify({
-      composerRegion: snapshot.composerRegion,
-      appComposer: snapshot.appComposer,
-    }),
-  );
+  if (view === "settings") {
+    checker.check(
+      `${label}: Settings hides composer`,
+      !snapshot.composerRegion.visible && !snapshot.appComposer.visible,
+      JSON.stringify({
+        composerRegion: snapshot.composerRegion,
+        appComposer: snapshot.appComposer,
+      }),
+    );
+  } else {
+    checker.check(
+      `${label}: composer region and form visible with positive width`,
+      snapshot.composerRegion.visible &&
+        snapshot.appComposer.visible &&
+        composerRegionRect !== null &&
+        appComposerRect !== null &&
+        composerRegionRect.width > 0 &&
+        appComposerRect.width > 0,
+      JSON.stringify({
+        composerRegion: snapshot.composerRegion,
+        appComposer: snapshot.appComposer,
+      }),
+    );
 
-  checker.check(
-    `${label}: composer sits inside stage and left of rail`,
-    stageRect !== null &&
-      railRect !== null &&
-      composerRegionRect !== null &&
-      appComposerRect !== null &&
-      composerRegionRect.left >= stageRect.left - GEOMETRY_TOLERANCE &&
-      composerRegionRect.right <= railRect.left + GEOMETRY_TOLERANCE &&
-      appComposerRect.left >= stageRect.left - GEOMETRY_TOLERANCE &&
-      appComposerRect.right <= railRect.left + GEOMETRY_TOLERANCE,
-    JSON.stringify({
-      stageRect,
-      railRect,
-      composerRegionRect,
-      appComposerRect,
-    }),
-  );
+    checker.check(
+      `${label}: composer sits inside stage and left of rail`,
+      stageRect !== null &&
+        railRect !== null &&
+        composerRegionRect !== null &&
+        appComposerRect !== null &&
+        composerRegionRect.left >= stageRect.left - GEOMETRY_TOLERANCE &&
+        composerRegionRect.right <= railRect.left + GEOMETRY_TOLERANCE &&
+        appComposerRect.left >= stageRect.left - GEOMETRY_TOLERANCE &&
+        appComposerRect.right <= railRect.left + GEOMETRY_TOLERANCE,
+      JSON.stringify({
+        stageRect,
+        railRect,
+        composerRegionRect,
+        appComposerRect,
+      }),
+    );
+  }
 
   checker.check(
     `${label}: no resize divider or col-resize cursor`,

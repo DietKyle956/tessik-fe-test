@@ -92,7 +92,6 @@ interface ActiveElementInfo {
   activityLine: boolean;
   settingsTab: string | null;
   settingsHubInput: boolean;
-  settingsModalClose: boolean;
   settingsErase: boolean;
   heading: boolean;
   hasVisibleFocusRing: boolean;
@@ -444,9 +443,6 @@ async function waitForStageReady(
   page: Page,
   view: ViewName,
 ): Promise<boolean> {
-  if (view === "settings") {
-    return await waitForSettingsReady(page);
-  }
   const sectionReady = await waitForVisible(
     page,
     `section[data-shell-destination="${view}"]`,
@@ -470,34 +466,9 @@ async function waitForStageReady(
   return true;
 }
 
-async function closeSettingsModal(page: Page): Promise<boolean> {
-  const modal = page.locator("[data-settings-modal]").first();
-  if ((await modal.count()) === 0) {
-    return true;
-  }
-  const close = page.locator("[data-settings-modal-close]").first();
-  if ((await close.count()) > 0) {
-    await close.click();
-  }
-  const closed = await waitForDetached(page, "[data-settings-modal]", 3000);
-  if (closed) {
-    await page.waitForTimeout(60);
-  }
-  return closed;
-}
-
 async function navigateViaRail(page: Page, view: ViewName): Promise<boolean> {
   if (view === "conversation") {
     await page.locator("button[data-open-conversation]").first().click();
-  } else if (view === "settings") {
-    const modalOpen =
-      (await page.locator("[data-settings-modal]").count()) > 0;
-    if (!modalOpen) {
-      await page
-        .locator('button[data-shell-destination="settings"]')
-        .first()
-        .click();
-    }
   } else {
     await page
       .locator(`button[data-shell-destination="${view}"]`)
@@ -508,34 +479,12 @@ async function navigateViaRail(page: Page, view: ViewName): Promise<boolean> {
 }
 
 async function waitForSettingsReady(page: Page): Promise<boolean> {
-  const stageVisible = await waitForVisible(
-    page,
-    "[data-settings-modal] [data-settings-stage]",
-    10000,
-  );
+  const stageVisible = await waitForVisible(page, "[data-settings-stage]", 10000);
   if (!stageVisible) {
     return false;
   }
   await waitForNoSelector(page, "[data-settings-loading]", 8000);
   if ((await page.locator("[data-settings-error]").count()) > 0) {
-    return false;
-  }
-  const modalRole = await page
-    .locator("[data-settings-modal]")
-    .first()
-    .getAttribute("role");
-  const modalAriaModal = await page
-    .locator("[data-settings-modal]")
-    .first()
-    .getAttribute("aria-modal");
-  const modalTitle = (
-    await page.locator("#settings-modal-title").first().innerText().catch(() => "")
-  ).trim();
-  if (
-    modalRole !== "dialog" ||
-    modalAriaModal !== "true" ||
-    modalTitle !== VIEW_HEADINGS.settings
-  ) {
     return false;
   }
   const tabCount = await page.locator("[data-settings-tab]").count();
@@ -591,7 +540,6 @@ async function activeElementInfo(page: Page): Promise<ActiveElementInfo> {
         activityLine: false,
         settingsTab: null,
         settingsHubInput: false,
-        settingsModalClose: false,
         settingsErase: false,
         heading: false,
         hasVisibleFocusRing: false,
@@ -651,7 +599,6 @@ async function activeElementInfo(page: Page): Promise<ActiveElementInfo> {
       ),
       settingsTab: el.getAttribute("data-settings-tab"),
       settingsHubInput: el.matches("[data-settings-hub-name-input]"),
-      settingsModalClose: el.matches("[data-settings-modal-close]"),
       settingsErase: el.matches("[data-settings-erase]"),
       heading:
         el.tagName.toLowerCase() === "h1" && el.id === "shell-stage-heading",
@@ -1174,11 +1121,6 @@ async function runAxeChecks(
           );
         }
       }
-      const settingsModalClosed = await closeSettingsModal(page);
-      checker.check(
-        "axe setup: Settings modal closes before continuing scans",
-        settingsModalClosed,
-      );
     }
 
     await page.evaluate(() => {
@@ -1466,6 +1408,7 @@ async function runBehaviorChecks(
       "tasks",
       "activity",
       "conversation",
+      "settings",
     ] as const) {
       if (view !== currentView) {
         const navigated = await navigateViaRail(page, view);
@@ -1540,10 +1483,21 @@ async function runBehaviorChecks(
         })),
       ];
 
-      required.push({
-        label: "composer textarea",
-        predicate: (entry) => entry.composerInput,
-      });
+      if (view !== "settings") {
+        required.push({
+          label: "composer textarea",
+          predicate: (entry) => entry.composerInput,
+        });
+      } else {
+        const composerCount = await page
+          .locator("[data-composer-input]")
+          .count();
+        checker.check(
+          "settings: composer is hidden",
+          composerCount === 0,
+          `found ${composerCount} composer textarea(s)`,
+        );
+      }
 
       if (view === "cards") {
         required.push({
@@ -1617,285 +1571,124 @@ async function runBehaviorChecks(
           stageCount > 0,
           "missing [data-conversation-stage]",
         );
+      } else if (view === "settings") {
+        required.push({
+          label: "settings tab",
+          predicate: (entry) => entry.settingsTab !== null,
+        });
+        required.push({
+          label: "settings general hub name input",
+          predicate: (entry) => entry.settingsHubInput,
+        });
       }
 
       validateTraversal(checker, view, traversal, required);
 
-      const input = page.locator("[data-composer-input]").first();
-      await input.focus();
-      await page.keyboard.type("x");
-      const sendEnabled = await waitForCondition(
-        page,
-        async () => {
-          const send = page.locator("button.app-composer-send").first();
-          return (
-            (await send.count()) > 0 && (await send.isEnabled()) === true
-          );
-        },
-        1500,
-      );
-      await page.keyboard.press("Tab");
-      const sendInfo = await activeElementInfo(page);
-      checker.check(
-        `${view}: Tab from composer textarea reaches enabled Send button`,
-        sendEnabled === true && sendInfo.composerSend,
-        `sendEnabled=${String(sendEnabled)} active=${JSON.stringify(sendInfo)}`,
-      );
-      checker.check(
-        `${view}: composer Send button shows a visible focus ring`,
-        sendInfo.composerSend && sendInfo.hasVisibleFocusRing,
-        `active=${JSON.stringify(sendInfo)}`,
-      );
-      await input.fill("");
-      await page.evaluate(() => {
-        const active = document.activeElement;
-        if (active instanceof HTMLElement) {
-          active.blur();
-        }
-      });
-    }
-
-    const settingsOpened = await navigateViaRail(page, "settings");
-    checker.check(
-      "settings: Settings opens as a modal dialog",
-      settingsOpened,
-    );
-    if (settingsOpened) {
-      const settingsModalInfo = await page.evaluate(() => {
-        const modal = document.querySelector("[data-settings-modal]");
-        const title = document.querySelector("#settings-modal-title");
-        const stageHeading = document.querySelector("#shell-stage-heading");
-        const app = document.querySelector(".app");
-        const header = document.querySelector(".shell-header");
-        const rail = document.querySelector(".shell-rail");
-        const stage = document.querySelector(".shell-stage");
-        const sheet = document.querySelector(".shell-content-sheet");
-        const composer = document.querySelector("[data-composer-input]");
-        const active = document.activeElement;
-        const titleRect =
-          title instanceof HTMLElement ? title.getBoundingClientRect() : null;
-        const isInert = (element: Element | null): boolean =>
-          element !== null &&
-          (element.hasAttribute("inert") ||
-            element.closest("[inert]") !== null);
-        return {
-          role: modal?.getAttribute("role") ?? null,
-          ariaModal: modal?.getAttribute("aria-modal") ?? null,
-          labelledBy: modal?.getAttribute("aria-labelledby") ?? null,
-          titleTag: title?.tagName.toLowerCase() ?? "",
-          titleText: title?.textContent?.trim() ?? "",
-          titleVisible:
-            titleRect !== null &&
-            titleRect.width > 0 &&
-            titleRect.height > 0,
-          activeTitle:
-            active instanceof HTMLElement &&
-            active.id === "settings-modal-title",
-          activeInModal:
-            active instanceof Node &&
-            modal instanceof Node &&
-            modal.contains(active),
-          activeDestination:
-            app?.getAttribute("data-active-destination") ?? null,
-          settingsOpen: app?.getAttribute("data-settings-open") ?? null,
-          underlyingHeading: stageHeading?.textContent?.trim() ?? "",
-          headerInert: isInert(header),
-          railInert: isInert(rail),
-          stageInert: isInert(stage),
-          sheetInert: isInert(sheet),
-          composerInert: isInert(composer),
-          railCurrent:
-            document
-              .querySelector('.shell-rail-item[aria-current="page"]')
-              ?.getAttribute("data-shell-destination") ?? null,
-          inertCount: document.querySelectorAll("[inert]").length,
-        };
-      });
-      checker.check(
-        "settings: modal has dialog semantics, labeled title, and initial focus",
-        settingsModalInfo.role === "dialog" &&
-          settingsModalInfo.ariaModal === "true" &&
-          settingsModalInfo.labelledBy === "settings-modal-title" &&
-          settingsModalInfo.titleTag === "h1" &&
-          settingsModalInfo.titleText === VIEW_HEADINGS.settings &&
-          settingsModalInfo.titleVisible &&
-          settingsModalInfo.activeTitle &&
-          settingsModalInfo.activeInModal,
-        JSON.stringify(settingsModalInfo),
-      );
-      checker.check(
-        "settings: modal overlays the unchanged destination and marks background inert",
-        settingsModalInfo.activeDestination === "conversation" &&
-          settingsModalInfo.settingsOpen === "open" &&
-          settingsModalInfo.underlyingHeading ===
-            VIEW_HEADINGS.conversation &&
-          settingsModalInfo.railCurrent === null &&
-          settingsModalInfo.headerInert &&
-          settingsModalInfo.railInert &&
-          settingsModalInfo.stageInert &&
-          settingsModalInfo.sheetInert &&
-          settingsModalInfo.composerInert &&
-          settingsModalInfo.inertCount > 0,
-        JSON.stringify(settingsModalInfo),
-      );
-
-      await page.locator("#settings-modal-title").first().focus();
-      const settingsTraversal = await collectTabTraversal(page);
-      validateTraversal(checker, "settings", settingsTraversal, [
-        {
-          label: "settings close button",
-          predicate: (entry) => entry.settingsModalClose,
-        },
-        {
-          label: "settings tab",
-          predicate: (entry) => entry.settingsTab !== null,
-        },
-        {
-          label: "settings general hub name input",
-          predicate: (entry) => entry.settingsHubInput,
-        },
-      ]);
-      checker.check(
-        "settings: Tab traversal stays inside the modal dialog",
-        settingsTraversal.entries.every((entry) => entry.inDialog),
-        JSON.stringify(
-          settingsTraversal.entries
-            .filter((entry) => !entry.inDialog)
-            .map((entry) => ({
-              tag: entry.tag,
-              destination: entry.shellDestination,
-              settingsTab: entry.settingsTab,
-            })),
-        ),
-      );
-
-      await page.locator('[data-settings-tab="general"]').first().focus();
-      await page.keyboard.press("ArrowRight");
-      const afterRight = await waitForCondition(page, async () => {
-        const info = await activeElementInfo(page);
-        return info.settingsTab === "modelRoles" ? info : null;
-      }, 1500);
-      const modelPanelShown =
-        (await waitForVisible(
+      if (view !== "settings") {
+        const input = page.locator("[data-composer-input]").first();
+        await input.focus();
+        await page.keyboard.type("x");
+        const sendEnabled = await waitForCondition(
           page,
-          '[data-settings-panel="modelRoles"]',
+          async () => {
+            const send = page.locator("button.app-composer-send").first();
+            return (
+              (await send.count()) > 0 && (await send.isEnabled()) === true
+            );
+          },
           1500,
-        )) === true;
-      checker.check(
-        "settings: ArrowRight moves focus to the next roving tab",
-        afterRight !== null && afterRight.settingsTab === "modelRoles",
-        `active tab=${String(afterRight?.settingsTab ?? null)}`,
-      );
-      checker.check(
-        "settings: ArrowRight switches the active panel",
-        modelPanelShown,
-        "modelRoles panel was not rendered",
-      );
-      await page.keyboard.press("ArrowLeft");
-      const afterLeft = await waitForCondition(page, async () => {
-        const info = await activeElementInfo(page);
-        return info.settingsTab === "general" ? info : null;
-      }, 1500);
-      const generalPanelShown =
-        (await waitForVisible(
-          page,
-          '[data-settings-panel="general"]',
-          1500,
-        )) === true;
-      checker.check(
-        "settings: ArrowLeft returns focus and panel to the previous tab",
-        afterLeft !== null && generalPanelShown,
-        `active tab=${String(afterLeft?.settingsTab ?? null)} generalPanel=${generalPanelShown}`,
-      );
-      await page.keyboard.press("End");
-      const afterEnd = await waitForCondition(page, async () => {
-        const info = await activeElementInfo(page);
-        return info.settingsTab === "data" ? info : null;
-      }, 1500);
-      const dataPanelShown =
-        (await waitForVisible(
-          page,
-          '[data-settings-panel="data"]',
-          1500,
-        )) === true;
-      checker.check(
-        "settings: End moves focus and panel to the last roving tab",
-        afterEnd !== null && dataPanelShown,
-        `active tab=${String(afterEnd?.settingsTab ?? null)} dataPanel=${dataPanelShown}`,
-      );
-      await page.keyboard.press("Home");
-      const afterHome = await waitForCondition(page, async () => {
-        const info = await activeElementInfo(page);
-        return info.settingsTab === "general" ? info : null;
-      }, 1500);
-      const homePanelShown =
-        (await waitForVisible(
-          page,
-          '[data-settings-panel="general"]',
-          1500,
-        )) === true;
-      checker.check(
-        "settings: Home moves focus and panel to the first roving tab",
-        afterHome !== null && homePanelShown,
-        `active tab=${String(afterHome?.settingsTab ?? null)} generalPanel=${homePanelShown}`,
-      );
-
-      await page.keyboard.press("Escape");
-      const settingsClosed = await waitForDetached(
-        page,
-        "[data-settings-modal]",
-        3000,
-      );
-      const afterSettingsClose = await page.evaluate(() => ({
-        activeDestination:
-          document.querySelector(".app")?.getAttribute("data-active-destination") ??
-          null,
-        settingsOpen:
-          document.querySelector(".app")?.getAttribute("data-settings-open") ??
-          null,
-        focusReturned:
-          document.activeElement?.getAttribute("data-shell-destination") ===
-          "settings",
-        inertCount: document.querySelectorAll("[inert]").length,
-        railCurrent:
-          document
-            .querySelector('.shell-rail-item[aria-current="page"]')
-            ?.getAttribute("data-shell-destination") ?? null,
-      }));
-      checker.check(
-        "settings: Escape closes the modal and restores the underlying destination",
-        settingsClosed &&
-          afterSettingsClose.activeDestination === "conversation" &&
-          afterSettingsClose.settingsOpen === "closed" &&
-          afterSettingsClose.railCurrent === null &&
-          afterSettingsClose.inertCount === 0,
-        JSON.stringify(afterSettingsClose),
-      );
-      checker.check(
-        "settings: Escape returns focus to the Settings rail trigger",
-        afterSettingsClose.focusReturned,
-        JSON.stringify(afterSettingsClose),
-      );
-
-      await page
-        .locator('button[data-shell-destination="settings"]')
-        .first()
-        .click();
-      const reopened = await waitForSettingsReady(page);
-      checker.check("settings: modal reopens from the rail", reopened);
-      if (reopened) {
-        await page
-          .locator("[data-settings-modal-layer]")
-          .first()
-          .click({ position: { x: 2, y: 2 } });
-        const backdropClosed = await waitForDetached(
-          page,
-          "[data-settings-modal]",
-          3000,
+        );
+        await page.keyboard.press("Tab");
+        const sendInfo = await activeElementInfo(page);
+        checker.check(
+          `${view}: Tab from composer textarea reaches enabled Send button`,
+          sendEnabled === true && sendInfo.composerSend,
+          `sendEnabled=${String(sendEnabled)} active=${JSON.stringify(sendInfo)}`,
         );
         checker.check(
-          "settings: backdrop click closes the modal",
-          backdropClosed,
+          `${view}: composer Send button shows a visible focus ring`,
+          sendInfo.composerSend && sendInfo.hasVisibleFocusRing,
+          `active=${JSON.stringify(sendInfo)}`,
+        );
+        await input.fill("");
+        await page.evaluate(() => {
+          const active = document.activeElement;
+          if (active instanceof HTMLElement) {
+            active.blur();
+          }
+        });
+      }
+
+      if (view === "settings") {
+        await page.locator('[data-settings-tab="general"]').first().focus();
+        await page.keyboard.press("ArrowRight");
+        const afterRight = await waitForCondition(page, async () => {
+          const info = await activeElementInfo(page);
+          return info.settingsTab === "modelRoles" ? info : null;
+        }, 1500);
+        const modelPanelShown =
+          (await waitForVisible(
+            page,
+            '[data-settings-panel="modelRoles"]',
+            1500,
+          )) === true;
+        checker.check(
+          "settings: ArrowRight moves focus to the next roving tab",
+          afterRight !== null && afterRight.settingsTab === "modelRoles",
+          `active tab=${String(afterRight?.settingsTab ?? null)}`,
+        );
+        checker.check(
+          "settings: ArrowRight switches the active panel",
+          modelPanelShown,
+          "modelRoles panel was not rendered",
+        );
+        await page.keyboard.press("ArrowLeft");
+        const afterLeft = await waitForCondition(page, async () => {
+          const info = await activeElementInfo(page);
+          return info.settingsTab === "general" ? info : null;
+        }, 1500);
+        const generalPanelShown =
+          (await waitForVisible(
+            page,
+            '[data-settings-panel="general"]',
+            1500,
+          )) === true;
+        checker.check(
+          "settings: ArrowLeft returns focus and panel to the previous tab",
+          afterLeft !== null && generalPanelShown,
+          `active tab=${String(afterLeft?.settingsTab ?? null)} generalPanel=${generalPanelShown}`,
+        );
+        await page.keyboard.press("End");
+        const afterEnd = await waitForCondition(page, async () => {
+          const info = await activeElementInfo(page);
+          return info.settingsTab === "data" ? info : null;
+        }, 1500);
+        const dataPanelShown =
+          (await waitForVisible(
+            page,
+            '[data-settings-panel="data"]',
+            1500,
+          )) === true;
+        checker.check(
+          "settings: End moves focus and panel to the last roving tab",
+          afterEnd !== null && dataPanelShown,
+          `active tab=${String(afterEnd?.settingsTab ?? null)} dataPanel=${dataPanelShown}`,
+        );
+        await page.keyboard.press("Home");
+        const afterHome = await waitForCondition(page, async () => {
+          const info = await activeElementInfo(page);
+          return info.settingsTab === "general" ? info : null;
+        }, 1500);
+        const homePanelShown =
+          (await waitForVisible(
+            page,
+            '[data-settings-panel="general"]',
+            1500,
+          )) === true;
+        checker.check(
+          "settings: Home moves focus and panel to the first roving tab",
+          afterHome !== null && homePanelShown,
+          `active tab=${String(afterHome?.settingsTab ?? null)} generalPanel=${homePanelShown}`,
         );
       }
     }
@@ -1953,13 +1746,6 @@ async function runBehaviorChecks(
       );
       if (announced !== null) {
         previousAnnouncement = announced;
-      }
-      if (target.view === "settings") {
-        const settingsClosed = await closeSettingsModal(page);
-        checker.check(
-          "live announcer: Settings modal closes after announcing Settings",
-          settingsClosed,
-        );
       }
     }
 
@@ -2045,6 +1831,7 @@ async function runBehaviorChecks(
       { key: "Control+1", view: "cards", label: VIEW_HEADINGS.cards },
       { key: "Control+2", view: "tasks", label: VIEW_HEADINGS.tasks },
       { key: "Control+3", view: "activity", label: VIEW_HEADINGS.activity },
+      { key: "Control+4", view: "settings", label: VIEW_HEADINGS.settings },
     ] as const) {
       await page.evaluate(() => {
         const active = document.activeElement;
@@ -2070,35 +1857,6 @@ async function runBehaviorChecks(
       );
     }
 
-    await page.evaluate(() => {
-      const active = document.activeElement;
-      if (active instanceof HTMLElement) {
-        active.blur();
-      }
-    });
-    await page.keyboard.press("Control+4");
-    const settingsModalShortcutReady = await waitForSettingsReady(page);
-    const settingsModalTitle = (
-      await page.locator("#settings-modal-title").first().innerText().catch(() => "")
-    ).trim();
-    const settingsModalShortcutState = await page.evaluate(() => ({
-      destination:
-        document.querySelector(".app")?.getAttribute("data-active-destination") ??
-        null,
-      settingsRailCurrent:
-        document
-          .querySelector('button[data-shell-destination="settings"]')
-          ?.getAttribute("aria-current") === "page",
-    }));
-    checker.check(
-      "Ctrl+4 opens the Settings modal over the current destination",
-      settingsModalShortcutReady &&
-        settingsModalTitle === VIEW_HEADINGS.settings &&
-        settingsModalShortcutState.destination === "activity" &&
-        !settingsModalShortcutState.settingsRailCurrent,
-      `ready=${settingsModalShortcutReady} title="${settingsModalTitle}" state=${JSON.stringify(settingsModalShortcutState)}`,
-    );
-
     await page.keyboard.press("Control+Shift+M");
     const conversationShortcutReady = await waitForStageReady(
       page,
@@ -2109,23 +1867,16 @@ async function runBehaviorChecks(
         .querySelector("button[data-open-conversation]")
         ?.getAttribute("aria-pressed"),
     );
-    const settingsClosedByConversation = await waitForDetached(
-      page,
-      "[data-settings-modal]",
-      3000,
-    );
     checker.check(
-      "Ctrl+Shift+M closes Settings and opens Conversation",
-      conversationShortcutReady &&
-        conversationPressed === "true" &&
-        settingsClosedByConversation,
-      `ready=${conversationShortcutReady} aria-pressed=${String(conversationPressed)} settingsClosed=${settingsClosedByConversation}`,
+      "Ctrl+Shift+M opens Conversation",
+      conversationShortcutReady && conversationPressed === "true",
+      `ready=${conversationShortcutReady} aria-pressed=${String(conversationPressed)}`,
     );
 
     await page.keyboard.press("Control+,");
     const settingsShortcutReady = await waitForStageReady(page, "settings");
     const settingsHeading = (
-      await page.locator("#settings-modal-title").first().innerText().catch(() => "")
+      await page.locator("#shell-stage-heading").first().innerText().catch(() => "")
     ).trim();
     checker.check(
       "Ctrl+, opens Settings",
@@ -2135,16 +1886,6 @@ async function runBehaviorChecks(
 
     await page.keyboard.press("Control+1");
     const cardsShortcutReady = await waitForStageReady(page, "cards");
-    const settingsClosedByCards = await waitForDetached(
-      page,
-      "[data-settings-modal]",
-      3000,
-    );
-    checker.check(
-      "Ctrl+1 closes the Settings modal and opens Cards",
-      cardsShortcutReady && settingsClosedByCards,
-      `ready=${cardsShortcutReady} settingsClosed=${settingsClosedByCards}`,
-    );
     const modalBeforeFind = await page.locator(CARD_MODAL_SELECTOR).count();
     const findCountBefore = await page.locator("[data-card-find-input]").count();
     await page.keyboard.press("Control+F");
@@ -3161,31 +2902,17 @@ async function runBehaviorChecks(
               active instanceof HTMLElement &&
               active.matches("[data-settings-erase]"),
             inertCount: document.querySelectorAll("[inert]").length,
-            settingsModalOpen:
-              document.querySelector("[data-settings-modal]") !== null,
           };
         });
         checker.check(
           "Escape closes the Settings erase dialog and restores focus",
-          eraseClosed &&
-            eraseRestore.restored &&
-            eraseRestore.settingsModalOpen,
+          eraseClosed && eraseRestore.restored,
           JSON.stringify(eraseRestore),
         );
         checker.check(
-          "Settings erase dialog cleanup preserves only the Settings modal inert background",
-          eraseRestore.inertCount > 0 &&
-            eraseRestore.settingsModalOpen,
+          "Settings erase modal cleanup removes inert from the background",
+          eraseRestore.inertCount === 0,
           `remaining inert=${eraseRestore.inertCount}`,
-        );
-        const settingsDialogClosed = await closeSettingsModal(page);
-        const inertAfterSettingsClose = await page.evaluate(
-          () => document.querySelectorAll("[inert]").length,
-        );
-        checker.check(
-          "Closing the Settings modal removes background inert state",
-          settingsDialogClosed && inertAfterSettingsClose === 0,
-          `closed=${settingsDialogClosed} inert=${inertAfterSettingsClose}`,
         );
       }
     }
