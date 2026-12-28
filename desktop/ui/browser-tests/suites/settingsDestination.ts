@@ -14,6 +14,7 @@ const POLL_INTERVAL_MS = 40;
 const WAIT_TIMEOUT_MS = 5000;
 const GEOMETRY_TOLERANCE = 2;
 const DEFAULT_VIEWPORT = { width: 1440, height: 900 };
+const NARROW_SETTINGS_VIEWPORT = { width: 820, height: 768 };
 const PREFERENCES_KEY = "tessik.shell.preferences.v1";
 const SHORT_CONTENT_WIDTH = 352;
 const CONVERSATION_CONTENT_MIN = 440;
@@ -233,6 +234,40 @@ interface ConversationPreservedState {
   listVisible: boolean;
   scrollTop: number;
   messageCount: number;
+}
+
+interface NarrowSettingsSnapshot {
+  activeDestination: string | null;
+  workspaceView: string | null;
+  currentRailDestinations: string[];
+  conversationPressed: string | null;
+  settingsDialogCount: number;
+  settingsLayerCount: number;
+  settingsDialogVisible: boolean;
+  settingsDialogRole: string | null;
+  settingsDialogAriaModal: string | null;
+  settingsDialogLabelledBy: string | null;
+  settingsCloseVisible: boolean;
+  underlyingSectionPresent: boolean;
+  underlyingStagePresent: boolean;
+  underlyingStageInert: boolean;
+  underlyingSectionInert: boolean;
+  shellStageInert: boolean;
+  contentSheetInert: boolean;
+  headerInert: boolean;
+  railInert: boolean;
+  headerControlInert: boolean;
+  railControlInert: boolean;
+  modalCount: number;
+  focusInContentSheet: boolean;
+  contentRailState: string | null;
+  sheetPresent: boolean;
+  sheetVisible: boolean;
+  sheetDialogRole: string | null;
+  sheetDialogAriaModal: string | null;
+  sheetDialogLabelledBy: string | null;
+  sheetClosePresent: boolean;
+  sheetDestination: string | null;
 }
 
 async function waitForCondition<T>(
@@ -1250,6 +1285,470 @@ function checkHandleErrors(
     consoleErrors.length === 0,
     consoleErrors.slice(0, 5).join(" | "),
   );
+}
+
+async function readNarrowSettingsSnapshot(
+  page: Page,
+  view: WorkspaceView,
+): Promise<NarrowSettingsSnapshot> {
+  return await page.evaluate(
+    ({
+      view,
+      stageSelector,
+    }: {
+      view: WorkspaceView;
+      stageSelector: string;
+    }): NarrowSettingsSnapshot => {
+      const isVisible = (element: Element | null): boolean => {
+        if (!(element instanceof HTMLElement)) {
+          return false;
+        }
+        const rect = element.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) {
+          return false;
+        }
+        const style = window.getComputedStyle(element);
+        return (
+          style.display !== "none" &&
+          style.visibility !== "hidden" &&
+          style.opacity !== "0"
+        );
+      };
+      const hasInertAncestor = (element: Element | null): boolean =>
+        element !== null && element.closest("[inert]") !== null;
+
+      const app = document.querySelector(".app");
+      const dialog = document.querySelector("section[data-settings-dialog]");
+      const close = document.querySelector(
+        "[data-settings-dialog] [data-settings-close]",
+      );
+      const contentSheet = document.querySelector(".shell-content-sheet");
+      const contentRail = document.querySelector(
+        "main[data-shell-content-rail]",
+      );
+      const sheetClose = document.querySelector("[data-sheet-close]");
+      const sheetSection = document.querySelector(
+        ".shell-content-sheet section[data-shell-destination]",
+      );
+      const stage = document.querySelector(stageSelector);
+      const underlyingSection = document.querySelector(
+        `.shell-content-sheet section[data-shell-destination="${view}"]`,
+      );
+      const header = document.querySelector(".shell-header");
+      const rail = document.querySelector(".shell-rail");
+      const headerSelect = document.querySelector(
+        ".shell-header select[data-project-focus]",
+      );
+      const railSettingsButton = document.querySelector(
+        '.shell-rail button[data-shell-destination="settings"]',
+      );
+      const shellStage = document.querySelector(".shell-stage");
+      const active = document.activeElement;
+      const currentRailDestinations = Array.from(
+        document.querySelectorAll(
+          '.shell-rail button[data-shell-destination][aria-current="page"]',
+        ),
+      )
+        .map((element) => element.getAttribute("data-shell-destination"))
+        .filter((value): value is string => value !== null);
+
+      return {
+        activeDestination: app?.getAttribute("data-active-destination") ?? null,
+        workspaceView: app?.getAttribute("data-workspace-view") ?? null,
+        currentRailDestinations,
+        conversationPressed:
+          document
+            .querySelector("button[data-open-conversation]")
+            ?.getAttribute("aria-pressed") ?? null,
+        settingsDialogCount: document.querySelectorAll(
+          "[data-settings-dialog]",
+        ).length,
+        settingsLayerCount: document.querySelectorAll(
+          "[data-settings-dialog-layer]",
+        ).length,
+        settingsDialogVisible: isVisible(dialog),
+        settingsDialogRole: dialog?.getAttribute("role") ?? null,
+        settingsDialogAriaModal: dialog?.getAttribute("aria-modal") ?? null,
+        settingsDialogLabelledBy:
+          dialog?.getAttribute("aria-labelledby") ?? null,
+        settingsCloseVisible: close !== null && isVisible(close),
+        underlyingSectionPresent: underlyingSection !== null,
+        underlyingStagePresent: stage !== null,
+        underlyingStageInert: hasInertAncestor(stage),
+        underlyingSectionInert: hasInertAncestor(underlyingSection),
+        shellStageInert: shellStage?.hasAttribute("inert") === true,
+        contentSheetInert: contentSheet?.hasAttribute("inert") === true,
+        headerInert: header?.hasAttribute("inert") === true,
+        railInert: rail?.hasAttribute("inert") === true,
+        headerControlInert: hasInertAncestor(headerSelect),
+        railControlInert: hasInertAncestor(railSettingsButton),
+        modalCount: document.querySelectorAll("[data-detail-modal]").length,
+        focusInContentSheet:
+          active !== null &&
+          contentRail !== null &&
+          contentRail.contains(active),
+        contentRailState: app?.getAttribute("data-content-rail") ?? null,
+        sheetPresent: contentSheet !== null,
+        sheetVisible: isVisible(contentSheet),
+        sheetDialogRole: contentRail?.getAttribute("role") ?? null,
+        sheetDialogAriaModal:
+          contentRail?.getAttribute("aria-modal") ?? null,
+        sheetDialogLabelledBy:
+          contentRail?.getAttribute("aria-labelledby") ?? null,
+        sheetClosePresent: sheetClose !== null,
+        sheetDestination:
+          sheetSection?.getAttribute("data-shell-destination") ?? null,
+      };
+    },
+    { view, stageSelector: STAGE_SELECTOR[view] },
+  );
+}
+
+async function waitForNarrowSettingsOpen(
+  page: Page,
+  priorView: WorkspaceView,
+): Promise<NarrowSettingsSnapshot | null> {
+  return await waitForCondition(page, async () => {
+    const snapshot = await readNarrowSettingsSnapshot(page, priorView);
+    const ready =
+      snapshot.activeDestination === "settings" &&
+      snapshot.workspaceView === priorView &&
+      snapshot.settingsDialogVisible &&
+      snapshot.settingsDialogRole === "dialog" &&
+      snapshot.settingsDialogAriaModal === null &&
+      snapshot.settingsDialogLabelledBy === "shell-stage-heading" &&
+      snapshot.settingsCloseVisible &&
+      snapshot.contentRailState === "closed" &&
+      snapshot.sheetPresent &&
+      !snapshot.sheetVisible &&
+      snapshot.sheetDialogRole === null &&
+      snapshot.sheetDialogAriaModal === null &&
+      !snapshot.sheetClosePresent &&
+      snapshot.underlyingStagePresent &&
+      snapshot.underlyingSectionPresent &&
+      snapshot.underlyingStageInert &&
+      snapshot.underlyingSectionInert &&
+      snapshot.shellStageInert &&
+      snapshot.contentSheetInert &&
+      snapshot.modalCount === 0 &&
+      !snapshot.headerInert &&
+      !snapshot.railInert &&
+      !snapshot.headerControlInert &&
+      !snapshot.railControlInert;
+    return ready ? snapshot : null;
+  });
+}
+
+async function openNarrowSettingsViaRail(
+  page: Page,
+  priorView: WorkspaceView,
+): Promise<NarrowSettingsSnapshot | null> {
+  const opened = await openSettingsViaRail(page, priorView);
+  if (!opened.ready) {
+    return null;
+  }
+  return await waitForNarrowSettingsOpen(page, priorView);
+}
+
+function isNarrowWorkspaceRestored(
+  snapshot: NarrowSettingsSnapshot,
+  view: WorkspaceView,
+): boolean {
+  if (
+    snapshot.activeDestination !== view ||
+    snapshot.workspaceView !== view ||
+    snapshot.settingsDialogCount !== 0 ||
+    snapshot.settingsLayerCount !== 0 ||
+    snapshot.settingsDialogVisible ||
+    snapshot.modalCount !== 0
+  ) {
+    return false;
+  }
+  if (
+    snapshot.contentRailState !== "closed" ||
+    !snapshot.sheetPresent ||
+    snapshot.sheetVisible ||
+    snapshot.sheetDialogRole !== null ||
+    snapshot.sheetDialogAriaModal !== null ||
+    snapshot.sheetClosePresent
+  ) {
+    return false;
+  }
+  if (view === "conversation") {
+    return (
+      snapshot.currentRailDestinations.length === 0 &&
+      snapshot.conversationPressed === "true"
+    );
+  }
+  return (
+    snapshot.currentRailDestinations.length === 1 &&
+    snapshot.currentRailDestinations[0] === view
+  );
+}
+
+async function waitForNarrowWorkspaceRestored(
+  page: Page,
+  view: WorkspaceView,
+  timeoutMs = WAIT_TIMEOUT_MS,
+): Promise<NarrowSettingsSnapshot | null> {
+  return await waitForCondition(
+    page,
+    async () => {
+      const snapshot = await readNarrowSettingsSnapshot(page, view);
+      return isNarrowWorkspaceRestored(snapshot, view) ? snapshot : null;
+    },
+    timeoutMs,
+  );
+}
+
+function checkNarrowDrawerClosed(
+  checker: Checker,
+  label: string,
+  snapshot: NarrowSettingsSnapshot,
+): void {
+  checker.check(
+    `${label}: narrow content drawer is closed, hidden, and non-modal`,
+    snapshot.contentRailState === "closed" &&
+      snapshot.sheetPresent &&
+      !snapshot.sheetVisible &&
+      snapshot.sheetDialogRole === null &&
+      snapshot.sheetDialogAriaModal === null &&
+      !snapshot.sheetClosePresent,
+    JSON.stringify({
+      contentRailState: snapshot.contentRailState,
+      sheetPresent: snapshot.sheetPresent,
+      sheetVisible: snapshot.sheetVisible,
+      sheetDialogRole: snapshot.sheetDialogRole,
+      sheetDialogAriaModal: snapshot.sheetDialogAriaModal,
+      sheetClosePresent: snapshot.sheetClosePresent,
+    }),
+  );
+}
+
+function checkNarrowSettingsOpenState(
+  checker: Checker,
+  label: string,
+  priorView: WorkspaceView,
+  snapshot: NarrowSettingsSnapshot | null,
+): void {
+  if (snapshot === null) {
+    checker.fail(
+      `${label}: narrow Settings opens over ${priorView} with drawer closed`,
+      "timed out waiting for narrow Settings snapshot",
+    );
+    return;
+  }
+  checker.check(
+    `${label}: Settings opens as active destination over ${priorView}`,
+    snapshot.activeDestination === "settings" &&
+      snapshot.workspaceView === priorView,
+    JSON.stringify({
+      activeDestination: snapshot.activeDestination,
+      workspaceView: snapshot.workspaceView,
+    }),
+  );
+  checker.check(
+    `${label}: Settings dialog is present and non-modal`,
+    snapshot.settingsDialogVisible &&
+      snapshot.settingsDialogRole === "dialog" &&
+      snapshot.settingsDialogAriaModal === null &&
+      snapshot.settingsDialogLabelledBy === "shell-stage-heading" &&
+      snapshot.settingsCloseVisible,
+    JSON.stringify({
+      settingsDialogVisible: snapshot.settingsDialogVisible,
+      settingsDialogRole: snapshot.settingsDialogRole,
+      settingsDialogAriaModal: snapshot.settingsDialogAriaModal,
+      settingsDialogLabelledBy: snapshot.settingsDialogLabelledBy,
+      settingsCloseVisible: snapshot.settingsCloseVisible,
+    }),
+  );
+  checkNarrowDrawerClosed(checker, label, snapshot);
+  checker.check(
+    `${label}: only the Settings rail button is current`,
+    snapshot.currentRailDestinations.length === 1 &&
+      snapshot.currentRailDestinations[0] === "settings",
+    JSON.stringify(snapshot.currentRailDestinations),
+  );
+  checker.check(
+    `${label}: underlying ${priorView} stage and section stay rendered and inert`,
+    snapshot.underlyingStagePresent &&
+      snapshot.underlyingSectionPresent &&
+      snapshot.underlyingStageInert &&
+      snapshot.underlyingSectionInert &&
+      snapshot.shellStageInert &&
+      snapshot.contentSheetInert,
+    JSON.stringify({
+      underlyingStagePresent: snapshot.underlyingStagePresent,
+      underlyingSectionPresent: snapshot.underlyingSectionPresent,
+      underlyingStageInert: snapshot.underlyingStageInert,
+      underlyingSectionInert: snapshot.underlyingSectionInert,
+      shellStageInert: snapshot.shellStageInert,
+      contentSheetInert: snapshot.contentSheetInert,
+    }),
+  );
+  checker.check(
+    `${label}: header Project select and rail stay non-inert while Settings is open`,
+    !snapshot.headerInert &&
+      !snapshot.railInert &&
+      !snapshot.headerControlInert &&
+      !snapshot.railControlInert,
+    JSON.stringify({
+      headerInert: snapshot.headerInert,
+      railInert: snapshot.railInert,
+      headerControlInert: snapshot.headerControlInert,
+      railControlInert: snapshot.railControlInert,
+    }),
+  );
+  checker.check(
+    `${label}: no detail modal remains while Settings is open`,
+    snapshot.modalCount === 0,
+    `modalCount=${snapshot.modalCount}`,
+  );
+}
+
+function checkNarrowWorkspaceClosedState(
+  checker: Checker,
+  label: string,
+  view: WorkspaceView,
+  snapshot: NarrowSettingsSnapshot | null,
+): void {
+  if (snapshot === null) {
+    checker.fail(
+      `${label}: Settings closes and restores ${view} with drawer left closed`,
+      "timed out waiting for narrow restored snapshot",
+    );
+    return;
+  }
+  checker.check(
+    `${label}: Settings closes and restores ${view} destination`,
+    snapshot.activeDestination === view && snapshot.workspaceView === view,
+    JSON.stringify({
+      activeDestination: snapshot.activeDestination,
+      workspaceView: snapshot.workspaceView,
+    }),
+  );
+  checker.check(
+    `${label}: no Settings dialog, layer, or stale modal remains`,
+    snapshot.settingsDialogCount === 0 &&
+      snapshot.settingsLayerCount === 0 &&
+      !snapshot.settingsDialogVisible &&
+      snapshot.modalCount === 0,
+    JSON.stringify({
+      settingsDialogCount: snapshot.settingsDialogCount,
+      settingsLayerCount: snapshot.settingsLayerCount,
+      settingsDialogVisible: snapshot.settingsDialogVisible,
+      modalCount: snapshot.modalCount,
+    }),
+  );
+  checker.check(
+    `${label}: ${view} rail current state restores`,
+    view === "conversation"
+      ? snapshot.currentRailDestinations.length === 0 &&
+          snapshot.conversationPressed === "true"
+      : snapshot.currentRailDestinations.length === 1 &&
+          snapshot.currentRailDestinations[0] === view,
+    JSON.stringify({
+      currentRailDestinations: snapshot.currentRailDestinations,
+      conversationPressed: snapshot.conversationPressed,
+    }),
+  );
+  checker.check(
+    `${label}: underlying ${view} stage and section stay rendered after Settings closes`,
+    snapshot.underlyingStagePresent && snapshot.underlyingSectionPresent,
+    JSON.stringify({
+      underlyingStagePresent: snapshot.underlyingStagePresent,
+      underlyingSectionPresent: snapshot.underlyingSectionPresent,
+    }),
+  );
+  checkNarrowDrawerClosed(checker, label, snapshot);
+  checker.check(
+    `${label}: underlying workspace is no longer inert after Settings closes`,
+    !snapshot.shellStageInert &&
+      !snapshot.contentSheetInert &&
+      !snapshot.underlyingStageInert &&
+      !snapshot.underlyingSectionInert,
+    JSON.stringify({
+      shellStageInert: snapshot.shellStageInert,
+      contentSheetInert: snapshot.contentSheetInert,
+      underlyingStageInert: snapshot.underlyingStageInert,
+      underlyingSectionInert: snapshot.underlyingSectionInert,
+    }),
+  );
+}
+
+function checkNarrowDestinationDrawerOpen(
+  checker: Checker,
+  label: string,
+  destination: "tasks" | "conversation",
+  snapshot: NarrowSettingsSnapshot | null,
+  destinationReady: boolean,
+): void {
+  if (snapshot === null) {
+    checker.fail(
+      `${label}: Settings closes and opens the ${destination} drawer`,
+      JSON.stringify({ destinationReady }),
+    );
+    return;
+  }
+  checker.check(
+    `${label}: Settings dialog and layer are gone after ${destination} navigation`,
+    snapshot.activeDestination === destination &&
+      snapshot.workspaceView === destination &&
+      snapshot.settingsDialogCount === 0 &&
+      snapshot.settingsLayerCount === 0 &&
+      !snapshot.settingsDialogVisible &&
+      snapshot.modalCount === 0,
+    JSON.stringify({
+      activeDestination: snapshot.activeDestination,
+      workspaceView: snapshot.workspaceView,
+      settingsDialogCount: snapshot.settingsDialogCount,
+      settingsLayerCount: snapshot.settingsLayerCount,
+      settingsDialogVisible: snapshot.settingsDialogVisible,
+      modalCount: snapshot.modalCount,
+    }),
+  );
+  checker.check(
+    `${label}: narrow navigation opens the ${destination} drawer as a modal dialog with focus inside`,
+    destinationReady &&
+      snapshot.contentRailState === "open" &&
+      snapshot.sheetPresent &&
+      snapshot.sheetVisible &&
+      snapshot.sheetDialogRole === "dialog" &&
+      snapshot.sheetDialogAriaModal === "true" &&
+      snapshot.sheetDialogLabelledBy === "shell-stage-heading" &&
+      snapshot.sheetClosePresent &&
+      snapshot.sheetDestination === destination &&
+      snapshot.focusInContentSheet,
+    JSON.stringify({
+      destinationReady,
+      contentRailState: snapshot.contentRailState,
+      sheetVisible: snapshot.sheetVisible,
+      sheetDialogRole: snapshot.sheetDialogRole,
+      sheetDialogAriaModal: snapshot.sheetDialogAriaModal,
+      sheetDialogLabelledBy: snapshot.sheetDialogLabelledBy,
+      sheetClosePresent: snapshot.sheetClosePresent,
+      sheetDestination: snapshot.sheetDestination,
+      focusInContentSheet: snapshot.focusInContentSheet,
+    }),
+  );
+  if (destination === "tasks") {
+    checker.check(
+      `${label}: Tasks rail button is the only current destination`,
+      snapshot.currentRailDestinations.length === 1 &&
+        snapshot.currentRailDestinations[0] === "tasks",
+      JSON.stringify(snapshot.currentRailDestinations),
+    );
+  } else {
+    checker.check(
+      `${label}: Conversation navigation leaves no rail destination current`,
+      snapshot.currentRailDestinations.length === 0 &&
+        snapshot.conversationPressed === "true",
+      JSON.stringify({
+        currentRailDestinations: snapshot.currentRailDestinations,
+        conversationPressed: snapshot.conversationPressed,
+      }),
+    );
+  }
 }
 
 async function withApp(
@@ -2927,6 +3426,349 @@ export const settingsDestinationSuite: BrowserSuite = {
           checker,
           page,
           `${label}: second Escape returns focus to the Settings rail trigger`,
+        );
+      },
+    );
+
+    // 9. Narrow width (<=860px): drawer coordination, state preservation, and focus flow.
+    await withApp(
+      context,
+      checker,
+      "settings-destination narrow flow",
+      { viewport: NARROW_SETTINGS_VIEWPORT },
+      async ({ page }) => {
+        const label = "settings-destination narrow flow";
+        const ready = await waitForCardsReady(page);
+        checker.check(`${label}: app boots Cards at narrow width`, ready);
+        if (!ready) {
+          return;
+        }
+
+        const initialDrawer = await waitForCondition(page, async () => {
+          const snapshot = await readNarrowSettingsSnapshot(page, "cards");
+          const ok =
+            snapshot.activeDestination === "cards" &&
+            snapshot.workspaceView === "cards" &&
+            snapshot.contentRailState === "open" &&
+            snapshot.sheetVisible &&
+            snapshot.sheetDialogRole === "dialog" &&
+            snapshot.sheetDialogAriaModal === "true" &&
+            snapshot.sheetClosePresent;
+          return ok ? snapshot : null;
+        });
+        checker.check(
+          `${label}: narrow drawer opens by default with content sheet as modal dialog`,
+          initialDrawer !== null &&
+            initialDrawer.contentRailState === "open" &&
+            initialDrawer.sheetDialogRole === "dialog" &&
+            initialDrawer.sheetDialogAriaModal === "true",
+          JSON.stringify(
+            initialDrawer === null
+              ? null
+              : {
+                  contentRailState: initialDrawer.contentRailState,
+                  sheetDialogRole: initialDrawer.sheetDialogRole,
+                  sheetDialogAriaModal: initialDrawer.sheetDialogAriaModal,
+                  sheetVisible: initialDrawer.sheetVisible,
+                },
+          ),
+        );
+        if (initialDrawer === null) {
+          return;
+        }
+
+        // The open narrow drawer modal-inerts the rail per existing drawer
+        // behavior; dispatch activation on the Settings trigger as in the
+        // narrow accessibility axe check.
+        await page
+          .locator('.shell-rail button[data-shell-destination="settings"]')
+          .first()
+          .dispatchEvent("click");
+        const openedWhileDrawerOpen = await waitForNarrowSettingsOpen(
+          page,
+          "cards",
+        );
+        checkNarrowSettingsOpenState(
+          checker,
+          `${label} rail-while-drawer-open`,
+          "cards",
+          openedWhileDrawerOpen,
+        );
+        if (openedWhileDrawerOpen === null) {
+          return;
+        }
+
+        await page.keyboard.press("Escape");
+        const restoredAfterEscape = await waitForNarrowWorkspaceRestored(
+          page,
+          "cards",
+        );
+        checkNarrowWorkspaceClosedState(
+          checker,
+          `${label} Escape`,
+          "cards",
+          restoredAfterEscape,
+        );
+        await checkFocusOnSettingsRailTrigger(
+          checker,
+          page,
+          `${label}: Escape returns focus to the Settings rail trigger`,
+        );
+        if (restoredAfterEscape === null) {
+          return;
+        }
+
+        await page.locator("[data-content-toggle]").first().click();
+        const drawerOpenedByToggle = await waitForCondition(page, async () => {
+          const snapshot = await readNarrowSettingsSnapshot(page, "cards");
+          const ok =
+            snapshot.contentRailState === "open" &&
+            snapshot.sheetVisible &&
+            snapshot.sheetDialogRole === "dialog" &&
+            snapshot.sheetDialogAriaModal === "true" &&
+            snapshot.sheetClosePresent;
+          return ok ? snapshot : null;
+        });
+        checker.check(
+          `${label}: content toggle opens the narrow drawer before shortcut entry`,
+          drawerOpenedByToggle !== null,
+          JSON.stringify(
+            drawerOpenedByToggle === null
+              ? null
+              : {
+                  contentRailState: drawerOpenedByToggle.contentRailState,
+                  sheetVisible: drawerOpenedByToggle.sheetVisible,
+                },
+          ),
+        );
+        if (drawerOpenedByToggle === null) {
+          return;
+        }
+
+        const shortcutOpened = await openSettingsViaShortcut(page, "cards");
+        const openedByShortcut = shortcutOpened.ready
+          ? await waitForNarrowSettingsOpen(page, "cards")
+          : null;
+        checkNarrowSettingsOpenState(
+          checker,
+          `${label} shortcut`,
+          "cards",
+          openedByShortcut,
+        );
+        checker.check(
+          `${label}: shortcut closes the drawer and keeps header Project select and rail non-inert`,
+          openedByShortcut !== null &&
+            openedByShortcut.contentRailState === "closed" &&
+            !openedByShortcut.sheetVisible &&
+            !openedByShortcut.headerInert &&
+            !openedByShortcut.headerControlInert &&
+            !openedByShortcut.railInert &&
+            !openedByShortcut.railControlInert,
+          JSON.stringify(
+            openedByShortcut === null
+              ? null
+              : {
+                  contentRailState: openedByShortcut.contentRailState,
+                  sheetVisible: openedByShortcut.sheetVisible,
+                  headerInert: openedByShortcut.headerInert,
+                  headerControlInert: openedByShortcut.headerControlInert,
+                  railInert: openedByShortcut.railInert,
+                  railControlInert: openedByShortcut.railControlInert,
+                },
+          ),
+        );
+        if (openedByShortcut === null) {
+          return;
+        }
+
+        await page
+          .locator("[data-settings-dialog] [data-settings-close]")
+          .first()
+          .click();
+        const restoredAfterShortcut = await waitForNarrowWorkspaceRestored(
+          page,
+          "cards",
+        );
+        checkNarrowWorkspaceClosedState(
+          checker,
+          `${label} shortcut close control`,
+          "cards",
+          restoredAfterShortcut,
+        );
+        if (restoredAfterShortcut === null) {
+          return;
+        }
+
+        const openedForTasks = await openNarrowSettingsViaRail(page, "cards");
+        checkNarrowSettingsOpenState(
+          checker,
+          `${label} tasks rail-open`,
+          "cards",
+          openedForTasks,
+        );
+        if (openedForTasks === null) {
+          return;
+        }
+        await page
+          .locator('.shell-rail button[data-shell-destination="tasks"]')
+          .first()
+          .click();
+        const tasksReady = await waitForTasksReady(page);
+        const tasksDrawerOpen = await waitForCondition(page, async () => {
+          const snapshot = await readNarrowSettingsSnapshot(page, "tasks");
+          const ok =
+            snapshot.activeDestination === "tasks" &&
+            snapshot.workspaceView === "tasks" &&
+            snapshot.settingsDialogCount === 0 &&
+            snapshot.settingsLayerCount === 0 &&
+            !snapshot.settingsDialogVisible &&
+            snapshot.modalCount === 0 &&
+            snapshot.contentRailState === "open" &&
+            snapshot.sheetVisible &&
+            snapshot.sheetDialogRole === "dialog" &&
+            snapshot.sheetDialogAriaModal === "true" &&
+            snapshot.sheetDialogLabelledBy === "shell-stage-heading" &&
+            snapshot.sheetClosePresent &&
+            snapshot.sheetDestination === "tasks" &&
+            snapshot.focusInContentSheet &&
+            snapshot.currentRailDestinations.length === 1 &&
+            snapshot.currentRailDestinations[0] === "tasks";
+          return ok ? snapshot : null;
+        });
+        checkNarrowDestinationDrawerOpen(
+          checker,
+          `${label} tasks navigation`,
+          "tasks",
+          tasksDrawerOpen,
+          tasksReady,
+        );
+        if (tasksDrawerOpen === null) {
+          return;
+        }
+
+        await page.keyboard.press("Escape");
+        const tasksDrawerClosed = await waitForCondition(page, async () => {
+          const snapshot = await readNarrowSettingsSnapshot(page, "tasks");
+          const ok =
+            snapshot.activeDestination === "tasks" &&
+            snapshot.workspaceView === "tasks" &&
+            snapshot.settingsDialogCount === 0 &&
+            snapshot.settingsLayerCount === 0 &&
+            snapshot.contentRailState === "closed" &&
+            snapshot.sheetPresent &&
+            !snapshot.sheetVisible &&
+            snapshot.sheetDialogRole === null &&
+            snapshot.sheetDialogAriaModal === null &&
+            !snapshot.sheetClosePresent;
+          return ok ? snapshot : null;
+        });
+        checker.check(
+          `${label}: Escape closes the reopened Tasks drawer`,
+          tasksDrawerClosed !== null,
+          JSON.stringify(
+            tasksDrawerClosed === null
+              ? null
+              : {
+                  contentRailState: tasksDrawerClosed.contentRailState,
+                  sheetVisible: tasksDrawerClosed.sheetVisible,
+                  sheetDialogRole: tasksDrawerClosed.sheetDialogRole,
+                },
+          ),
+        );
+        if (tasksDrawerClosed === null) {
+          return;
+        }
+
+        const openedForConversation = await openNarrowSettingsViaRail(
+          page,
+          "tasks",
+        );
+        checkNarrowSettingsOpenState(
+          checker,
+          `${label} conversation rail-open`,
+          "tasks",
+          openedForConversation,
+        );
+        if (openedForConversation === null) {
+          return;
+        }
+        await page.locator("button[data-open-conversation]").first().click();
+        const conversationReady = await waitForConversationReady(page);
+        const conversationDrawerOpen = await waitForCondition(
+          page,
+          async () => {
+            const snapshot = await readNarrowSettingsSnapshot(
+              page,
+              "conversation",
+            );
+            const ok =
+              snapshot.activeDestination === "conversation" &&
+              snapshot.workspaceView === "conversation" &&
+              snapshot.settingsDialogCount === 0 &&
+              snapshot.settingsLayerCount === 0 &&
+              !snapshot.settingsDialogVisible &&
+              snapshot.modalCount === 0 &&
+              snapshot.contentRailState === "open" &&
+              snapshot.sheetVisible &&
+              snapshot.sheetDialogRole === "dialog" &&
+              snapshot.sheetDialogAriaModal === "true" &&
+              snapshot.sheetDialogLabelledBy === "shell-stage-heading" &&
+              snapshot.sheetClosePresent &&
+              snapshot.sheetDestination === "conversation" &&
+              snapshot.focusInContentSheet &&
+              snapshot.conversationPressed === "true" &&
+              snapshot.currentRailDestinations.length === 0;
+            return ok ? snapshot : null;
+          },
+        );
+        checkNarrowDestinationDrawerOpen(
+          checker,
+          `${label} conversation header navigation`,
+          "conversation",
+          conversationDrawerOpen,
+          conversationReady,
+        );
+        if (conversationDrawerOpen === null) {
+          return;
+        }
+
+        await page.locator("[data-sheet-close]").first().click();
+        const conversationDrawerClosed = await waitForCondition(
+          page,
+          async () => {
+            const snapshot = await readNarrowSettingsSnapshot(
+              page,
+              "conversation",
+            );
+            const ok =
+              snapshot.activeDestination === "conversation" &&
+              snapshot.workspaceView === "conversation" &&
+              snapshot.settingsDialogCount === 0 &&
+              snapshot.settingsLayerCount === 0 &&
+              snapshot.contentRailState === "closed" &&
+              snapshot.sheetPresent &&
+              !snapshot.sheetVisible &&
+              snapshot.sheetDialogRole === null &&
+              snapshot.sheetDialogAriaModal === null &&
+              !snapshot.sheetClosePresent;
+            return ok ? snapshot : null;
+          },
+        );
+        checker.check(
+          `${label}: closing the Conversation drawer leaves Settings closed`,
+          conversationDrawerClosed !== null,
+          JSON.stringify(
+            conversationDrawerClosed === null
+              ? null
+              : {
+                  activeDestination:
+                    conversationDrawerClosed.activeDestination,
+                  workspaceView: conversationDrawerClosed.workspaceView,
+                  contentRailState:
+                    conversationDrawerClosed.contentRailState,
+                  sheetVisible: conversationDrawerClosed.sheetVisible,
+                },
+          ),
         );
       },
     );

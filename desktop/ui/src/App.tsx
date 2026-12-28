@@ -39,6 +39,7 @@ import SettingsStage from "./settings/SettingsStage";
 import { createTransportSettingsDataSource } from "./settings/settingsDataSource";
 import { parseSettingsProjectRecords } from "./settings/settingsModel";
 import CommandPalette from "./shell/CommandPalette";
+import { contentRailDrawerChange } from "./shell/contentRailDrawer";
 import ShellHeader from "./shell/ShellHeader";
 import ShellRail from "./shell/ShellRail";
 import ShellStage from "./shell/ShellStage";
@@ -479,18 +480,14 @@ export default function App({
         action.destination === "settings" &&
         action.settingsSection === undefined &&
         stateRef.current.view === "settings";
-      if (isNarrowRef.current) {
-        if (
-          action.type === "navigate" &&
-          action.destination === "settings"
-        ) {
-          closeContentRail();
-        } else if (
-          action.type === "navigate" ||
-          action.type === "openConversation"
-        ) {
-          openContentRail();
-        }
+      const drawerChange = contentRailDrawerChange(
+        isNarrowRef.current,
+        action,
+      );
+      if (drawerChange === "close") {
+        closeContentRail();
+      } else if (drawerChange === "open") {
+        openContentRail();
       }
       dispatchShell(action);
     },

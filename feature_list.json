@@ -1450,14 +1450,18 @@
       "area": "shell",
       "title": "Coordinate Settings with the narrow content-sheet drawer and short viewports",
       "user_visible_behavior": "At widths at or below 860px the content sheet remains the existing hidden full-viewport drawer while Settings is open: opening Settings closes an open drawer, Settings overlays the workspace stage with the header and left rail live and interactive, the Settings dialog stays bounded with internal scrolling in short viewports, and closing Settings returns to the prior destination with the drawer left closed. Activating another destination from the narrow rail closes Settings and follows the existing narrow destination navigation behavior without reopening an unsolicited drawer.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Add state and browser checks at narrow width and short viewports opening Settings with the content-sheet drawer open and closed, asserting the drawer closes on open, Settings overlays the stage with the header and rail live, the Settings dialog stays bounded with internal scrolling, and closing returns to the prior destination with the drawer left closed.",
         "Update narrow navigation and layout browser checks so another destination selection closes Settings and follows existing narrow destination navigation, and no horizontal or vertical overflow, clipped Settings controls, or narrow drawer regression occurs.",
         "Run ./init.sh with drift checks, strict TypeScript, Bun tests, and the built-UI browser suite passing with clean axe scans and zero console or page errors."
       ],
-      "evidence": [],
-      "notes": "Blocked by: fe-066 (Present Settings as a centered non-modal workspace dialog with bounded geometry, inert covered content, and focus and dismissal behavior). Source: spec/2026-12-28-settings-destination-dialog.md (dialog geometry and layering - narrow widths)."
+      "evidence": [
+        "[2026-12-28T17:06:59Z] Narrow/short viewport state and browser checks: pure contentRailDrawer helper (wired in App.tsx) covers narrow Settings close, destination/openConversation open, dismiss/non-nav unchanged, wide no-op; layout.ts adds narrow-settings checks at 820x768 and 820x540 for drawer open/closed handoff, stage-only scrim, centered bounded 960px dialog, all six sections internal scrolling/controls/no overflow, header/rail live hit-testing, drawer-stays-closed restore, and narrow rail destination navigation; settingsDestination.ts narrow flow covers open-from-drawer, Escape/close focus return to Settings rail trigger, shortcut, header Conversation, and Tasks drawer handoff.",
+        "[2026-12-28T17:06:59Z] Focus/accessibility: ShellStage captures the Settings opener from pre-transition sheet state and validates visible focus targets so drawer-close cleanup cannot steal opener restoration while desktop previously-focused-control restore is preserved; accessibility.ts adds clean axe scans NarrowSettings and NarrowSettingsShortProviders with zero page/console errors.",
+        "[2026-12-28T17:06:59Z] Verification: ./init.sh green - verify-state all checks passed; frozen install no changes; drift gates tokens/messages/bridge/contract mirror ok; strict tsc exit 0; 1531 Bun tests pass / 0 fail across 70 files (365367 expect calls); built-UI browser suite 5189/5189 checks across 21 suites including layout 1087, settings-destination 351, accessibility 228, clean axe scans and zero console/page errors."
+      ],
+      "notes": "Blocked by: fe-066 (Present Settings as a centered non-modal workspace dialog with bounded geometry, inert covered content, and focus and dismissal behavior). Source: spec/2026-12-28-settings-destination-dialog.md (dialog geometry and layering - narrow widths).\n[2026-12-28T17:06:56Z] Session 080: implementing and verifying narrow/short-viewport Settings coordination and narrow drawer navigation checks.\n[2026-12-28T17:06:59Z] Session 080: completed narrow/short-viewport Settings coordination and narrow drawer navigation verification."
     },
     {
       "id": "fe-069",

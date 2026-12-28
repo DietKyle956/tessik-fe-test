@@ -51,6 +51,27 @@ function findSettingsRailTrigger(): HTMLElement | null {
   return document.querySelector<HTMLElement>(SETTINGS_RAIL_TRIGGER_SELECTOR);
 }
 
+function isVisibleFocusTarget(element: HTMLElement): boolean {
+  if (!element.isConnected) {
+    return false;
+  }
+  const rect = element.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) {
+    return false;
+  }
+  const style = window.getComputedStyle(element);
+  if (style.visibility === "hidden" || style.display === "none") {
+    return false;
+  }
+  return true;
+}
+
+function isUsableFocusTarget(element: HTMLElement): boolean {
+  return (
+    isVisibleFocusTarget(element) && element.closest("[inert]") === null
+  );
+}
+
 function captureSettingsOpener(): HTMLElement | null {
   if (typeof document === "undefined" || typeof HTMLElement === "undefined") {
     return findSettingsRailTrigger();
@@ -58,10 +79,10 @@ function captureSettingsOpener(): HTMLElement | null {
   const active = document.activeElement;
   if (
     active instanceof HTMLElement &&
-    active.isConnected &&
     active !== document.body &&
     active !== document.documentElement &&
-    active.closest("[data-settings-dialog]") === null
+    active.closest("[data-settings-dialog]") === null &&
+    isVisibleFocusTarget(active)
   ) {
     return active;
   }
@@ -102,6 +123,7 @@ export default function ShellStage({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const contentSheetRef = useRef<HTMLDivElement | null>(null);
   const previousViewRef = useRef(view);
+  const previousSheetOpenRef = useRef(sheetOpen);
   const settingsOpenerRef = useRef<HTMLElement | null>(null);
   const sheetModalActive = sheetOpen && !isSettings;
 
@@ -119,7 +141,9 @@ export default function ShellStage({
     previousViewRef.current = view;
 
     if (previousView !== "settings" && view === "settings") {
-      settingsOpenerRef.current = captureSettingsOpener();
+      settingsOpenerRef.current = previousSheetOpenRef.current
+        ? findSettingsRailTrigger()
+        : captureSettingsOpener();
       if (restoreSettingsFocusRef !== undefined) {
         restoreSettingsFocusRef.current = false;
       }
@@ -136,7 +160,9 @@ export default function ShellStage({
       settingsOpenerRef.current = null;
       if (restoreFocus) {
         const target =
-          opener !== null && opener.isConnected
+          opener !== null &&
+          opener.closest("[data-settings-dialog]") === null &&
+          isUsableFocusTarget(opener)
             ? opener
             : findSettingsRailTrigger();
         target?.focus({ preventScroll: true });
@@ -152,6 +178,10 @@ export default function ShellStage({
       : headingRef.current;
     target?.focus({ preventScroll: true });
   }, [view, isSettings, settingsHeadingTargetRef, restoreSettingsFocusRef]);
+
+  useEffect(() => {
+    previousSheetOpenRef.current = sheetOpen;
+  }, [sheetOpen]);
 
   useEffect(() => {
     if (!isSettings) {

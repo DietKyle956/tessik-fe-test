@@ -1328,6 +1328,227 @@ async function runNarrowDrawerAxeChecks(
   }
 }
 
+async function runNarrowSettingsAxeChecks(
+  context: BrowserSuiteContext,
+  checker: Checker,
+): Promise<void> {
+  const handle = await context.openApp({
+    viewport: { width: 820, height: 768 },
+    reducedMotion: "reduce",
+  });
+  const { page } = handle;
+  try {
+    const axeReady = await installAxe(context, page, checker);
+    const cardsReady = await waitForStageReady(page, "cards");
+    const drawerReady = await waitForCondition(page, async () => {
+      return await page.evaluate(() => {
+        const app = document.querySelector(".app");
+        const dialog = document.querySelector(
+          'main[data-shell-content-rail][role="dialog"]',
+        );
+        return (
+          app?.getAttribute("data-content-rail") === "open" &&
+          dialog?.getAttribute("aria-modal") === "true"
+        );
+      });
+    }, 4000);
+    checker.check(
+      "axe setup: narrow drawer open on first load before Settings",
+      cardsReady && drawerReady === true,
+      JSON.stringify({ cardsReady, drawerReady }),
+    );
+    if (!axeReady || !cardsReady || drawerReady !== true) {
+      return;
+    }
+    // The open narrow drawer modal-inerts the rail; dispatch activation on the
+    // Settings trigger directly to exercise opening Settings from the drawer.
+    await page
+      .locator('.shell-rail button[data-shell-destination="settings"]')
+      .first()
+      .dispatchEvent("click");
+    const settingsReady = await waitForCondition(page, async () => {
+      return await page.evaluate((expectedTabs: number) => {
+        const dialog = document.querySelector(
+          "section[data-settings-dialog]",
+        );
+        const stage = document.querySelector("[data-settings-stage]");
+        const tabs = document.querySelectorAll("[data-settings-tab]");
+        const loading = document.querySelector("[data-settings-loading]");
+        return (
+          dialog instanceof HTMLElement &&
+          dialog.getAttribute("role") === "dialog" &&
+          stage instanceof HTMLElement &&
+          tabs.length === expectedTabs &&
+          loading === null
+        );
+      }, SETTINGS_SECTIONS.length);
+    }, 8000);
+    checker.check(
+      "axe setup: narrow Settings dialog, tabs, and loaded section render",
+      settingsReady === true,
+      `settingsReady=${String(settingsReady)}`,
+    );
+    if (settingsReady !== true) {
+      return;
+    }
+    const snapshot = await page.evaluate(() => {
+      const app = document.querySelector(".app");
+      const dialog = document.querySelector("section[data-settings-dialog]");
+      const sheet = document.querySelector("[data-content-sheet]");
+      const sheetRail = document.querySelector(
+        "main[data-shell-content-rail]",
+      );
+      const header = document.querySelector("header.shell-header");
+      const rail = document.querySelector("nav.shell-rail");
+      const stage = document.querySelector(".shell-stage");
+      const isInert = (element: Element | null): boolean =>
+        element !== null && element.closest("[inert]") !== null;
+      const isHidden = (element: Element | null): boolean => {
+        if (!(element instanceof HTMLElement)) {
+          return false;
+        }
+        const style = window.getComputedStyle(element);
+        const rect = element.getBoundingClientRect();
+        return (
+          style.display === "none" ||
+          style.visibility === "hidden" ||
+          Number.parseFloat(style.opacity) === 0 ||
+          rect.width === 0 ||
+          rect.height === 0
+        );
+      };
+      return {
+        dialogPresent:
+          dialog instanceof HTMLElement &&
+          dialog.getAttribute("role") === "dialog",
+        dialogRole: dialog?.getAttribute("role") ?? null,
+        dialogAriaModal: dialog?.getAttribute("aria-modal") ?? null,
+        contentRail: app?.getAttribute("data-content-rail") ?? null,
+        sheetHidden: isHidden(sheet),
+        sheetRole: sheetRail?.getAttribute("role") ?? null,
+        sheetAriaModal: sheetRail?.getAttribute("aria-modal") ?? null,
+        headerInert: isInert(header),
+        railInert: isInert(rail),
+        stageInert: isInert(stage),
+        contentSheetInert: isInert(sheet),
+      };
+    });
+    checker.check(
+      "narrow Settings: dialog is present and non-modal",
+      snapshot.dialogPresent &&
+        snapshot.dialogRole === "dialog" &&
+        snapshot.dialogAriaModal === null,
+      JSON.stringify(snapshot),
+    );
+    checker.check(
+      "narrow Settings: destination drawer stays closed and hidden",
+      snapshot.contentRail === "closed" &&
+        snapshot.sheetHidden &&
+        snapshot.sheetRole !== "dialog" &&
+        snapshot.sheetAriaModal === null,
+      JSON.stringify(snapshot),
+    );
+    checker.check(
+      "narrow Settings: stage and sheet are inert while header and rail stay live",
+      !snapshot.headerInert &&
+        !snapshot.railInert &&
+        snapshot.stageInert &&
+        snapshot.contentSheetInert,
+      JSON.stringify(snapshot),
+    );
+    await runAxeScan(context, page, checker, "NarrowSettings");
+
+    const providersTab = page
+      .locator('[data-settings-tab="providers"]')
+      .first();
+    await providersTab.click();
+    const providersReady = await waitForCondition(page, async () => {
+      return await page.evaluate(() => {
+        const dialog = document.querySelector(
+          "section[data-settings-dialog]",
+        );
+        const panel = document.querySelector(
+          '[data-settings-panel="providers"]',
+        );
+        const loading = document.querySelector("[data-settings-loading]");
+        if (
+          !(dialog instanceof HTMLElement) ||
+          !(panel instanceof HTMLElement)
+        ) {
+          return false;
+        }
+        const rect = panel.getBoundingClientRect();
+        return (
+          dialog.getAttribute("data-settings-section") === "providers" &&
+          rect.width > 0 &&
+          rect.height > 0 &&
+          loading === null
+        );
+      });
+    }, 8000);
+    checker.check(
+      "axe setup: narrow Settings switches to Providers",
+      providersReady === true,
+      `providersReady=${String(providersReady)}`,
+    );
+    if (providersReady !== true) {
+      return;
+    }
+    await page.setViewportSize({ width: 820, height: 540 });
+    const shortReady = await waitForCondition(page, async () => {
+      return await page.evaluate(() => {
+        const dialog = document.querySelector(
+          "section[data-settings-dialog]",
+        );
+        const panel = document.querySelector(
+          '[data-settings-panel="providers"]',
+        );
+        if (
+          !(dialog instanceof HTMLElement) ||
+          !(panel instanceof HTMLElement)
+        ) {
+          return false;
+        }
+        const dialogRect = dialog.getBoundingClientRect();
+        const panelRect = panel.getBoundingClientRect();
+        return (
+          window.innerWidth === 820 &&
+          window.innerHeight === 540 &&
+          dialog.getAttribute("role") === "dialog" &&
+          dialogRect.width > 0 &&
+          dialogRect.height > 0 &&
+          panelRect.width > 0 &&
+          panelRect.height > 0 &&
+          document.querySelector("[data-settings-loading]") === null
+        );
+      });
+    }, 4000);
+    checker.check(
+      "axe setup: narrow Settings stays bounded in the short viewport",
+      shortReady === true,
+      `shortReady=${String(shortReady)}`,
+    );
+    if (shortReady === true) {
+      await runAxeScan(
+        context,
+        page,
+        checker,
+        "NarrowSettingsShortProviders",
+      );
+    }
+  } catch (error) {
+    checker.fail("narrow settings axe suite unexpected error", String(error));
+  } finally {
+    checkHandleErrors(
+      handle,
+      checker,
+      context,
+      "narrow settings axe handle",
+    );
+    await handle.close().catch(() => undefined);
+  }
+}
+
 async function runBehaviorChecks(
   context: BrowserSuiteContext,
   checker: Checker,
@@ -4170,6 +4391,8 @@ export const accessibilitySuite: BrowserSuite = {
     await runAxeChecks(context, checker);
     context.log("accessibility: running narrow drawer axe scan");
     await runNarrowDrawerAxeChecks(context, checker);
+    context.log("accessibility: running narrow settings axe scans");
+    await runNarrowSettingsAxeChecks(context, checker);
     context.log("accessibility: running keyboard, dialog, and announcement checks");
     await runBehaviorChecks(context, checker);
     context.log("accessibility: running mac mod+f checks");

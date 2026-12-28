@@ -75,6 +75,10 @@ const RAIL_BORDER_WIDTH = 1;
 const GEOMETRY_TOLERANCE = 1.5;
 const NARROW_DRAWER_MAX_WIDTH = 860;
 const NARROW_DRAWER_VIEWPORT: ViewportSize = { width: 820, height: 768 };
+const NARROW_SETTINGS_VIEWPORTS: readonly ViewportSize[] = [
+  { width: 820, height: 768 },
+  { width: 820, height: 540 },
+];
 const SHEET_INSET = 16;
 const DEFAULT_OPEN_CARD_COUNT = 2;
 const CARD_MODAL_MAX_WIDTH = 768;
@@ -165,6 +169,7 @@ interface ShellHitControlSnapshot {
 
 interface ShellHitTestSnapshot {
   headerControl: ShellHitControlSnapshot;
+  projectFocus: ShellHitControlSnapshot;
   railDestination: ShellHitControlSnapshot;
 }
 
@@ -192,6 +197,7 @@ interface SettingsDialogSnapshot {
   };
   controls: SettingsControlSnapshot[];
   stageInsideDialog: boolean;
+  headingInsideDialog: boolean;
 }
 
 interface ShellInertSnapshot {
@@ -835,8 +841,14 @@ async function measureLayout(
       const headerControl = document.querySelector(
         ".shell-header button[data-open-conversation]",
       );
+      const projectFocusControl = document.querySelector(
+        ".shell-header select[data-project-focus]",
+      );
       const railDestination = document.querySelector(
         'nav.shell-rail button[data-shell-destination="cards"]',
+      );
+      const settingsHeadingElement = document.getElementById(
+        "shell-stage-heading",
       );
 
       const shellElements = document.querySelectorAll(".app, .app *");
@@ -896,6 +908,7 @@ async function measureLayout(
         shellRail: toInfo(shellRail),
         shellHitTest: {
           headerControl: hitTestControl(headerControl, shellHeader),
+          projectFocus: hitTestControl(projectFocusControl, shellHeader),
           railDestination: hitTestControl(railDestination, shellRail),
         },
         canvas: {
@@ -943,6 +956,9 @@ async function measureLayout(
                 stageInsideDialog:
                   settingsStageElement !== null &&
                   settingsDialogElement.contains(settingsStageElement),
+                headingInsideDialog:
+                  settingsHeadingElement !== null &&
+                  settingsDialogElement.contains(settingsHeadingElement),
               },
         inert: {
           shellStage: hasInertAncestor(stage),
@@ -2565,6 +2581,758 @@ async function runSettingsDialogGeometryChecks(
             maxHeight,
             baseDialogRect,
             baseScrimRect,
+          }),
+        );
+      },
+    );
+  }
+}
+
+interface NarrowCardsRestoredSnapshot {
+  layout: LayoutSnapshot;
+  narrow: NarrowDrawerSnapshot;
+}
+
+async function waitForNarrowSettingsReady(page: Page): Promise<boolean> {
+  const dialogVisible = await waitForVisible(
+    page,
+    "[data-settings-dialog]",
+    8000,
+  );
+  if (!dialogVisible) {
+    return false;
+  }
+  await waitForNoSelector(page, "[data-settings-loading]", 8000);
+  const ready = await waitForCondition(page, async () => {
+    const tabCount = await page.locator("[data-settings-tab]").count();
+    return tabCount === SETTINGS_LAYOUT_SECTIONS.length ? true : null;
+  }, 4000);
+  return ready === true;
+}
+
+async function dispatchShellRailActivation(
+  page: Page,
+  destination: ViewName,
+): Promise<void> {
+  await page
+    .locator(`.shell-rail button[data-shell-destination="${destination}"]`)
+    .first()
+    .dispatchEvent("click");
+}
+
+async function waitForNarrowCardsDrawerClosed(
+  page: Page,
+): Promise<NarrowCardsRestoredSnapshot | null> {
+  return await waitForCondition(page, async () => {
+    const layout = await measureLayout(page, "cards");
+    const narrow = await readNarrowDrawerSnapshot(page);
+    const counts = await page.evaluate(() => ({
+      dialogs: document.querySelectorAll("[data-settings-dialog]").length,
+      layers: document.querySelectorAll("[data-settings-dialog-layer]").length,
+    }));
+    return layout.activeDestination === "cards" &&
+      layout.workspaceView === "cards" &&
+      layout.contentRailOpen === "closed" &&
+      layout.settingsDialog === null &&
+      !layout.contentSheet.visible &&
+      layout.contentSheet.style?.visibility === "hidden" &&
+      narrow.activeDestination === "cards" &&
+      narrow.contentRailOpen === "closed" &&
+      !narrow.sheet.visible &&
+      narrow.dialog.role === null &&
+      counts.dialogs === 0 &&
+      counts.layers === 0
+      ? { layout, narrow }
+      : null;
+  }, 4000);
+}
+
+async function waitForSettingsRailTriggerFocus(
+  page: Page,
+  timeoutMs = 2000,
+): Promise<boolean> {
+  const focused = await waitForCondition(page, async () => {
+    const isFocused = await page.evaluate(() => {
+      const active = document.activeElement;
+      return (
+        active instanceof HTMLElement &&
+        active.matches(
+          '.shell-rail button[data-shell-destination="settings"]',
+        )
+      );
+    });
+    return isFocused ? true : null;
+  }, timeoutMs);
+  return focused === true;
+}
+
+async function runNarrowSettingsDialogChecks(
+  context: BrowserSuiteContext,
+  checker: Checker,
+): Promise<void> {
+  const settingsOverview = createSettingsLayoutOverview();
+  for (const viewport of NARROW_SETTINGS_VIEWPORTS) {
+    const label = `narrow-settings ${viewport.width}x${viewport.height}`;
+    await withApp(
+      context,
+      checker,
+      label,
+      { viewport, settingsOverview },
+      async ({ page }) => {
+        const cardsReady = await waitForStageReady(page, "cards");
+        checker.check(
+          `${label}: Cards stage ready`,
+          cardsReady,
+          JSON.stringify({ viewport }),
+        );
+        if (!cardsReady) {
+          return;
+        }
+
+        const openedDrawer = await waitForCondition(page, async () => {
+          const snapshot = await readNarrowDrawerSnapshot(page);
+          return snapshot.contentRailOpen === "open" &&
+            snapshot.dialog.role === "dialog" &&
+            snapshot.focus.inSheet
+            ? snapshot
+            : null;
+        }, 4000);
+        const initial = openedDrawer ?? (await readNarrowDrawerSnapshot(page));
+        checker.check(
+          `${label}: narrow drawer starts open before opening Settings`,
+          initial.contentRailOpen === "open" &&
+            initial.dialog.role === "dialog" &&
+            initial.focus.inSheet,
+          JSON.stringify({
+            contentRailOpen: initial.contentRailOpen,
+            dialog: initial.dialog,
+            focus: initial.focus,
+          }),
+        );
+
+        // The open narrow drawer modal-inerts the rail, so dispatch activation
+        // on the Settings trigger directly to exercise opening from the drawer.
+        await dispatchShellRailActivation(page, "settings");
+        const settingsReady = await waitForNarrowSettingsReady(page);
+        const tabCount = await page.locator("[data-settings-tab]").count();
+        const loadingCount = await page
+          .locator("[data-settings-loading]")
+          .count();
+        const openLayout = await measureLayout(page, "settings");
+        const openNarrow = await readNarrowDrawerSnapshot(page);
+        const settingsDialog = openLayout.settingsDialog;
+        const dialogRect = settingsDialog?.dialog.rect ?? null;
+        const scrimRect = settingsDialog?.scrim.rect ?? null;
+        const stageRect = openLayout.stage.rect;
+        const headerRect = openLayout.shellHeader.rect;
+        const railRect = openLayout.shellRail.rect;
+        const openPanelMetrics = settingsDialog?.panelMetrics ?? null;
+
+        checker.check(
+          `${label}: Settings dialog opens with six tabs and no loading`,
+          settingsReady &&
+            tabCount === SETTINGS_LAYOUT_SECTIONS.length &&
+            loadingCount === 0,
+          JSON.stringify({ settingsReady, tabCount, loadingCount }),
+        );
+        checker.check(
+          `${label}: opening Settings closes and hides the narrow drawer`,
+          openLayout.contentRailOpen === "closed" &&
+            openNarrow.contentRailOpen === "closed" &&
+            !openLayout.contentSheet.visible &&
+            openLayout.contentSheet.style?.visibility === "hidden" &&
+            !openNarrow.sheet.visible &&
+            openLayout.railRole === null &&
+            openLayout.railAriaModal === null &&
+            openNarrow.dialog.role === null &&
+            openNarrow.dialog.ariaModal === null,
+          JSON.stringify({
+            contentRailOpen: openLayout.contentRailOpen,
+            contentSheet: openLayout.contentSheet,
+            railRole: openLayout.railRole,
+            railAriaModal: openLayout.railAriaModal,
+            narrowSheet: openNarrow.sheet,
+            narrowDialog: openNarrow.dialog,
+          }),
+        );
+        checker.check(
+          `${label}: Settings is the active destination over preserved Cards`,
+          openLayout.activeDestination === "settings" &&
+            openLayout.workspaceView === "cards",
+          JSON.stringify({
+            activeDestination: openLayout.activeDestination,
+            workspaceView: openLayout.workspaceView,
+          }),
+        );
+        checker.check(
+          `${label}: Settings dialog is visible, non-modal, and labelled by the Settings heading`,
+          settingsDialog !== null &&
+            settingsDialog.layer.visible &&
+            settingsDialog.scrim.visible &&
+            settingsDialog.dialog.visible &&
+            settingsDialog.dialog.role === "dialog" &&
+            settingsDialog.dialog.ariaModal === null &&
+            settingsDialog.dialog.labelledBy === "shell-stage-heading" &&
+            settingsDialog.headingInsideDialog,
+          JSON.stringify({ settingsDialog }),
+        );
+        checker.check(
+          `${label}: shell stage and content sheet are inert behind Settings`,
+          openLayout.inert.shellStage && openLayout.inert.contentSheet,
+          JSON.stringify({ inert: openLayout.inert }),
+        );
+        checker.check(
+          `${label}: header and rail stay live and hit-testable while Settings is open`,
+          !openLayout.inert.header &&
+            !openLayout.inert.rail &&
+            openLayout.shellHitTest.headerControl.found &&
+            openLayout.shellHitTest.headerControl.visible &&
+            !openLayout.shellHitTest.headerControl.inert &&
+            openLayout.shellHitTest.headerControl.hitInsideTarget &&
+            openLayout.shellHitTest.projectFocus.found &&
+            openLayout.shellHitTest.projectFocus.visible &&
+            !openLayout.shellHitTest.projectFocus.inert &&
+            openLayout.shellHitTest.projectFocus.hitInsideTarget &&
+            openLayout.shellHitTest.railDestination.found &&
+            openLayout.shellHitTest.railDestination.visible &&
+            !openLayout.shellHitTest.railDestination.inert &&
+            openLayout.shellHitTest.railDestination.hitInsideTarget,
+          JSON.stringify({
+            inert: openLayout.inert,
+            shellHitTest: openLayout.shellHitTest,
+          }),
+        );
+        checker.check(
+          `${label}: Settings scrim covers the stage area only`,
+          settingsDialog !== null &&
+            settingsDialog.scrim.visible &&
+            scrimRect !== null &&
+            stageRect !== null &&
+            rectEdgesClose(scrimRect, stageRect) &&
+            headerRect !== null &&
+            railRect !== null &&
+            openLayout.shellHeader.visible &&
+            openLayout.shellRail.visible &&
+            headerRect.bottom <= scrimRect.top + GEOMETRY_TOLERANCE &&
+            railRect.right <= scrimRect.left + GEOMETRY_TOLERANCE,
+          JSON.stringify({ scrimRect, stageRect, headerRect, railRect }),
+        );
+        checker.check(
+          `${label}: Settings dialog is centered, bounded in the scrim, and at most 960px wide`,
+          dialogRect !== null &&
+            scrimRect !== null &&
+            dialogRect.width > 0 &&
+            dialogRect.height > 0 &&
+            dialogRect.width <=
+              SETTINGS_DIALOG_MAX_WIDTH + GEOMETRY_TOLERANCE &&
+            dialogRect.left >= scrimRect.left - GEOMETRY_TOLERANCE &&
+            dialogRect.right <= scrimRect.right + GEOMETRY_TOLERANCE &&
+            dialogRect.top >= scrimRect.top - GEOMETRY_TOLERANCE &&
+            dialogRect.bottom <= scrimRect.bottom + GEOMETRY_TOLERANCE &&
+            Math.abs(
+              (dialogRect.left + dialogRect.right) / 2 -
+                (scrimRect.left + scrimRect.right) / 2,
+            ) <= GEOMETRY_TOLERANCE &&
+            Math.abs(
+              (dialogRect.top + dialogRect.bottom) / 2 -
+                (scrimRect.top + scrimRect.bottom) / 2,
+            ) <= GEOMETRY_TOLERANCE,
+          JSON.stringify({
+            dialogRect,
+            scrimRect,
+            maxWidth: SETTINGS_DIALOG_MAX_WIDTH,
+          }),
+        );
+        checker.check(
+          `${label}: Settings panel is an internal vertical scroll container`,
+          settingsDialog !== null &&
+            settingsDialog.panel.visible &&
+            openPanelMetrics !== null &&
+            (openPanelMetrics.overflowY === "auto" ||
+              openPanelMetrics.overflowY === "scroll") &&
+            openPanelMetrics.clientHeight > 0 &&
+            openPanelMetrics.clientWidth > 0,
+          JSON.stringify({
+            panel: settingsDialog?.panel ?? null,
+            panelMetrics: openPanelMetrics,
+          }),
+        );
+        checkNarrowDocumentOverflow(checker, `${label} settings open`, openNarrow);
+        if (!settingsReady || settingsDialog === null) {
+          return;
+        }
+
+        const heights: Record<string, number> = {};
+        let baseDialogRect: RectInfo | null = null;
+        let baseScrimRect: RectInfo | null = null;
+        let minHeight = Number.POSITIVE_INFINITY;
+        let maxHeight = 0;
+        for (const section of SETTINGS_LAYOUT_SECTIONS) {
+          const sectionLabel = `${label} ${section}`;
+          await page
+            .locator(`[data-settings-tab="${section}"]`)
+            .first()
+            .click();
+          const panelReady = await waitForVisible(
+            page,
+            `[data-settings-panel="${section}"]`,
+            5000,
+          );
+          const contentReady = await waitForVisible(
+            page,
+            `[data-settings-section-content="${section}"]`,
+            5000,
+          );
+          await waitForNoSelector(page, "[data-settings-loading]", 5000);
+          await page.waitForTimeout(60);
+          const snapshot = await measureLayout(page, "settings");
+          const sectionDialog = snapshot.settingsDialog;
+          const sectionDialogRect = sectionDialog?.dialog.rect ?? null;
+          const sectionScrimRect = sectionDialog?.scrim.rect ?? null;
+          const sectionPanelMetrics = sectionDialog?.panelMetrics ?? null;
+          const sectionClipped = settingsClippedControls(
+            snapshot,
+            sectionDialogRect,
+          );
+          const sectionControls =
+            sectionDialog?.controls.filter((control) => control.visible) ??
+            [];
+          checker.check(
+            `${sectionLabel}: active Settings panel, header, and subnav visible`,
+            panelReady &&
+              contentReady &&
+              sectionDialog !== null &&
+              sectionDialog.panel.visible &&
+              sectionDialog.header.visible &&
+              sectionDialog.subnav.visible &&
+              sectionDialogRect !== null,
+            JSON.stringify({
+              panelReady,
+              contentReady,
+              panel: sectionDialog?.panel ?? null,
+              header: sectionDialog?.header ?? null,
+              subnav: sectionDialog?.subnav ?? null,
+              dialogRect: sectionDialogRect,
+            }),
+          );
+          checker.check(
+            `${sectionLabel}: Settings dialog bounded inside scrim`,
+            sectionDialogRect !== null &&
+              sectionScrimRect !== null &&
+              sectionDialogRect.width > 0 &&
+              sectionDialogRect.height > 0 &&
+              sectionDialogRect.left >=
+                sectionScrimRect.left - GEOMETRY_TOLERANCE &&
+              sectionDialogRect.right <=
+                sectionScrimRect.right + GEOMETRY_TOLERANCE &&
+              sectionDialogRect.top >=
+                sectionScrimRect.top - GEOMETRY_TOLERANCE &&
+              sectionDialogRect.bottom <=
+                sectionScrimRect.bottom + GEOMETRY_TOLERANCE,
+            JSON.stringify({
+              dialogRect: sectionDialogRect,
+              scrimRect: sectionScrimRect,
+            }),
+          );
+          checker.check(
+            `${sectionLabel}: dialog, header, body, stage, subnav, and panel fit horizontally`,
+            sectionDialog !== null && settingsHorizontalFits(snapshot),
+            JSON.stringify({ overflow: sectionDialog?.overflow ?? null }),
+          );
+          checker.check(
+            `${sectionLabel}: visible Settings controls sit inside dialog horizontally`,
+            sectionDialog !== null &&
+              sectionDialogRect !== null &&
+              sectionControls.length > 0 &&
+              sectionClipped.length === 0,
+            JSON.stringify({
+              dialogRect: sectionDialogRect,
+              visibleControlCount: sectionControls.length,
+              clippedControls: sectionClipped,
+            }),
+          );
+          checker.check(
+            `${sectionLabel}: no document or body overflow`,
+            snapshot.documentOverflow.scrollWidth <= viewport.width + 1 &&
+              snapshot.documentOverflow.scrollHeight <= viewport.height + 1 &&
+              snapshot.bodyOverflow.scrollWidth <= viewport.width + 1 &&
+              snapshot.bodyOverflow.scrollHeight <= viewport.height + 1,
+            JSON.stringify({
+              viewport,
+              documentOverflow: snapshot.documentOverflow,
+              bodyOverflow: snapshot.bodyOverflow,
+            }),
+          );
+          if (sectionDialogRect !== null) {
+            heights[section] = sectionDialogRect.height;
+            minHeight = Math.min(minHeight, sectionDialogRect.height);
+            maxHeight = Math.max(maxHeight, sectionDialogRect.height);
+            if (baseDialogRect === null) {
+              baseDialogRect = sectionDialogRect;
+            }
+          }
+          if (baseScrimRect === null && sectionScrimRect !== null) {
+            baseScrimRect = sectionScrimRect;
+          }
+          if (section === "devices") {
+            checker.check(
+              `${sectionLabel}: seeded devices genuinely overflow the internal panel`,
+              sectionPanelMetrics !== null &&
+                sectionPanelMetrics.scrollHeight >
+                  sectionPanelMetrics.clientHeight,
+              JSON.stringify({ panelMetrics: sectionPanelMetrics }),
+            );
+            const beforeScroll = {
+              dialogRect: sectionDialogRect,
+              scrimRect: sectionScrimRect,
+              headerRect: snapshot.shellHeader.rect,
+              railRect: snapshot.shellRail.rect,
+            };
+            const assignedScrollTop = await page.evaluate(() => {
+              const panelElement = document.querySelector(
+                "[data-settings-panel]",
+              );
+              if (!(panelElement instanceof HTMLElement)) {
+                return null;
+              }
+              panelElement.scrollTop = panelElement.scrollHeight;
+              return panelElement.scrollTop;
+            });
+            await page.waitForTimeout(80);
+            const afterSnapshot = await measureLayout(page, "settings");
+            const afterPanel =
+              afterSnapshot.settingsDialog?.panelMetrics ?? null;
+            const afterScroll = {
+              dialogRect: afterSnapshot.settingsDialog?.dialog.rect ?? null,
+              scrimRect: afterSnapshot.settingsDialog?.scrim.rect ?? null,
+              headerRect: afterSnapshot.shellHeader.rect,
+              railRect: afterSnapshot.shellRail.rect,
+            };
+            checker.check(
+              `${sectionLabel}: Settings panel scrolls internally via scrollTop`,
+              assignedScrollTop !== null &&
+                assignedScrollTop > 0 &&
+                afterPanel !== null &&
+                afterPanel.scrollTop > 0 &&
+                afterPanel.scrollHeight > afterPanel.clientHeight,
+              JSON.stringify({
+                assignedScrollTop,
+                before: sectionPanelMetrics,
+                after: afterPanel,
+              }),
+            );
+            checker.check(
+              `${sectionLabel}: scrolling Settings keeps dialog, scrim, header, and rail geometry fixed`,
+              rectEdgesClose(beforeScroll.dialogRect, afterScroll.dialogRect) &&
+                rectEdgesClose(beforeScroll.scrimRect, afterScroll.scrimRect) &&
+                rectEdgesClose(
+                  beforeScroll.headerRect,
+                  afterScroll.headerRect,
+                ) &&
+                rectEdgesClose(beforeScroll.railRect, afterScroll.railRect),
+              JSON.stringify({
+                before: beforeScroll,
+                after: afterScroll,
+              }),
+            );
+          }
+        }
+        checker.check(
+          `${label}: Settings dialog height stable across sections and bounded inside scrim`,
+          minHeight !== Number.POSITIVE_INFINITY &&
+            minHeight > 0 &&
+            maxHeight - minHeight <= GEOMETRY_TOLERANCE &&
+            baseDialogRect !== null &&
+            baseScrimRect !== null &&
+            baseDialogRect.top >=
+              baseScrimRect.top - GEOMETRY_TOLERANCE &&
+            baseDialogRect.bottom <=
+              baseScrimRect.bottom + GEOMETRY_TOLERANCE,
+          JSON.stringify({
+            heights,
+            minHeight,
+            maxHeight,
+            baseDialogRect,
+            baseScrimRect,
+          }),
+        );
+
+        await page
+          .locator("[data-settings-dialog] [data-settings-close]")
+          .first()
+          .click();
+        const closedAfterSettings = await waitForNarrowCardsDrawerClosed(page);
+        const closedLayout =
+          closedAfterSettings?.layout ?? (await measureLayout(page, "cards"));
+        const closedNarrow =
+          closedAfterSettings?.narrow ?? (await readNarrowDrawerSnapshot(page));
+        const closedCounts = await page.evaluate(() => ({
+          dialogs: document.querySelectorAll("[data-settings-dialog]").length,
+          layers: document.querySelectorAll("[data-settings-dialog-layer]")
+            .length,
+        }));
+        const focusRestored = await waitForSettingsRailTriggerFocus(page);
+        checker.check(
+          `${label}: closing Settings restores Cards without reopening the narrow drawer`,
+          closedAfterSettings !== null &&
+            closedLayout.activeDestination === "cards" &&
+            closedLayout.workspaceView === "cards" &&
+            closedNarrow.contentRailOpen === "closed" &&
+            !closedNarrow.sheet.visible &&
+            closedCounts.dialogs === 0 &&
+            closedCounts.layers === 0,
+          JSON.stringify({
+            restored: closedAfterSettings !== null,
+            activeDestination: closedLayout.activeDestination,
+            workspaceView: closedLayout.workspaceView,
+            contentRailOpen: closedNarrow.contentRailOpen,
+            sheetVisible: closedNarrow.sheet.visible,
+            counts: closedCounts,
+          }),
+        );
+        checker.check(
+          `${label}: closing Settings returns focus to the Settings rail trigger`,
+          focusRestored,
+          JSON.stringify({ focusRestored }),
+        );
+
+        await page.locator("[data-content-toggle]").first().click();
+        const drawerBeforeReopen = await waitForCondition(page, async () => {
+          const snapshot = await readNarrowDrawerSnapshot(page);
+          return snapshot.contentRailOpen === "open" &&
+            snapshot.dialog.role === "dialog" &&
+            snapshot.focus.inSheet
+            ? snapshot
+            : null;
+        }, 4000);
+        checker.check(
+          `${label}: content toggle opens the drawer after Settings closes`,
+          drawerBeforeReopen !== null,
+          JSON.stringify({ opened: drawerBeforeReopen !== null }),
+        );
+        await dispatchShellRailActivation(page, "settings");
+        const settingsReadyAgain = await waitForNarrowSettingsReady(page);
+        const secondLayout = await measureLayout(page, "settings");
+        const secondNarrow = await readNarrowDrawerSnapshot(page);
+        checker.check(
+          `${label}: reopening Settings from the open drawer closes the drawer again`,
+          settingsReadyAgain &&
+            secondLayout.activeDestination === "settings" &&
+            secondLayout.workspaceView === "cards" &&
+            secondLayout.contentRailOpen === "closed" &&
+            secondLayout.settingsDialog?.dialog.visible === true &&
+            secondNarrow.contentRailOpen === "closed" &&
+            !secondNarrow.sheet.visible &&
+            secondNarrow.dialog.role === null,
+          JSON.stringify({
+            settingsReadyAgain,
+            activeDestination: secondLayout.activeDestination,
+            workspaceView: secondLayout.workspaceView,
+            contentRailOpen: secondLayout.contentRailOpen,
+            dialogVisible: secondLayout.settingsDialog?.dialog.visible ?? false,
+            narrowSheetVisible: secondNarrow.sheet.visible,
+            narrowDialogRole: secondNarrow.dialog.role,
+          }),
+        );
+
+        await page
+          .locator("[data-settings-dialog] [data-settings-close]")
+          .first()
+          .click();
+        const dismissedSettings = await waitForNarrowCardsDrawerClosed(page);
+        checker.check(
+          `${label}: closing Settings restores Cards before the drawer and Escape flow`,
+          dismissedSettings !== null,
+          JSON.stringify({ restored: dismissedSettings !== null }),
+        );
+
+        await page.locator("[data-content-toggle]").first().click();
+        const drawerBeforeEscape = await waitForCondition(page, async () => {
+          const snapshot = await readNarrowDrawerSnapshot(page);
+          return snapshot.contentRailOpen === "open" &&
+            snapshot.dialog.role === "dialog"
+            ? snapshot
+            : null;
+        }, 3000);
+        await page.keyboard.press("Escape");
+        const drawerClosedByEscape = await waitForCondition(page, async () => {
+          const snapshot = await readNarrowDrawerSnapshot(page);
+          return snapshot.contentRailOpen === "closed" &&
+            snapshot.dialog.role === null &&
+            snapshot.focus.isToggle
+            ? snapshot
+            : null;
+        }, 3000);
+        checker.check(
+          `${label}: Escape closes the reopened drawer before Settings opens with drawer closed`,
+          drawerBeforeEscape !== null && drawerClosedByEscape !== null,
+          JSON.stringify({
+            opened:
+              drawerBeforeEscape !== null
+                ? drawerBeforeEscape.contentRailOpen
+                : null,
+            closed:
+              drawerClosedByEscape !== null
+                ? drawerClosedByEscape.contentRailOpen
+                : null,
+            focus: drawerClosedByEscape?.focus ?? null,
+          }),
+        );
+
+        await page
+          .locator('.shell-rail button[data-shell-destination="settings"]')
+          .first()
+          .click();
+        const settingsWithClosedDrawerReady =
+          await waitForNarrowSettingsReady(page);
+        const closedDrawerLayout = await measureLayout(page, "settings");
+        const closedDrawerNarrow = await readNarrowDrawerSnapshot(page);
+        checker.check(
+          `${label}: Settings opened via rail with drawer closed keeps the drawer closed`,
+          settingsWithClosedDrawerReady &&
+            closedDrawerLayout.activeDestination === "settings" &&
+            closedDrawerLayout.workspaceView === "cards" &&
+            closedDrawerLayout.contentRailOpen === "closed" &&
+            closedDrawerLayout.settingsDialog?.dialog.visible === true &&
+            !closedDrawerLayout.contentSheet.visible &&
+            closedDrawerLayout.contentSheet.style?.visibility === "hidden" &&
+            closedDrawerNarrow.contentRailOpen === "closed" &&
+            !closedDrawerNarrow.sheet.visible &&
+            closedDrawerNarrow.dialog.role === null,
+          JSON.stringify({
+            settingsWithClosedDrawerReady,
+            activeDestination: closedDrawerLayout.activeDestination,
+            workspaceView: closedDrawerLayout.workspaceView,
+            contentRailOpen: closedDrawerLayout.contentRailOpen,
+            contentSheet: closedDrawerLayout.contentSheet,
+            narrowSheetVisible: closedDrawerNarrow.sheet.visible,
+            narrowDialogRole: closedDrawerNarrow.dialog.role,
+          }),
+        );
+
+        await page
+          .locator('.shell-rail button[data-shell-destination="settings"]')
+          .first()
+          .click();
+        const toggledClosed = await waitForNarrowCardsDrawerClosed(page);
+        const toggledLayout =
+          toggledClosed?.layout ?? (await measureLayout(page, "cards"));
+        const toggledNarrow =
+          toggledClosed?.narrow ?? (await readNarrowDrawerSnapshot(page));
+        checker.check(
+          `${label}: Settings rail toggle restores prior Cards with drawer still closed`,
+          toggledClosed !== null &&
+            toggledLayout.activeDestination === "cards" &&
+            toggledLayout.workspaceView === "cards" &&
+            toggledLayout.contentRailOpen === "closed" &&
+            toggledNarrow.contentRailOpen === "closed" &&
+            !toggledNarrow.sheet.visible,
+          JSON.stringify({
+            restored: toggledClosed !== null,
+            activeDestination: toggledLayout.activeDestination,
+            workspaceView: toggledLayout.workspaceView,
+            contentRailOpen: toggledLayout.contentRailOpen,
+            narrowContentRailOpen: toggledNarrow.contentRailOpen,
+            narrowSheetVisible: toggledNarrow.sheet.visible,
+          }),
+        );
+
+        await page
+          .locator('.shell-rail button[data-shell-destination="settings"]')
+          .first()
+          .click();
+        const readyForTasks = await waitForNarrowSettingsReady(page);
+        checker.check(
+          `${label}: Settings ready before switching to Tasks via rail`,
+          readyForTasks,
+          JSON.stringify({ readyForTasks }),
+        );
+        if (!readyForTasks) {
+          return;
+        }
+        await page
+          .locator('.shell-rail button[data-shell-destination="tasks"]')
+          .first()
+          .click();
+        const tasksReady = await waitForStageReady(page, "tasks");
+        const tasksOpen = await waitForCondition(page, async () => {
+          const narrow = await readNarrowDrawerSnapshot(page);
+          const layout = await measureLayout(page, "tasks");
+          return narrow.contentRailOpen === "open" &&
+            narrow.activeDestination === "tasks" &&
+            narrow.dialog.role === "dialog" &&
+            narrow.dialog.ariaModal === "true" &&
+            narrow.focus.inSheet &&
+            layout.activeDestination === "tasks" &&
+            layout.workspaceView === "tasks" &&
+            layout.contentRailOpen === "open" &&
+            layout.railRole === "dialog" &&
+            layout.railAriaModal === "true" &&
+            layout.settingsDialog === null
+            ? { narrow, layout }
+            : null;
+        }, 4000);
+        const tasksNarrow =
+          tasksOpen?.narrow ?? (await readNarrowDrawerSnapshot(page));
+        const tasksLayout =
+          tasksOpen?.layout ?? (await measureLayout(page, "tasks"));
+        const taskSettingsCounts = await page.evaluate(() => ({
+          dialogs: document.querySelectorAll("[data-settings-dialog]").length,
+          layers: document.querySelectorAll("[data-settings-dialog-layer]")
+            .length,
+        }));
+        checker.check(
+          `${label}: switching to Tasks closes Settings and opens the narrow destination sheet`,
+          tasksReady &&
+            tasksNarrow.activeDestination === "tasks" &&
+            tasksNarrow.contentRailOpen === "open" &&
+            tasksNarrow.dialog.role === "dialog" &&
+            tasksNarrow.dialog.ariaModal === "true" &&
+            tasksNarrow.focus.inSheet &&
+            tasksLayout.activeDestination === "tasks" &&
+            tasksLayout.workspaceView === "tasks" &&
+            taskSettingsCounts.dialogs === 0 &&
+            taskSettingsCounts.layers === 0,
+          JSON.stringify({
+            tasksReady,
+            narrow: {
+              activeDestination: tasksNarrow.activeDestination,
+              contentRailOpen: tasksNarrow.contentRailOpen,
+              dialog: tasksNarrow.dialog,
+              focus: tasksNarrow.focus,
+            },
+            layout: {
+              activeDestination: tasksLayout.activeDestination,
+              workspaceView: tasksLayout.workspaceView,
+              contentRailOpen: tasksLayout.contentRailOpen,
+              railRole: tasksLayout.railRole,
+              railAriaModal: tasksLayout.railAriaModal,
+              settingsDialog: tasksLayout.settingsDialog,
+            },
+            counts: taskSettingsCounts,
+          }),
+        );
+        checkNarrowDocumentOverflow(
+          checker,
+          `${label} tasks drawer open`,
+          tasksNarrow,
+        );
+
+        await page.keyboard.press("Escape");
+        const cleanupClosed = await waitForCondition(page, async () => {
+          const snapshot = await readNarrowDrawerSnapshot(page);
+          return snapshot.contentRailOpen === "closed" &&
+            snapshot.dialog.role === null &&
+            snapshot.focus.isToggle
+            ? snapshot
+            : null;
+        }, 3000);
+        checker.check(
+          `${label}: cleanup closes the Tasks drawer`,
+          cleanupClosed !== null,
+          JSON.stringify({
+            closed: cleanupClosed !== null,
+            contentRailOpen: cleanupClosed?.contentRailOpen ?? null,
           }),
         );
       },
@@ -5305,6 +6073,7 @@ export const layoutSuite: BrowserSuite = {
       await runDesktopAllocationChecks(context, checker);
       await runOverflowChecks(context, checker);
       await runSettingsDialogGeometryChecks(context, checker);
+      await runNarrowSettingsDialogChecks(context, checker);
       await runCardsChecks(context, checker);
       await runPreferencesChecks(context, checker);
       await runTasksLayoutChecks(context, checker);
