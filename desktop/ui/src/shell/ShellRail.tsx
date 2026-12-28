@@ -45,6 +45,7 @@ export default function ShellRail({
             className="shell-rail-item"
             data-shell-destination={destination}
             aria-current={activeDestination === destination ? "page" : undefined}
+            aria-haspopup={destination === "settings" ? "dialog" : undefined}
             aria-label={
               destination === "cards"
                 ? formatMessage("shell.rail.cardsAria", { count: openCardCount })

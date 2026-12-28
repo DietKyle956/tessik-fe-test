@@ -69,10 +69,6 @@ body {
   --shell-destination-panel-width: calc(var(--shell-rail-width) * 2);
 }
 
-.app[data-active-destination="settings"] {
-  --shell-destination-panel-width: clamp(520px, 48vw, 720px);
-}
-
 .app[data-active-destination="conversation"] {
   --shell-destination-panel-width: clamp(440px, 40vw, 640px);
 }
@@ -504,8 +500,7 @@ body {
 .shell-content-rail .shell-stage-body > .cards-stage,
 .shell-content-rail .shell-stage-body > .tasks-stage,
 .shell-content-rail .shell-stage-body > .activity-stage,
-.shell-content-rail .shell-stage-body > .conversation-shell,
-.shell-content-rail .shell-stage-body > .settings-stage {
+.shell-content-rail .shell-stage-body > .conversation-shell {
   flex: 1 1 auto;
   width: 100%;
   height: 100%;
@@ -549,8 +544,7 @@ body {
 .shell-stage-body > .cards-stage,
 .shell-stage-body > .tasks-stage,
 .shell-stage-body > .activity-stage,
-.shell-stage-body > .conversation-shell,
-.shell-stage-body > .settings-stage {
+.shell-stage-body > .conversation-shell {
   flex: 0 1 auto;
 }
 
@@ -3374,6 +3368,85 @@ body {
 
 /* Settings */
 
+.settings-modal-layer {
+  grid-column: 2 / -1;
+  grid-row: 2 / -1;
+  position: relative;
+  z-index: 60;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-4);
+  background: color-mix(in srgb, var(--surface-canvas) 72%, transparent);
+  pointer-events: auto;
+}
+
+.settings-modal-panel {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius-panel);
+  filter: drop-shadow(var(--elevation-dialog));
+  overflow: hidden;
+}
+
+.settings-modal-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  max-width: calc(var(--space-8) * 30);
+  margin: 0 auto;
+  min-width: 0;
+}
+
+.settings-modal-title {
+  margin: 0;
+  color: var(--text-primary);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-display);
+  line-height: var(--line-height-display);
+  font-weight: 600;
+}
+
+.settings-modal-close {
+  margin-left: auto;
+}
+
+.settings-modal-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.settings-modal-body > .settings-stage {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: calc(var(--space-8) * 30);
+  height: 100%;
+  min-height: 0;
+  margin: 0 auto;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+}
+
 .settings-stage {
   pointer-events: auto;
   width: 100%;
@@ -4095,6 +4168,11 @@ body {
 /* Narrow content rail drawer */
 
 @media (max-width: 860px) {
+  .settings-modal-layer {
+    grid-column: 1 / -1;
+    grid-row: 1 / -1;
+  }
+
   .app {
     grid-template-columns: var(--shell-rail-width) minmax(0, 1fr);
     grid-template-areas:

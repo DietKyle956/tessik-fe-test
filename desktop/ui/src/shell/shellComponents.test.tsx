@@ -373,14 +373,7 @@ describe("ShellStage", () => {
     expect(html).toContain("data-composer-region");
   });
 
-  test("hides the composer for settings and shows it for other views", () => {
-    const settingsHtml = renderToStaticMarkup(
-      <ShellStage {...baseProps} view="settings" />,
-    );
-    expect(settingsHtml).toContain(getMessage("shell.destination.settings"));
-    expect(settingsHtml).not.toContain("data-composer-region");
-    expect(settingsHtml).not.toContain("data-stage-empty");
-
+  test("shows the composer for every shell view", () => {
     for (const view of ["cards", "tasks", "activity", "conversation"] as const) {
       const html = renderToStaticMarkup(
         <ShellStage {...baseProps} view={view} />,
@@ -412,62 +405,6 @@ describe("ShellStage", () => {
     );
     expect(focusedHtml).toContain("data-test-cards");
     expect(focusedHtml).not.toContain("data-stage-empty");
-  });
-
-  test("renders supplied settings content inside the settings destination panel", () => {
-    const html = renderToStaticMarkup(
-      <ShellStage
-        {...baseProps}
-        view="settings"
-        settingsSection="modelRoles"
-        settingsContent={<div data-test-settings="">settings content</div>}
-      />,
-    );
-
-    expect(html).toContain("data-test-settings");
-    expect(html).toContain(getMessage("shell.destination.settings"));
-    expect(html).toContain('data-settings-section="modelRoles"');
-    expect(html).toMatch(
-      /<section(?=[^>]*class="shell-stage-content")(?=[^>]*data-shell-destination="settings")[^>]*>/,
-    );
-    expect(html.indexOf('class="shell-stage-body"')).toBeLessThan(
-      html.indexOf("data-test-settings"),
-    );
-    expect(html).not.toContain("data-settings-placeholder");
-    expect(html).not.toContain("data-settings-planned");
-    expect(html.toLowerCase()).not.toContain("appearance");
-    expect(html).not.toContain("data-composer-region");
-    expect(html).not.toContain("data-stage-empty");
-  });
-
-  test("renders no placeholder when settings content is not supplied", () => {
-    const html = renderToStaticMarkup(
-      <ShellStage {...baseProps} view="settings" />,
-    );
-
-    expect(html).not.toContain("data-settings-placeholder");
-    expect(html).not.toContain("data-settings-planned");
-    expect(html).not.toContain("data-stage-empty");
-  });
-
-  test("adds the settings section attribute only for the settings view", () => {
-    const settingsHtml = renderToStaticMarkup(
-      <ShellStage
-        {...baseProps}
-        view="settings"
-        settingsSection="providers"
-      />,
-    );
-    expect(settingsHtml).toContain('data-settings-section="providers"');
-
-    const cardsHtml = renderToStaticMarkup(
-      <ShellStage
-        {...baseProps}
-        view="cards"
-        settingsSection="providers"
-      />,
-    );
-    expect(cardsHtml).not.toContain("data-settings-section");
   });
 
   test("filters tasks and activity by project focus and shows empty copy", () => {
@@ -652,7 +589,6 @@ describe("ShellStage", () => {
       "cards",
       "tasks",
       "activity",
-      "settings",
       "conversation",
     ];
     for (const view of views) {

@@ -36,6 +36,7 @@ import { TYPING_AFTERGLOW_MS } from "./particles/inputState";
 import { createParticleStateController } from "./particles/stateController";
 import PrototypeDriver from "./PrototypeDriver";
 import SettingsStage from "./settings/SettingsStage";
+import SettingsModal from "./settings/SettingsModal";
 import { createTransportSettingsDataSource } from "./settings/settingsDataSource";
 import { parseSettingsProjectRecords } from "./settings/settingsModel";
 import CommandPalette from "./shell/CommandPalette";
@@ -471,11 +472,15 @@ export default function App({
   }, []);
   const dispatchShellWithRail = useCallback(
     (action: ShellAction) => {
-      if (
-        (action.type === "navigate" || action.type === "openConversation") &&
-        isNarrowRef.current
-      ) {
-        openContentRail();
+      if (isNarrowRef.current) {
+        if (action.type === "navigate" && action.destination === "settings") {
+          setContentRailOpen(false);
+        } else if (
+          action.type === "navigate" ||
+          action.type === "openConversation"
+        ) {
+          openContentRail();
+        }
       }
       dispatchShell(action);
     },
@@ -648,6 +653,20 @@ export default function App({
     );
   }, [shellState.view, announce]);
 
+  const previousSettingsOpenRef = useRef(shellState.settingsOpen);
+  useEffect(() => {
+    const wasOpen = previousSettingsOpenRef.current;
+    previousSettingsOpenRef.current = shellState.settingsOpen;
+    if (wasOpen || !shellState.settingsOpen) {
+      return;
+    }
+    announce(
+      formatMessage("a11y.announce.view", {
+        view: getMessage("shell.destination.settings"),
+      }),
+    );
+  }, [shellState.settingsOpen, announce]);
+
   const applyStreamUpdate = useCallback(
     (update: ComposerStreamUpdate) => {
       const current = turnStateRef.current;
@@ -761,6 +780,7 @@ export default function App({
         case "escape":
           if (
             stateRef.current.paletteOpen ||
+            stateRef.current.settingsOpen ||
             stateRef.current.view === "conversation"
           ) {
             event.preventDefault();
@@ -997,6 +1017,7 @@ export default function App({
       className="app"
       data-active-destination={shellState.view}
       data-content-rail={contentRailOpen ? "open" : "closed"}
+      data-settings-open={shellState.settingsOpen ? "open" : "closed"}
     >
       <ShellHeader
         projects={projectOptions}
@@ -1135,7 +1156,16 @@ export default function App({
             }}
           />
         }
-        settingsContent={
+        sheetOpen={isNarrow && contentRailOpen}
+        onCloseSheet={closeContentRail}
+        returnFocusRef={contentToggleRef}
+      />
+      {shellState.settingsOpen ? (
+        <SettingsModal
+          open
+          section={shellState.settingsSection}
+          onClose={() => dispatchShell({ type: "closeSettings" })}
+        >
           <SettingsStage
             section={shellState.settingsSection}
             hubName={hubName}
@@ -1153,12 +1183,8 @@ export default function App({
             }
             onOpenExternalLink={handleOpenExternalLink}
           />
-        }
-        settingsSection={shellState.settingsSection}
-        sheetOpen={isNarrow && contentRailOpen}
-        onCloseSheet={closeContentRail}
-        returnFocusRef={contentToggleRef}
-      />
+        </SettingsModal>
+      ) : null}
       {shellState.paletteOpen ? (
         <CommandPalette
           isMac={isMac}

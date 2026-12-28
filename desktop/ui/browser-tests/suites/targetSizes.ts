@@ -256,6 +256,35 @@ async function waitForStageReady(
   page: Page,
   view: ViewName,
 ): Promise<boolean> {
+  if (view === "settings") {
+    const modalStageReady = await waitForVisible(
+      page,
+      "[data-settings-modal] [data-settings-stage]",
+      10000,
+    );
+    if (!modalStageReady) {
+      return false;
+    }
+    await waitForNoSelector(page, "[data-settings-loading]", 8000);
+    const modal = page.locator("[data-settings-modal]").first();
+    const role = await modal.getAttribute("role");
+    const ariaModal = await modal.getAttribute("aria-modal");
+    const tabsReady = await waitForCondition(page, async () => {
+      return (
+        (await page.locator("[data-settings-tab]").count()) ===
+        SETTINGS_SECTIONS.length
+      );
+    }, 8000);
+    if (
+      role !== "dialog" ||
+      ariaModal !== "true" ||
+      tabsReady !== true
+    ) {
+      return false;
+    }
+    await page.waitForTimeout(80);
+    return true;
+  }
   const sectionReady = await waitForVisible(
     page,
     `section[data-shell-destination="${view}"]`,
@@ -271,19 +300,22 @@ async function waitForStageReady(
   for (const selector of STAGE_LOADING_SELECTORS[view]) {
     await waitForNoSelector(page, selector, 8000);
   }
-  if (view === "settings") {
-    const tabsReady = await waitForCondition(page, async () => {
-      return (
-        (await page.locator("[data-settings-tab]").count()) ===
-        SETTINGS_SECTIONS.length
-      );
-    }, 8000);
-    if (tabsReady !== true) {
-      return false;
-    }
-  }
   await page.waitForTimeout(80);
   return true;
+}
+
+async function closeSettingsModal(page: Page): Promise<boolean> {
+  const close = page.locator("[data-settings-modal-close]").first();
+  if ((await close.count()) > 0 && (await close.isVisible())) {
+    await close.click();
+  } else {
+    await page.keyboard.press("Escape");
+  }
+  return await waitForNoSelector(
+    page,
+    "[data-settings-modal]",
+    WAIT_TIMEOUT_MS,
+  );
 }
 
 async function closeNarrowSheetIfOpen(page: Page): Promise<void> {
@@ -1446,18 +1478,23 @@ async function runSettingsSurface(
       continue;
     }
     const preferred = [
-      ...shellPreferred(view, mode),
+      {
+        label: "settings modal close",
+        selector: "[data-settings-modal-close]",
+      },
       ...settingsPreferred(section),
     ];
     const measure = await measureSurface(page, {
       preferred,
-      icons: sheetIconQueries(mode),
+      icons: [],
     });
     checkSurface(checker, sectionLabel, measure);
   }
   if (primary) {
     await runSettingsActivation(page, checker, label);
   }
+  const closed = await closeSettingsModal(page);
+  checker.check(`${label}: Settings modal closes after surface checks`, closed);
   if (isNarrow) {
     await runNarrowClosedShell(
       page,

@@ -543,6 +543,25 @@ async function waitForActiveCard(
   return result === true;
 }
 
+async function waitForSettingsModal(
+  page: Page,
+  timeoutMs = 10000,
+): Promise<boolean> {
+  const visible = await waitForVisible(
+    page,
+    "[data-settings-modal] [data-settings-stage]",
+    timeoutMs,
+  );
+  if (!visible) {
+    return false;
+  }
+  const modal = page.locator("[data-settings-modal]").first();
+  return (
+    (await modal.getAttribute("role")) === "dialog" &&
+    (await modal.getAttribute("aria-modal")) === "true"
+  );
+}
+
 async function waitForSettingsSection(
   page: Page,
   section: string,
@@ -560,7 +579,7 @@ async function waitForSettingsSection(
       return false;
     }
     const sectionAttr = await page
-      .locator('section[data-shell-destination="settings"]')
+      .locator("[data-settings-modal]")
       .first()
       .getAttribute("data-settings-section");
     return sectionAttr === section;
@@ -1384,8 +1403,18 @@ export const paletteSuite: BrowserSuite = {
         await waitForSelectedOption(page, "settings-section:modelRoles");
         await page.keyboard.press("Enter");
         checker.check(
-          "settings-section-command-selection: view switches to Settings",
-          await waitForShellView(page, "settings"),
+          "settings-section-command-selection: Settings opens in a modal",
+          await waitForSettingsModal(page),
+        );
+        const paletteActiveDestination = await page.evaluate(() =>
+          document
+            .querySelector(".app")
+            ?.getAttribute("data-active-destination"),
+        );
+        checker.check(
+          "settings-section-command-selection: Cards stays active under Settings",
+          paletteActiveDestination === "cards",
+          `active=${String(paletteActiveDestination)}`,
         );
         checker.check(
           "settings-section-command-selection: modelRoles section active",
@@ -1400,7 +1429,7 @@ export const paletteSuite: BrowserSuite = {
         const panelVisible =
           (await panel.count()) > 0 && (await panel.isVisible());
         const sectionAttr = await page
-          .locator('section[data-shell-destination="settings"]')
+          .locator("[data-settings-modal]")
           .first()
           .getAttribute("data-settings-section");
         checker.check(

@@ -20,30 +20,35 @@ import {
 } from "./viewState";
 
 export type ShellDestination = "cards" | "tasks" | "activity" | "settings";
-export type ShellView = ShellDestination | "conversation";
+export type ShellPageDestination = "cards" | "tasks" | "activity";
+export type ShellView = ShellPageDestination | "conversation";
 
 export const SHELL_VIEW_HEADING_IDS: Record<ShellView, MessageId> = {
   cards: "shell.destination.cards",
   tasks: "shell.destination.tasks",
   activity: "shell.destination.activity",
-  settings: "shell.destination.settings",
   conversation: "shell.destination.conversation",
 };
 
-export const SHELL_DESTINATIONS: readonly ShellDestination[] = [
+export const SHELL_PAGE_DESTINATIONS: readonly ShellPageDestination[] = [
   "cards",
   "tasks",
   "activity",
+] as const;
+
+export const SHELL_DESTINATIONS: readonly ShellDestination[] = [
+  ...SHELL_PAGE_DESTINATIONS,
   "settings",
 ] as const;
 
-export const DEFAULT_SHELL_DESTINATION: ShellDestination = "cards";
+export const DEFAULT_SHELL_DESTINATION: ShellPageDestination = "cards";
 
 export interface ShellState {
   view: ShellView;
-  returnDestination: ShellDestination;
+  returnDestination: ShellPageDestination;
   projectFocus: string | null;
   paletteOpen: boolean;
+  settingsOpen: boolean;
   settingsSection: SettingsSection;
   viewState: ShellViewState;
 }
@@ -54,6 +59,7 @@ export type ShellAction =
       destination: ShellDestination;
       settingsSection?: SettingsSection;
     }
+  | { type: "closeSettings" }
   | { type: "openConversation" }
   | { type: "closeConversation" }
   | { type: "setProjectFocus"; projectId: string | null }
@@ -92,7 +98,7 @@ export type ShellShortcut =
   | { type: "zoom"; action: ShellZoomAction };
 
 export interface ShellPreferences {
-  destination: ShellDestination;
+  destination: ShellPageDestination;
   projectFocus: string | null;
 }
 
@@ -122,7 +128,7 @@ function normalizeSettingsSection(
 
 export function createShellState(
   initial: {
-    view?: ShellDestination;
+    view?: ShellPageDestination;
     projectFocus?: string | null;
     settingsSection?: SettingsSection;
   } = {},
@@ -134,6 +140,7 @@ export function createShellState(
     returnDestination: view,
     projectFocus: normalizeProjectFocus(initial.projectFocus),
     paletteOpen: false,
+    settingsOpen: false,
     settingsSection,
     viewState: createShellViewState({ settingsSection }),
   };
@@ -142,46 +149,76 @@ export function createShellState(
 export function reduceShellState(state: ShellState, action: ShellAction): ShellState {
   switch (action.type) {
     case "navigate": {
-      const settingsSection =
-        action.destination === "settings" && action.settingsSection !== undefined
-          ? normalizeSettingsSection(action.settingsSection)
-          : state.settingsSection;
-      const settings = patchSettingsViewState(state.viewState.settings, {
-        section: settingsSection,
-      });
+      if (action.destination === "settings") {
+        const settingsSection =
+          action.settingsSection !== undefined
+            ? normalizeSettingsSection(action.settingsSection)
+            : state.settingsSection;
+        const settings = patchSettingsViewState(state.viewState.settings, {
+          section: settingsSection,
+        });
+        const withSettings =
+          settings === state.viewState.settings
+            ? state.viewState
+            : { ...state.viewState, settings };
+        const viewState = state.settingsOpen
+          ? withSettings
+          : clearModalSelections(withSettings);
+        if (
+          state.settingsOpen &&
+          state.settingsSection === settings.section &&
+          viewState === state.viewState &&
+          !state.paletteOpen
+        ) {
+          return state;
+        }
+        return {
+          ...state,
+          settingsOpen: true,
+          settingsSection: settings.section,
+          viewState,
+          paletteOpen: false,
+        };
+      }
+      const destination = action.destination;
       if (
-        state.view === action.destination &&
-        state.returnDestination === action.destination &&
-        state.settingsSection === settingsSection &&
-        settings === state.viewState.settings &&
+        state.view === destination &&
+        state.returnDestination === destination &&
+        !state.settingsOpen &&
         !state.paletteOpen
       ) {
         return state;
       }
       const baseViewState =
-        state.view === action.destination
+        state.view === destination
           ? state.viewState
           : clearModalSelections(state.viewState);
       return {
         ...state,
-        view: action.destination,
-        returnDestination: action.destination,
-        settingsSection: settings.section,
-        viewState:
-          settings === baseViewState.settings
-            ? baseViewState
-            : { ...baseViewState, settings },
+        view: destination,
+        returnDestination: destination,
+        settingsOpen: false,
+        viewState: baseViewState,
         paletteOpen: false,
       };
     }
+    case "closeSettings": {
+      if (!state.settingsOpen) {
+        return state;
+      }
+      return { ...state, settingsOpen: false };
+    }
     case "openConversation": {
       if (state.view === "conversation") {
-        return state.paletteOpen ? { ...state, paletteOpen: false } : state;
+        return state.paletteOpen || state.settingsOpen
+          ? { ...state, paletteOpen: false, settingsOpen: false }
+          : state;
       }
       return {
         ...state,
         returnDestination: state.view,
         view: "conversation",
+        settingsOpen: false,
         viewState: clearModalSelections(state.viewState),
         paletteOpen: false,
       };
@@ -223,6 +260,9 @@ export function reduceShellState(state: ShellState, action: ShellAction): ShellS
     case "escape": {
       if (state.paletteOpen) {
         return { ...state, paletteOpen: false };
+      }
+      if (state.settingsOpen) {
+        return { ...state, settingsOpen: false };
       }
       if (state.view === "conversation") {
         return { ...state, view: state.returnDestination };
@@ -292,12 +332,21 @@ export function isShellDestination(value: unknown): value is ShellDestination {
   );
 }
 
-export function isComposerVisible(view: ShellView): boolean {
+export function isShellPageDestination(
+  value: unknown,
+): value is ShellPageDestination {
+  return (
+    typeof value === "string" &&
+    (SHELL_PAGE_DESTINATIONS as readonly string[]).includes(value)
+  );
+}
+
+export function isComposerVisible(view: ShellView | ShellDestination): boolean {
   return view !== "settings";
 }
 
 export function getRailActiveDestination(state: ShellState): ShellDestination | null {
-  return isShellDestination(state.view) ? state.view : null;
+  return isShellPageDestination(state.view) ? state.view : null;
 }
 
 export function resolveShellShortcut(input: ShellKeyInput): ShellShortcut | null {
@@ -377,7 +426,7 @@ export function readShellPreferences(
     }
     const record = parsed as Record<string, unknown>;
     const destination = record.destination;
-    if (!isShellDestination(destination)) {
+    if (!isShellPageDestination(destination)) {
       return fallback;
     }
     return {

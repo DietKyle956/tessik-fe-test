@@ -1,7 +1,6 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 
 import { useModalFocus } from "../a11y/modalFocus";
-import type { SettingsSection } from "../cards/cardWire";
 import { getMessage } from "../generated/messages";
 import ParticleStage from "../particles/ParticleStage";
 import type { ParticleState } from "../particles/types";
@@ -29,8 +28,6 @@ export interface ShellStageProps {
   tasksContent?: ReactNode;
   activityContent?: ReactNode;
   conversationContent?: ReactNode;
-  settingsContent?: ReactNode;
-  settingsSection?: SettingsSection;
   sheetOpen?: boolean;
   onCloseSheet?: () => void;
   returnFocusRef?: RefObject<HTMLElement | null>;
@@ -47,8 +44,6 @@ export default function ShellStage({
   tasksContent,
   activityContent,
   conversationContent,
-  settingsContent,
-  settingsSection,
   sheetOpen = false,
   onCloseSheet,
   returnFocusRef,
@@ -197,9 +192,6 @@ export default function ShellStage({
           </p>
         );
       break;
-    case "settings":
-      body = settingsContent ?? null;
-      break;
   }
 
   return (
@@ -240,11 +232,6 @@ export default function ShellStage({
           <section
             className="shell-stage-content"
             data-shell-destination={view}
-            data-settings-section={
-              view === "settings" && settingsSection !== undefined
-                ? settingsSection
-                : undefined
-            }
             aria-label={headingLabel}
           >
             <header className="shell-stage-header">
