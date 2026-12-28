@@ -1,10 +1,10 @@
 # Frontend Direction
 
 - Date: 2026-12-28
-- Status: implementation complete through fe-062; direction aligned to the docked content rail and shared detail modal
+- Status: implementation complete through fe-062 and the Settings destination dialog redo (fe-064..fe-069, recorded under fe-063); direction aligned to the docked content rail, shared detail modal, and Settings destination dialog
 - Review artifact: `frontend-design-review.md`
 - Local ADR: `docs/adr/0001-docked-content-rail-and-shared-detail-modal.md`
-- Source spec: `spec/2026-12-23-docked-content-rail-and-detail-modal.md`
+- Source spec: `spec/2026-12-23-docked-content-rail-and-detail-modal.md`, `spec/2026-12-28-settings-destination-dialog.md`
 - Canonical vocabulary: `~/projects/tessik/GLOSSARY.md` (this repo keeps no duplicate glossary)
 - Canonical decisions: `~/projects/tessik/docs/adr/0006-cards-evidence-and-rendering-contract.md`, `0009-desktop-app-and-shared-design-system.md`, `0014-field-aware-desktop-composition-and-visual-hierarchy.md`, `0015-decision-first-card-layout-and-token-themed-bodies.md`
 
@@ -35,8 +35,9 @@ The particle field is the workspace backdrop, not a hero graphic panel. It keeps
 - The prototype-only PrototypeDriver is a collapsed-by-default dev drawer, clearly labeled and outside the normal tab order until opened.
 - The content rail is docked on the right of the particle stage:
   - Cards, Tasks, and Activity use a fixed 352px rail, `calc(var(--shell-rail-width) * 2)` (twice the 176px left rail). At 1024x768 the 352px dock plus the 320px field minimum fits without overflow.
-  - Conversation keeps `clamp(440px, 40vw, 640px)` and Settings keeps `clamp(520px, 48vw, 720px)`; their content and widths are unchanged.
-  - Below 860px (176px rail + 352px dock + 320px field minimum, with margin) the modal-sheet fallback applies. It keeps the existing default-open sheet behavior: labeled toggle with count, scrim, inert background, trapped focus, Escape/backdrop/close dismissal, and session-scoped dismissal.
+  - Conversation keeps `clamp(440px, 40vw, 640px)`; its content and width are unchanged.
+  - Settings remains the fourth rail destination. Opening Settings presents a non-modal settings dialog over the preserved underlying workspace destination and its content-sheet width (352px for Cards/Tasks/Activity; the Conversation clamp for Conversation), keeping that destination, its view state, Project focus, and composer draft rendered and preserved underneath the scrim. See "Settings destination dialog" below.
+  - Below 860px (176px rail + 352px dock + 320px field minimum, with margin) the modal-sheet fallback applies to the content sheet. It keeps the existing default-open sheet behavior: labeled toggle with count, scrim, inert background, trapped focus, Escape/backdrop/close dismissal, and session-scoped dismissal. Opening Settings at these narrow widths closes an open content-sheet drawer and overlays only the stage area with the header and rail live; closing Settings leaves the drawer closed.
 
 ### Hierarchy
 
@@ -88,11 +89,25 @@ This direction reverses the earlier wide destination rails, Cards pager/inline/E
 - Changing Project focus reconciles selection and closes modals when the selected item leaves scope.
 - Deep links from notifications, command palette, scope chips, and navigation reconcile Project focus/filter as before and then open the target modal through selection state.
 
+### Settings destination dialog
+
+Settings remains the fourth left-rail destination, presented as a non-modal workspace dialog over the preserved underlying workspace.
+
+- Destination and state: Opening Settings makes the Settings rail item the active destination while the prior workspace destination (Cards, Tasks, Activity, or Conversation) stays rendered underneath with its view state preserved (Cards history/Find, Tasks filter and active tab, Activity state, Conversation state), along with Project focus, the content-sheet width (352px for Cards/Tasks/Activity; the Conversation clamp for Conversation), and the composer draft.
+- Detail-modal clearing: Opening Settings closes any open Card, Task, or Activity detail modal stack without discarding other destination state.
+- Layering and geometry: The scrim covers exactly the shell-stage plus shell-content-sheet union at desktop widths; the header and left rail stay outside the scrim, visible, and interactive. Covered stage and content-sheet regions, including the composer rendered underneath, become inert. The dialog is centered in the scrim region, capped at 960px wide, keeps a stable height bounded inside the scrim region, and scrolls its Settings content internally so long sections do not overflow or resize the shell. It fits 1024x768 and wider with no overflow or clipped controls.
+- Semantics and focus: The Settings surface uses `role="dialog"` labelled by the Settings title, with no app-wide `aria-modal`, no app-wide focus trap, and no app-wide inerting of header or rail (only the stage and content sheet are inert). Initial focus enters Settings on open; focus returns to the opener on close (the Settings rail trigger fallback when the opener no longer exists).
+- Dismissal: Close control, Escape (topmost layer first), scrim click, and the Settings rail toggle. Closing returns to the prior destination with preserved state, width, and composer draft. Activating another rail destination or any header control closes Settings and performs that action. Settings is never persisted as the startup destination; stored Settings destination values are ignored on load and writes coerce to a page destination.
+- Entry points and content: Rail activation, the Settings keyboard shortcut, command palette Settings destination command, deep-link/navigation intent targeting a Settings section, and the `open_provider_settings` Card effect (landing on Providers) all resolve to the same destination dialog and section targeting. All six Settings sections (General, Model roles, Providers, Projects, Devices, Data) and existing content, forms, sub-navigation, loading, error, retry, and empty states are unchanged by this presentation and navigation redo.
+- Stacking: Nested Settings confirmations remain true modals above Settings with focus trapping and return focus. The command palette stacks above Settings: section commands keep Settings open and switch section; destination commands close Settings and navigate. Escape closes a confirmation first, then the palette, then Settings.
+- Narrow widths (<=860px): The content sheet remains the existing hidden full-viewport drawer. Opening Settings closes an open drawer; Settings overlays the shell-stage area with header and rail live and interactive; the dialog stays bounded with internal scrolling in short viewports. Closing Settings returns to the prior destination with the drawer left closed. Activating another narrow rail destination closes Settings and follows existing narrow destination navigation without reopening an unsolicited drawer.
+- Shared DetailModal: Card, Task, and Activity detail modals continue to use the shared DetailModal behavior recorded above (`role="dialog"`, `aria-modal="true"`, focus trap, inert lower layers, Escape ordering). `aria-modal` and the app-wide modal path remain for true modals only (detail modals, Settings confirmations, command palette); the top-level Settings destination dialog does not use that app-wide path.
+
 ### Trust and states
 
 - Loading, truly-empty, and error states are visually distinct. Empty copy renders only after a successful load with no data. Errors use `role="alert"` and offer Retry.
 - The header carries a persistent connection status control for connected, reconnecting, and offline states with Retry on failure.
-- Settings keeps its wider rail and existing placeholder/content behavior, remains reachable, and hides the composer. Its content work remains fe-020; the rail-width and modal changes do not alter Settings.
+- Settings opens as a non-modal workspace dialog over the preserved destination; the workspace and composer stay rendered underneath the scrim (the composer inert while covered), and closing returns to the prior destination with its state and composer draft intact. Existing Settings content, sections, forms, sub-navigation, loading, error, retry, and empty states are unchanged by this presentation and navigation redo.
 - Conversation keeps its existing wider rail and content.
 - Scope chips are human-readable and clickable. The composer scope, header Project control, and filtered stages agree.
 
@@ -102,7 +117,7 @@ This direction reverses the earlier wide destination rails, Cards pager/inline/E
 
 ## Evolution and roadmap
 
-The visual foundation and field-aware shell (fe-027), decision-first Cards and Tasks (fe-028), trust states/Project focus/unbuilt Settings (fe-029), and the docked content rail and shared detail modal migration (fe-055..fe-062) are complete. fe-062 is documentation and gating only: it records this direction and the local ADR, then gates the migration.
+The visual foundation and field-aware shell (fe-027), decision-first Cards and Tasks (fe-028), trust states/Project focus/unbuilt Settings (fe-029), the docked content rail and shared detail modal migration (fe-055..fe-062), and the Settings destination dialog redo (fe-064..fe-069, corrected feature recorded under fe-063) are complete. fe-062 is documentation and gating only: it records this direction and the local ADR, then gates the migration. fe-020 Settings content and sub-navigation are complete and unchanged by the presentation and navigation redo.
 
 | Order | Feature | Area | Title |
 |---|---|---|---|
@@ -111,10 +126,11 @@ The visual foundation and field-aware shell (fe-027), decision-first Cards and T
 | 3 | fe-029 | shell | Clarify trust states, Project focus, and unbuilt Settings |
 | 4 | fe-055..fe-061 | shell/work-surfaces | Dock the content rail and move work detail into the shared detail modal |
 | 5 | fe-062 | documentation | Record docked rail and shared detail modal direction and gate migration |
-| 6 | fe-020 | settings | Build the Settings page with sub-navigation |
-| 7 | fe-021 | notifications | Add native OS notifications for new decision Cards |
-| 8 | fe-022 | accessibility | Complete keyboard navigation, shortcut, hit-target, and WCAG 2.2 AA sweep beyond implemented modal/dialog behavior |
-| 9 | fe-023 | quality | Add frontend verification gates for contract, containment, accessibility, and browser smoke |
+| 6 | fe-064..fe-069 | shell/settings | Redo Settings as a non-modal destination dialog over the preserved workspace (corrected fe-063) |
+| 7 | fe-020 | settings | Build the Settings page with sub-navigation |
+| 8 | fe-021 | notifications | Add native OS notifications for new decision Cards |
+| 9 | fe-022 | accessibility | Complete keyboard navigation, shortcut, hit-target, and WCAG 2.2 AA sweep beyond implemented modal/dialog behavior |
+| 10 | fe-023 | quality | Add frontend verification gates for contract, containment, accessibility, and browser smoke |
 
 ### fe-062 - Record direction and gate the migration
 
@@ -129,7 +145,7 @@ Verification focus:
 ## Deferred or excluded
 
 - Remaining deep keyboard/focus, roving-tab, shortcut suppression, hit-target, and full contrast audit sweeps stay fe-022 beyond the modal/dialog behaviors implemented in the docked-rail migration.
-- Settings content, sub-navigation, provider/device/project forms, and destructive erase flow remain fe-020.
+- Existing Settings content, sections, forms, sub-navigation, loading/error/retry/empty states, and destructive erase flow are unchanged by this presentation and navigation redo.
 - Native OS notifications remain fe-021.
 - Automated verification gates remain fe-023.
 - Particle field motion, geometry, colors, density, and size stay untouched.
