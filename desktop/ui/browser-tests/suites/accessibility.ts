@@ -3001,30 +3001,44 @@ async function runBehaviorChecks(
             return null;
           }
           const active = document.activeElement;
+          const isInert = (element: Element | null): boolean =>
+            element !== null &&
+            (element.hasAttribute("inert") ||
+              element.closest("[inert]") !== null);
           const header = document.querySelector("header.shell-header");
+          const rail = document.querySelector("nav.shell-rail");
+          const settingsClose = document.querySelector("[data-settings-close]");
+          const settingsTab = document.querySelector("[data-settings-tab]");
           const announcer = document.querySelector("[data-live-announcer]");
+          const labelledBy = dialog.getAttribute("aria-labelledby");
+          const label =
+            labelledBy === null ? null : document.getElementById(labelledBy);
           return {
             role: dialog.getAttribute("role"),
             ariaModal: dialog.getAttribute("aria-modal"),
+            labelledBy,
+            labelText:
+              label instanceof HTMLElement
+                ? (label.textContent ?? "").trim()
+                : "",
             focusInside: active !== null && dialog.contains(active),
-            dialogInert:
-              dialog.hasAttribute("inert") ||
-              dialog.closest("[inert]") !== null,
+            dialogInert: isInert(dialog),
             inertCount: document.querySelectorAll("[inert]").length,
-            headerInert:
-              header !== null &&
-              (header.hasAttribute("inert") ||
-                header.closest("[inert]") !== null),
-            announcerInert:
-              announcer !== null && announcer.closest("[inert]") !== null,
+            headerInert: isInert(header),
+            railInert: isInert(rail),
+            settingsCloseInert: isInert(settingsClose),
+            settingsTabInert: isInert(settingsTab),
+            announcerInert: isInert(announcer),
           };
         });
         checker.check(
-          "Settings erase opens a role=dialog confirmation with focus inside",
+          "Settings erase opens a role=dialog confirmation labelled by its title with focus inside",
           eraseVisible &&
             eraseDialog !== null &&
             eraseDialog.role === "dialog" &&
             eraseDialog.ariaModal === "true" &&
+            eraseDialog.labelledBy !== null &&
+            eraseDialog.labelText.length > 0 &&
             eraseDialog.focusInside,
           JSON.stringify(eraseDialog),
         );
@@ -3035,6 +3049,16 @@ async function runBehaviorChecks(
             eraseDialog.headerInert &&
             !eraseDialog.dialogInert &&
             !eraseDialog.announcerInert,
+          JSON.stringify(eraseDialog),
+        );
+        checker.check(
+          "Settings erase confirmation marks header, rail, and Settings chrome inert",
+          eraseDialog !== null &&
+            eraseDialog.headerInert &&
+            eraseDialog.railInert &&
+            eraseDialog.settingsCloseInert &&
+            eraseDialog.settingsTabInert &&
+            !eraseDialog.dialogInert,
           JSON.stringify(eraseDialog),
         );
         let eraseTrapOk = true;
@@ -3130,6 +3154,362 @@ async function runBehaviorChecks(
             !eraseRestore.settingsDialogInert,
           JSON.stringify(eraseRestore),
         );
+        const eraseSettingsStillOpen = await page.evaluate(() => {
+          const dialog = document.querySelector("section[data-settings-dialog]");
+          const app = document.querySelector(".app");
+          const heading = document.querySelector("#shell-stage-heading");
+          return {
+            dialogOpen:
+              dialog instanceof HTMLElement &&
+              dialog.getAttribute("role") === "dialog",
+            activeDestination: app?.getAttribute("data-active-destination") ?? null,
+            headingText:
+              heading instanceof HTMLElement
+                ? (heading.textContent ?? "").trim()
+                : "",
+          };
+        });
+        checker.check(
+          "Escape closes only the Settings erase confirmation and keeps Settings open",
+          eraseClosed &&
+            eraseSettingsStillOpen.dialogOpen &&
+            eraseSettingsStillOpen.activeDestination === "settings" &&
+            eraseSettingsStillOpen.headingText === VIEW_HEADINGS.settings,
+          JSON.stringify(eraseSettingsStillOpen),
+        );
+
+        await page.keyboard.press("Escape");
+        const eraseSettingsClosed = await waitForDetached(
+          page,
+          "[data-settings-dialog]",
+          3000,
+        );
+        const eraseReturnedToCards = await waitForStageReady(page, "cards");
+        const afterEraseSettingsClose = await page.evaluate(() => {
+          const app = document.querySelector(".app");
+          const active = document.activeElement;
+          const heading = document.querySelector("#shell-stage-heading");
+          return {
+            activeDestination: app?.getAttribute("data-active-destination") ?? null,
+            workspaceView: app?.getAttribute("data-workspace-view") ?? null,
+            headingText:
+              heading instanceof HTMLElement
+                ? (heading.textContent ?? "").trim()
+                : "",
+            railTriggerFocused:
+              active instanceof HTMLElement &&
+              active.matches(
+                '.shell-rail button[data-shell-destination="settings"]',
+              ),
+          };
+        });
+        checker.check(
+          "Escape after the erase confirmation closes Settings and returns to Cards",
+          eraseSettingsClosed &&
+            eraseReturnedToCards &&
+            afterEraseSettingsClose.activeDestination === "cards" &&
+            afterEraseSettingsClose.workspaceView === "cards" &&
+            afterEraseSettingsClose.headingText === VIEW_HEADINGS.cards &&
+            afterEraseSettingsClose.railTriggerFocused,
+          JSON.stringify({ eraseSettingsClosed, eraseReturnedToCards, afterEraseSettingsClose }),
+        );
+
+        const settingsForPaletteOrder = await navigateViaRail(page, "settings");
+        const settingsReadyForPaletteOrder =
+          settingsForPaletteOrder && (await waitForSettingsReady(page));
+        checker.check(
+          "Settings reopens for layered palette Escape ordering",
+          settingsReadyForPaletteOrder,
+        );
+        if (settingsReadyForPaletteOrder) {
+          await page.keyboard.press("Control+K");
+          const paletteOverSettings = await waitForVisible(
+            page,
+            "[data-command-palette] [role='dialog']",
+            3000,
+          );
+          checker.check(
+            "Ctrl+K opens the command palette above Settings",
+            paletteOverSettings,
+          );
+          if (paletteOverSettings) {
+            await page.keyboard.press("Escape");
+            const paletteOverSettingsClosed = await waitForDetached(
+              page,
+              "[data-command-palette]",
+              3000,
+            );
+            const paletteFocusRestored =
+              (await waitForCondition(
+                page,
+                async () =>
+                  await page.evaluate(() => {
+                    const active = document.activeElement;
+                    return (
+                      active instanceof HTMLElement &&
+                      active.id === "shell-stage-heading"
+                    );
+                  }),
+                2000,
+              )) === true;
+            const afterPaletteEscape = await page.evaluate(() => {
+              const dialog = document.querySelector(
+                "section[data-settings-dialog]",
+              );
+              const app = document.querySelector(".app");
+              const heading = document.querySelector("#shell-stage-heading");
+              return {
+                dialogOpen:
+                  dialog instanceof HTMLElement &&
+                  dialog.getAttribute("role") === "dialog",
+                activeDestination: app?.getAttribute("data-active-destination") ?? null,
+                headingText:
+                  heading instanceof HTMLElement
+                    ? (heading.textContent ?? "").trim()
+                    : "",
+              };
+            });
+            checker.check(
+              "Escape closes only the palette above Settings and restores focus to the Settings dialog",
+              paletteOverSettingsClosed &&
+                afterPaletteEscape.dialogOpen &&
+                afterPaletteEscape.activeDestination === "settings" &&
+                afterPaletteEscape.headingText === VIEW_HEADINGS.settings &&
+                paletteFocusRestored,
+              JSON.stringify({ ...afterPaletteEscape, paletteFocusRestored }),
+            );
+            await page.keyboard.press("Escape");
+            const paletteSettingsClosed = await waitForDetached(
+              page,
+              "[data-settings-dialog]",
+              3000,
+            );
+            const paletteReturnedToCards = await waitForStageReady(
+              page,
+              "cards",
+            );
+            checker.check(
+              "Escape after the palette closes Settings and returns to Cards",
+              paletteSettingsClosed && paletteReturnedToCards,
+              `closed=${paletteSettingsClosed} cards=${paletteReturnedToCards}`,
+            );
+          }
+        }
+      }
+    }
+
+    const revokeSettingsNavigated = await navigateViaRail(page, "settings");
+    const revokeSettingsReady =
+      revokeSettingsNavigated && (await waitForSettingsReady(page));
+    checker.check(
+      "Settings available for revoke-device confirmation test",
+      revokeSettingsReady,
+    );
+    if (revokeSettingsReady) {
+      const devicesOpened = await openSettingsSection(page, "devices");
+      checker.check("Settings Devices section opens", devicesOpened);
+      if (devicesOpened) {
+        const revokeTriggerVisible = await waitForVisible(
+          page,
+          "[data-settings-device-revoke]",
+          3000,
+        );
+        checker.check(
+          "seeded paired device exposes Revoke in Settings",
+          revokeTriggerVisible,
+        );
+        if (revokeTriggerVisible) {
+          const revokeTrigger = page
+            .locator("[data-settings-device-revoke]")
+            .first();
+          await revokeTrigger.focus();
+          await page.keyboard.press("Enter");
+          const revokeVisible = await waitForVisible(
+            page,
+            "[data-settings-revoke-dialog]",
+            3000,
+          );
+          const revokeDialog = await page.evaluate(() => {
+            const dialog = document.querySelector(
+              "[data-settings-revoke-dialog]",
+            );
+            if (!(dialog instanceof HTMLElement)) {
+              return null;
+            }
+            const active = document.activeElement;
+            const isInert = (element: Element | null): boolean =>
+              element !== null &&
+              (element.hasAttribute("inert") ||
+                element.closest("[inert]") !== null);
+            const header = document.querySelector("header.shell-header");
+            const rail = document.querySelector("nav.shell-rail");
+            const settingsClose = document.querySelector(
+              "[data-settings-close]",
+            );
+            const settingsTab = document.querySelector("[data-settings-tab]");
+            const announcer = document.querySelector("[data-live-announcer]");
+            const labelledBy = dialog.getAttribute("aria-labelledby");
+            const label =
+              labelledBy === null ? null : document.getElementById(labelledBy);
+            return {
+              role: dialog.getAttribute("role"),
+              ariaModal: dialog.getAttribute("aria-modal"),
+              labelledBy,
+              labelText:
+                label instanceof HTMLElement
+                  ? (label.textContent ?? "").trim()
+                  : "",
+              focusInside: active !== null && dialog.contains(active),
+              dialogInert: isInert(dialog),
+              headerInert: isInert(header),
+              railInert: isInert(rail),
+              settingsCloseInert: isInert(settingsClose),
+              settingsTabInert: isInert(settingsTab),
+              announcerInert: isInert(announcer),
+            };
+          });
+          checker.check(
+            "Settings revoke opens a labelled role=dialog confirmation with focus inside",
+            revokeVisible &&
+              revokeDialog !== null &&
+              revokeDialog.role === "dialog" &&
+              revokeDialog.ariaModal === "true" &&
+              revokeDialog.labelledBy !== null &&
+              revokeDialog.labelText.length > 0 &&
+              revokeDialog.focusInside,
+            JSON.stringify(revokeDialog),
+          );
+          checker.check(
+            "Settings revoke confirmation marks header, rail, and Settings chrome inert",
+            revokeDialog !== null &&
+              revokeDialog.headerInert &&
+              revokeDialog.railInert &&
+              revokeDialog.settingsCloseInert &&
+              revokeDialog.settingsTabInert &&
+              !revokeDialog.dialogInert &&
+              !revokeDialog.announcerInert,
+            JSON.stringify(revokeDialog),
+          );
+          let revokeTrapOk = true;
+          for (let index = 0; index < 3; index += 1) {
+            await page.keyboard.press("Tab");
+            const inside = await page.evaluate(() => {
+              const dialog = document.querySelector(
+                "[data-settings-revoke-dialog]",
+              );
+              return (
+                dialog instanceof HTMLElement &&
+                document.activeElement !== null &&
+                dialog.contains(document.activeElement)
+              );
+            });
+            if (!inside) {
+              revokeTrapOk = false;
+            }
+          }
+          await page.keyboard.press("Shift+Tab");
+          const insideAfterRevokeShiftTab = await page.evaluate(() => {
+            const dialog = document.querySelector(
+              "[data-settings-revoke-dialog]",
+            );
+            return (
+              dialog instanceof HTMLElement &&
+              document.activeElement !== null &&
+              dialog.contains(document.activeElement)
+            );
+          });
+          if (!insideAfterRevokeShiftTab) {
+            revokeTrapOk = false;
+          }
+          checker.check(
+            "Settings revoke dialog traps Tab and Shift+Tab inside",
+            revokeTrapOk,
+          );
+          await page.keyboard.press("Escape");
+          const revokeClosed = await waitForDetached(
+            page,
+            "[data-settings-revoke-dialog]",
+            3000,
+          );
+          const revokeRestore = await page.evaluate(() => {
+            const active = document.activeElement;
+            const isInert = (element: Element | null): boolean =>
+              element !== null &&
+              (element.hasAttribute("inert") ||
+                element.closest("[inert]") !== null);
+            const stage = document.querySelector(".shell-stage");
+            const sheet = document.querySelector(".shell-content-sheet");
+            const header = document.querySelector("header.shell-header");
+            const rail = document.querySelector("nav.shell-rail");
+            const settingsDialog = document.querySelector(
+              "section[data-settings-dialog]",
+            );
+            const settingsClose = document.querySelector(
+              "[data-settings-close]",
+            );
+            const settingsTab = document.querySelector("[data-settings-tab]");
+            const announcer = document.querySelector("[data-live-announcer]");
+            const inertElements = Array.from(
+              document.querySelectorAll("[inert]"),
+            );
+            return {
+              restored:
+                active instanceof HTMLElement &&
+                active.matches("[data-settings-device-revoke]"),
+              settingsDialogOpen:
+                settingsDialog instanceof HTMLElement &&
+                settingsDialog.getAttribute("role") === "dialog",
+              inertCount: inertElements.length,
+              onlySettingsCoveredInert:
+                inertElements.length === 2 &&
+                inertElements.every(
+                  (element) =>
+                    element.classList.contains("shell-stage") ||
+                    element.classList.contains("shell-content-sheet"),
+                ),
+              stageInert: stage !== null && stage.hasAttribute("inert"),
+              sheetInert: sheet !== null && sheet.hasAttribute("inert"),
+              headerInert: isInert(header),
+              railInert: isInert(rail),
+              settingsCloseInert: isInert(settingsClose),
+              settingsTabInert: isInert(settingsTab),
+              settingsDialogInert: isInert(settingsDialog),
+              announcerInert: isInert(announcer),
+            };
+          });
+          checker.check(
+            "Escape closes only the Settings revoke confirmation, keeps Settings open, and restores focus to Revoke",
+            revokeClosed &&
+              revokeRestore.restored &&
+              revokeRestore.settingsDialogOpen,
+            JSON.stringify(revokeRestore),
+          );
+          checker.check(
+            "Settings revoke modal cleanup leaves only covered workspace inert with Settings open",
+            revokeRestore.onlySettingsCoveredInert &&
+              revokeRestore.stageInert &&
+              revokeRestore.sheetInert &&
+              !revokeRestore.headerInert &&
+              !revokeRestore.railInert &&
+              !revokeRestore.settingsCloseInert &&
+              !revokeRestore.settingsTabInert &&
+              !revokeRestore.settingsDialogInert &&
+              !revokeRestore.announcerInert,
+            JSON.stringify(revokeRestore),
+          );
+          await page.keyboard.press("Escape");
+          const revokeSettingsClosed = await waitForDetached(
+            page,
+            "[data-settings-dialog]",
+            3000,
+          );
+          const revokeReturnedToCards = await waitForStageReady(page, "cards");
+          checker.check(
+            "Escape after the revoke confirmation closes Settings and returns to Cards",
+            revokeSettingsClosed && revokeReturnedToCards,
+            `closed=${revokeSettingsClosed} cards=${revokeReturnedToCards}`,
+          );
+        }
       }
     }
   } catch (error) {

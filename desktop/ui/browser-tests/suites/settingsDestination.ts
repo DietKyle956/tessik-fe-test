@@ -2623,6 +2623,314 @@ export const settingsDestinationSuite: BrowserSuite = {
       },
     );
 
+    // 8. Palette stacking above Settings: geometry, inert/focus, layered Escape.
+    await withApp(
+      context,
+      checker,
+      "settings-destination palette stacking",
+      {},
+      async ({ page }) => {
+        const label = "settings-destination palette stacking";
+        const bootReady = await waitForCardsReady(page);
+        checker.check(`${label}: app boots Cards`, bootReady);
+        if (!bootReady) {
+          return;
+        }
+        const opened = await openSettingsViaRail(page, "cards");
+        checkSettingsOpenPresentation(
+          checker,
+          `${label} rail-open`,
+          "cards",
+          opened,
+        );
+        if (!opened.ready || opened.snapshot === null) {
+          return;
+        }
+        const providersTab = page
+          .locator('[data-settings-tab="providers"]')
+          .first();
+        await providersTab.click();
+        const providersReady = await waitForCondition(page, async () =>
+          await page.evaluate(() => {
+            const dialog = document.querySelector(
+              "section[data-settings-dialog]",
+            );
+            const tab = document.querySelector(
+              '[data-settings-tab="providers"]',
+            );
+            const panel = document.querySelector(
+              '[data-settings-panel="providers"]',
+            );
+            if (
+              !(dialog instanceof HTMLElement) ||
+              !(tab instanceof HTMLElement) ||
+              !(panel instanceof HTMLElement)
+            ) {
+              return false;
+            }
+            const rect = panel.getBoundingClientRect();
+            return (
+              dialog.getAttribute("data-settings-section") === "providers" &&
+              tab.getAttribute("aria-selected") === "true" &&
+              rect.width > 0 &&
+              rect.height > 0
+            );
+          }),
+        );
+        checker.check(
+          `${label}: Settings switches to Providers before opening the palette`,
+          providersReady === true,
+        );
+        if (providersReady !== true) {
+          return;
+        }
+        await providersTab.focus();
+        const openerFocused = await page.evaluate(
+          () =>
+            document.activeElement?.matches(
+              '[data-settings-tab="providers"]',
+            ) ?? false,
+        );
+        checker.check(
+          `${label}: Providers tab holds focus as the palette opener`,
+          openerFocused,
+        );
+
+        await page.keyboard.press("Control+K");
+        const paletteOpen = await waitForVisible(
+          page,
+          "[data-command-palette] [role='dialog']",
+          3000,
+        );
+        checker.check(
+          `${label}: Ctrl+K opens the command palette above Settings`,
+          paletteOpen,
+        );
+        if (!paletteOpen) {
+          return;
+        }
+        const inputFocused =
+          (await waitForCondition(
+            page,
+            async () =>
+              await page.evaluate(
+                () =>
+                  document.activeElement?.matches(".shell-palette-input") ??
+                  false,
+              ),
+            1500,
+          )) === true;
+        const paletteState = await page.evaluate(() => {
+          const palette = document.querySelector(
+            "[data-command-palette] [role='dialog']",
+          );
+          const backdrop = document.querySelector("[data-command-palette]");
+          const settings = document.querySelector(
+            "section[data-settings-dialog]",
+          );
+          const layer = document.querySelector("[data-settings-dialog-layer]");
+          if (
+            !(palette instanceof HTMLElement) ||
+            !(backdrop instanceof HTMLElement) ||
+            !(settings instanceof HTMLElement) ||
+            !(layer instanceof HTMLElement)
+          ) {
+            return null;
+          }
+          const isInert = (element: Element | null): boolean =>
+            element !== null &&
+            (element.hasAttribute("inert") ||
+              element.closest("[inert]") !== null);
+          const header = document.querySelector("header.shell-header");
+          const rail = document.querySelector("nav.shell-rail");
+          const settingsClose = document.querySelector("[data-settings-close]");
+          const settingsTab = document.querySelector(
+            '[data-settings-tab="providers"]',
+          );
+          const paletteRect = palette.getBoundingClientRect();
+          const settingsRect = settings.getBoundingClientRect();
+          const left = Math.max(paletteRect.left, settingsRect.left);
+          const right = Math.min(paletteRect.right, settingsRect.right);
+          const top = Math.max(paletteRect.top, settingsRect.top);
+          const bottom = Math.min(paletteRect.bottom, settingsRect.bottom);
+          const overlaps = right > left && bottom > top;
+          const sharedPoint = overlaps
+            ? document.elementFromPoint(
+                (left + right) / 2,
+                (top + bottom) / 2,
+              )
+            : null;
+          const paletteCenterPoint = document.elementFromPoint(
+            paletteRect.left + paletteRect.width / 2,
+            paletteRect.top + paletteRect.height / 2,
+          );
+          const paletteZ = Number.parseInt(
+            window.getComputedStyle(backdrop).zIndex,
+            10,
+          );
+          const layerZ = Number.parseInt(
+            window.getComputedStyle(layer).zIndex,
+            10,
+          );
+          return {
+            overlaps,
+            sharedPointInPalette:
+              sharedPoint !== null && palette.contains(sharedPoint),
+            paletteCenterInPalette:
+              paletteCenterPoint !== null &&
+              palette.contains(paletteCenterPoint),
+            paletteCenteredHorizontally:
+              Math.abs(
+                paletteRect.left +
+                  paletteRect.width / 2 -
+                  window.innerWidth / 2,
+              ) <= 2,
+            paletteZ,
+            layerZ,
+            paletteAboveSettings:
+              Number.isFinite(paletteZ) &&
+              Number.isFinite(layerZ) &&
+              paletteZ > layerZ,
+            paletteAriaModal: palette.getAttribute("aria-modal"),
+            paletteInert: isInert(palette),
+            focusInsidePalette:
+              document.activeElement !== null &&
+              palette.contains(document.activeElement),
+            settingsInert: isInert(settings),
+            settingsCloseInert: isInert(settingsClose),
+            settingsTabInert: isInert(settingsTab),
+            headerInert: isInert(header),
+            railInert: isInert(rail),
+          };
+        });
+        checker.check(
+          `${label}: palette renders as a topmost modal at the viewport center above the Settings dialog`,
+          paletteState !== null &&
+            paletteState.overlaps &&
+            paletteState.sharedPointInPalette &&
+            paletteState.paletteCenterInPalette &&
+            paletteState.paletteCenteredHorizontally &&
+            paletteState.paletteAboveSettings &&
+            paletteState.paletteAriaModal === "true",
+          JSON.stringify(paletteState),
+        );
+        checker.check(
+          `${label}: focus moves inside the palette input`,
+          inputFocused &&
+            paletteState !== null &&
+            paletteState.focusInsidePalette,
+          `inputFocused=${inputFocused} state=${JSON.stringify(paletteState)}`,
+        );
+        checker.check(
+          `${label}: Settings dialog, header, and rail are inert while the palette is open`,
+          paletteState !== null &&
+            !paletteState.paletteInert &&
+            paletteState.settingsInert &&
+            paletteState.settingsCloseInert &&
+            paletteState.settingsTabInert &&
+            paletteState.headerInert &&
+            paletteState.railInert,
+          JSON.stringify(paletteState),
+        );
+
+        await page.keyboard.press("Escape");
+        const paletteClosed = await waitForAbsent(
+          page,
+          "[data-command-palette]",
+          3000,
+        );
+        const openerFocusRestored =
+          (await waitForCondition(
+            page,
+            async () =>
+              await page.evaluate(() => {
+                const active = document.activeElement;
+                const tab = document.querySelector(
+                  '[data-settings-tab="providers"]',
+                );
+                return active instanceof HTMLElement && active === tab;
+              }),
+            2000,
+          )) === true;
+        const afterPaletteEscape = await page.evaluate(() => {
+          const isInert = (element: Element | null): boolean =>
+            element !== null &&
+            (element.hasAttribute("inert") ||
+              element.closest("[inert]") !== null);
+          const dialog = document.querySelector("section[data-settings-dialog]");
+          const app = document.querySelector(".app");
+          const header = document.querySelector("header.shell-header");
+          const rail = document.querySelector("nav.shell-rail");
+          const settingsClose = document.querySelector("[data-settings-close]");
+          const stage = document.querySelector(".shell-stage");
+          const sheet = document.querySelector(".shell-content-sheet");
+          const inertElements = Array.from(
+            document.querySelectorAll("[inert]"),
+          );
+          return {
+            dialogOpen:
+              dialog instanceof HTMLElement &&
+              dialog.getAttribute("role") === "dialog",
+            section:
+              dialog instanceof HTMLElement
+                ? dialog.getAttribute("data-settings-section")
+                : null,
+            activeDestination:
+              app?.getAttribute("data-active-destination") ?? null,
+            workspaceView: app?.getAttribute("data-workspace-view") ?? null,
+            dialogInert: isInert(dialog),
+            headerInert: isInert(header),
+            railInert: isInert(rail),
+            settingsCloseInert: isInert(settingsClose),
+            onlyCoveredWorkspaceInert:
+              inertElements.length === 2 &&
+              inertElements.every(
+                (element) =>
+                  element.classList.contains("shell-stage") ||
+                  element.classList.contains("shell-content-sheet"),
+              ),
+            stageInert: stage !== null && stage.hasAttribute("inert"),
+            sheetInert: sheet !== null && sheet.hasAttribute("inert"),
+          };
+        });
+        checker.check(
+          `${label}: Escape closes only the palette, keeps Settings open on Providers, and restores opener focus`,
+          paletteClosed &&
+            afterPaletteEscape.dialogOpen &&
+            afterPaletteEscape.section === "providers" &&
+            afterPaletteEscape.activeDestination === "settings" &&
+            afterPaletteEscape.workspaceView === "cards" &&
+            openerFocusRestored,
+          JSON.stringify({ ...afterPaletteEscape, openerFocusRestored }),
+        );
+        checker.check(
+          `${label}: palette close restores inert to only the workspace covered by Settings`,
+          afterPaletteEscape.onlyCoveredWorkspaceInert &&
+            afterPaletteEscape.stageInert &&
+            afterPaletteEscape.sheetInert &&
+            !afterPaletteEscape.dialogInert &&
+            !afterPaletteEscape.headerInert &&
+            !afterPaletteEscape.railInert &&
+            !afterPaletteEscape.settingsCloseInert,
+          JSON.stringify(afterPaletteEscape),
+        );
+
+        await page.keyboard.press("Escape");
+        const restored = await waitForWorkspaceRestored(page, "cards");
+        checkWorkspaceRestored(
+          checker,
+          `${label}: second Escape`,
+          "cards",
+          restored,
+        );
+        await checkFocusOnSettingsRailTrigger(
+          checker,
+          page,
+          `${label}: second Escape returns focus to the Settings rail trigger`,
+        );
+      },
+    );
+
     return checker.report;
   },
 };

@@ -53,6 +53,22 @@ describe("modal ownership stack", () => {
     removeModalOwner(stack, 99);
     expect(stack).toEqual([1]);
   });
+
+  test("nested confirmations stay above a lower overlay and return ownership in order", () => {
+    const stack: number[] = [];
+    pushModalOwner(stack, 10);
+    pushModalOwner(stack, 11);
+    expect(isTopModalOwner(stack, 10)).toBe(false);
+    expect(isTopModalOwner(stack, 11)).toBe(true);
+    pushModalOwner(stack, 12);
+    expect(isTopModalOwner(stack, 11)).toBe(false);
+    expect(isTopModalOwner(stack, 12)).toBe(true);
+    removeModalOwner(stack, 12);
+    expect(isTopModalOwner(stack, 11)).toBe(true);
+    removeModalOwner(stack, 11);
+    expect(stack).toEqual([10]);
+    expect(isTopModalOwner(stack, 10)).toBe(true);
+  });
 });
 
 describe("getTrapTargetIndex", () => {

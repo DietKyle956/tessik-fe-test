@@ -233,6 +233,44 @@ describe("resolveNavigationTarget", () => {
     ).toEqual({ kind: "conversation", destination: "conversation" });
   });
 
+  test("resolves settings target with an explicit section", () => {
+    expect(
+      resolveNavigationTarget(
+        { kind: "settings", section: "providers" },
+        makeContext(),
+      ),
+    ).toEqual({
+      kind: "settings",
+      destination: "settings",
+      section: "providers",
+    });
+    expect(
+      resolveNavigationTarget(
+        { kind: "settings", section: "devices" },
+        makeContext(),
+      ),
+    ).toEqual({
+      kind: "settings",
+      destination: "settings",
+      section: "devices",
+    });
+  });
+
+  test("resolves settings target without a section", () => {
+    expect(
+      resolveNavigationTarget({ kind: "settings" }, makeContext()),
+    ).toEqual({ kind: "settings", destination: "settings" });
+  });
+
+  test("normalizes an invalid runtime settings section to omitted", () => {
+    expect(
+      resolveNavigationTarget(
+        { kind: "settings", section: "bogus" as never },
+        makeContext(),
+      ),
+    ).toEqual({ kind: "settings", destination: "settings" });
+  });
+
   test("does not mutate inputs", () => {
     const task = makeTask({ id: "task-1" });
     const context = makeContext({ tasks: [task] });

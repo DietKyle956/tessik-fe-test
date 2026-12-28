@@ -189,6 +189,41 @@ const VIEW_STATE_CARD_SEED = {
   ),
 };
 
+const PROVIDER_SETTINGS_ACTION_ID = "action_open_provider_settings";
+const PROVIDER_SETTINGS_CARD_ID = "0190d8f0-0000-7000-8000-000000000661";
+const PROVIDER_SETTINGS_CARD_REVISION_ID =
+  "0190d8f0-0000-7000-8000-000000000662";
+const PROVIDER_SETTINGS_CARD_TITLE = "Provider connection card";
+
+const PROVIDER_SETTINGS_CARD_FIXTURE = makeViewStateCard({
+  id: PROVIDER_SETTINGS_CARD_ID,
+  revisionId: PROVIDER_SETTINGS_CARD_REVISION_ID,
+  title: PROVIDER_SETTINGS_CARD_TITLE,
+  status: "open",
+  author: "host",
+  actions: [
+    {
+      default: true,
+      effect: { type: "open_provider_settings" },
+      id: PROVIDER_SETTINGS_ACTION_ID,
+      label: "Open providers",
+    },
+  ],
+  createdAt: "2026-12-16T17:04:00.000Z",
+});
+
+const PROVIDER_SETTINGS_CARD_SEED: AppPageOptions = {
+  hubCards: [PROVIDER_SETTINGS_CARD_FIXTURE.snapshot],
+  cardDetails: {
+    [PROVIDER_SETTINGS_CARD_FIXTURE.snapshot.id]:
+      PROVIDER_SETTINGS_CARD_FIXTURE.detail,
+  },
+  cardRevisions: {
+    [PROVIDER_SETTINGS_CARD_FIXTURE.revisionKey]:
+      PROVIDER_SETTINGS_CARD_FIXTURE.revision,
+  },
+};
+
 function buildLongConversationTranscript(count: number) {
   return {
     entries: Array.from({ length: count }, (_, index) => {
@@ -708,6 +743,75 @@ async function waitForSettingsSection(
       .getAttribute("data-settings-section");
     return sectionAttr === section;
   });
+  return result === true;
+}
+
+async function waitForSettingsDialog(page: Page): Promise<boolean> {
+  const result = await waitForCondition(page, async () =>
+    await page.evaluate(() => {
+      const dialog = document.querySelector("[data-settings-dialog]");
+      if (!(dialog instanceof HTMLElement)) {
+        return false;
+      }
+      const bounds = dialog.getBoundingClientRect();
+      if (bounds.width <= 0 || bounds.height <= 0) {
+        return false;
+      }
+      const style = window.getComputedStyle(dialog);
+      return (
+        style.display !== "none" &&
+        style.visibility !== "hidden" &&
+        dialog.getAttribute("role") === "dialog" &&
+        dialog.getAttribute("aria-modal") === null &&
+        dialog.getAttribute("data-shell-destination") === "settings"
+      );
+    }),
+  );
+  return result === true;
+}
+
+async function waitForSettingsFocus(page: Page): Promise<boolean> {
+  const result = await waitForCondition(page, async () =>
+    await page.evaluate(() => {
+      const dialog = document.querySelector("[data-settings-dialog]");
+      const active = document.activeElement;
+      return dialog !== null && active !== null && dialog.contains(active);
+    }),
+  );
+  return result === true;
+}
+
+async function waitForActiveRail(
+  page: Page,
+  destination: string,
+): Promise<boolean> {
+  const result = await waitForCondition(page, async () =>
+    await page.evaluate((expected: string) => {
+      const button = document.querySelector(
+        `.shell-rail button[data-shell-destination="${expected}"]`,
+      );
+      const app = document.querySelector(".app");
+      return (
+        button !== null &&
+        button.getAttribute("aria-current") === "page" &&
+        app?.getAttribute("data-active-destination") === expected
+      );
+    }, destination),
+  );
+  return result === true;
+}
+
+async function waitForActiveElement(
+  page: Page,
+  selector: string,
+): Promise<boolean> {
+  const result = await waitForCondition(page, async () =>
+    await page.evaluate(
+      (candidate) =>
+        document.activeElement?.matches(candidate) ?? false,
+      selector,
+    ),
+  );
   return result === true;
 }
 
@@ -2979,6 +3083,175 @@ export const navigationSuite: BrowserSuite = {
             page,
             `button[data-task-id="${SEED_IDS.taskBuild}"]`,
           ),
+        );
+      },
+    );
+
+    // 18. Header controls close Settings and perform their action.
+    await withApp(
+      context,
+      checker,
+      "settings-header-controls",
+      {},
+      async ({ page }) => {
+        checker.check(
+          "settings-header-controls: app opens on Cards",
+          await waitForShellView(page, "cards"),
+        );
+        await page
+          .locator('button[data-shell-destination="settings"]')
+          .first()
+          .click();
+        checker.check(
+          "settings-header-controls: Settings dialog opens",
+          (await waitForShellView(page, "settings")) &&
+            (await waitForSettingsDialog(page)),
+        );
+        checker.check(
+          "settings-header-controls: project focus changes to Harbor while Settings open",
+          await selectProjectFocus(page, SEED_IDS.projectHarbor),
+        );
+        checker.check(
+          "settings-header-controls: focus change closes Settings dialog",
+          await waitForAbsent(page, "[data-settings-dialog]"),
+        );
+        checker.check(
+          "settings-header-controls: prior Cards workspace restored with focus applied",
+          (await waitForShellView(page, "cards")) &&
+            (await waitForActiveRail(page, "cards")) &&
+            (await projectFocusValue(page)) === SEED_IDS.projectHarbor,
+          `focus=${await projectFocusValue(page)}`,
+        );
+        await page
+          .locator('button[data-shell-destination="settings"]')
+          .first()
+          .click();
+        checker.check(
+          "settings-header-controls: Settings reopens for Conversation control",
+          (await waitForShellView(page, "settings")) &&
+            (await waitForSettingsDialog(page)),
+        );
+        await page.locator("button[data-open-conversation]").first().click();
+        checker.check(
+          "settings-header-controls: Conversation control closes Settings dialog",
+          await waitForAbsent(page, "[data-settings-dialog]"),
+        );
+        checker.check(
+          "settings-header-controls: Conversation destination opens",
+          await waitForShellView(page, "conversation"),
+        );
+        const conversationPressed = await page
+          .locator("button[data-open-conversation]")
+          .first()
+          .getAttribute("aria-pressed");
+        checker.check(
+          "settings-header-controls: Conversation header control reflects active state",
+          conversationPressed === "true",
+          `aria-pressed=${String(conversationPressed)}`,
+        );
+      },
+    );
+
+    // 19. Keyboard shortcut enters Settings as the destination dialog and returns focus.
+    await withApp(
+      context,
+      checker,
+      "settings-shortcut-entry",
+      {},
+      async ({ page }) => {
+        checker.check(
+          "settings-shortcut-entry: app opens on Cards",
+          await waitForShellView(page, "cards"),
+        );
+        await page
+          .locator('button[data-shell-destination="cards"]')
+          .first()
+          .focus();
+        await page.keyboard.press("Control+,");
+        checker.check(
+          "settings-shortcut-entry: Ctrl+, opens Settings destination dialog",
+          (await waitForShellView(page, "settings")) &&
+            (await waitForSettingsDialog(page)) &&
+            (await waitForActiveRail(page, "settings")),
+        );
+        checker.check(
+          "settings-shortcut-entry: initial focus enters Settings dialog",
+          await waitForSettingsFocus(page),
+        );
+        checker.check(
+          "settings-shortcut-entry: underlying Cards destination preserved",
+          await waitForVisible(page, '[data-shell-destination="cards"]'),
+        );
+        await page.keyboard.press("Escape");
+        checker.check(
+          "settings-shortcut-entry: Escape closes Settings",
+          await waitForAbsent(page, "[data-settings-dialog]"),
+        );
+        checker.check(
+          "settings-shortcut-entry: prior Cards destination restored",
+          (await waitForShellView(page, "cards")) &&
+            (await waitForActiveRail(page, "cards")),
+        );
+        checker.check(
+          "settings-shortcut-entry: opener focus returns to Cards rail control",
+          await waitForActiveElement(
+            page,
+            'button[data-shell-destination="cards"]',
+          ),
+        );
+      },
+    );
+
+    // 20. open_provider_settings Card effect enters Settings on Providers.
+    await withApp(
+      context,
+      checker,
+      "settings-provider-card-effect",
+      PROVIDER_SETTINGS_CARD_SEED,
+      async ({ page }) => {
+        checker.check(
+          "settings-provider-card-effect: app opens on Cards",
+          await waitForShellView(page, "cards"),
+        );
+        const cardRowSelector = `button[data-card-row][data-card-id="${PROVIDER_SETTINGS_CARD_ID}"]`;
+        checker.check(
+          "settings-provider-card-effect: provider card row visible",
+          await waitForVisible(page, cardRowSelector),
+        );
+        await page.locator(cardRowSelector).first().click();
+        checker.check(
+          "settings-provider-card-effect: Card detail modal opens",
+          await waitForCardModal(
+            page,
+            PROVIDER_SETTINGS_CARD_ID,
+            PROVIDER_SETTINGS_CARD_TITLE,
+          ),
+        );
+        const actionButtonSelector = `[data-detail-modal="card"] [data-card-action="${PROVIDER_SETTINGS_ACTION_ID}"]`;
+        checker.check(
+          "settings-provider-card-effect: provider action button visible",
+          await waitForVisible(page, actionButtonSelector),
+        );
+        await page.locator(actionButtonSelector).first().click();
+        checker.check(
+          "settings-provider-card-effect: Settings destination dialog opens",
+          (await waitForShellView(page, "settings")) &&
+            (await waitForSettingsDialog(page)) &&
+            (await waitForActiveRail(page, "settings")),
+        );
+        checker.check(
+          "settings-provider-card-effect: Providers section active",
+          await waitForSettingsSection(page, "providers"),
+        );
+        checker.check(
+          "settings-provider-card-effect: Card detail modal closes",
+          await waitForAbsent(page, '[data-detail-modal="card"]'),
+        );
+        checker.check(
+          "settings-provider-card-effect: prior Cards destination preserved",
+          (await waitForVisible(page, '[data-shell-destination="cards"]')) &&
+            (await waitForVisible(page, "[data-cards-list]")) &&
+            (await waitForVisible(page, cardRowSelector)),
         );
       },
     );

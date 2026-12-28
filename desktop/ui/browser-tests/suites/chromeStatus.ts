@@ -701,11 +701,25 @@ export const chromeStatusSuite: BrowserSuite = {
           JSON.stringify(navText),
         );
 
-        await handle.setSnapshotFailure(false);
-        await page
-          .locator("[data-connection-control] [data-connection-retry]")
-          .first()
-          .click();
+        await page.evaluate(() => {
+          const testWindow = window as unknown as {
+            __tessikTest?: { setSnapshotFailure(failing: boolean): void };
+          };
+          const controls = testWindow.__tessikTest;
+          if (controls === undefined) {
+            throw new Error(
+              "tessik browser fixture controls are not installed",
+            );
+          }
+          controls.setSnapshotFailure(false);
+          const retry = document.querySelector<HTMLElement>(
+            "[data-connection-control] [data-connection-retry]",
+          );
+          if (retry === null) {
+            throw new Error("connection retry control unavailable");
+          }
+          retry.click();
+        });
 
         const recovered = await waitForConnection(page, "connected", {
           expectedStatus: "live",

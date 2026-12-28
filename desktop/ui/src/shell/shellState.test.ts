@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { parseActivityEvent } from "../activity/activityModel";
 import type { ActivityEventRecord } from "../activity/activityWire";
+import { resolveCardEffectIntent } from "../cards/cardModel";
 import {
   CardAuthor,
   CardStatus,
@@ -9,6 +10,7 @@ import {
 } from "../contract/generated";
 import type { DroneRecord, TaskRecord } from "../tasks/taskWire";
 import { resolveNavigationTarget } from "./navigationTarget";
+import { buildPaletteCommands } from "./paletteCommands";
 import {
   DEFAULT_SHELL_DESTINATION,
   SHELL_DESTINATIONS,
@@ -1341,6 +1343,55 @@ describe("deep-link navigation sequences", () => {
     });
     expect(reconciled.cards).toEqual(state.viewState.cards);
   });
+
+  test("settings deep link opens the requested section while preserving workspace state", () => {
+    const seeded = seedViewSelections(
+      createShellState({
+        view: "tasks",
+        projectFocus: "Alpha",
+        settingsSection: "general",
+      }),
+    );
+    const resolved = resolveNavigationTarget(
+      { kind: "settings", section: "providers" },
+      { tasks: [], drones: [], availableProjectIds: [] },
+    );
+    if (resolved.kind !== "settings") {
+      throw new Error("expected settings target");
+    }
+
+    const next = reduceShellState(seeded, {
+      type: "navigate",
+      destination: resolved.destination,
+      ...(resolved.section === undefined
+        ? {}
+        : { settingsSection: resolved.section }),
+    });
+
+    expect(next.view).toBe("settings");
+    expect(next.settingsReturnView).toBe("tasks");
+    expect(next.returnDestination).toBe("tasks");
+    expect(getRailActiveDestination(next)).toBe("settings");
+    expect(next.settingsSection).toBe("providers");
+    expect(next.viewState.settings).toEqual({ section: "providers" });
+    expect(next.projectFocus).toBe("Alpha");
+    expect(next.paletteOpen).toBe(false);
+    expect(next.viewState.cards).toEqual({
+      historyMode: true,
+      openSelectedId: null,
+      historySelectedId: null,
+      findOpen: true,
+      findQuery: "needle",
+      findIndex: 2,
+    });
+    expect(next.viewState.tasks).toEqual({
+      filter: "active",
+      selectedTaskId: null,
+      activeTab: "timeline",
+    });
+    expect(next.viewState.activity).toEqual({ selectedEventId: null });
+    expect(next.viewState.conversation).toBe(seeded.viewState.conversation);
+  });
 });
 
 describe("settings destination state", () => {
@@ -1745,6 +1796,136 @@ describe("settings destination state", () => {
     expect(conversationClosed.view).toBe("cards");
     expect(conversationClosed.returnDestination).toBe("cards");
     expect(conversationClosed.viewState).toBe(settings.viewState);
+  });
+
+  test("settings keyboard shortcut opens settings destination from workspace state", () => {
+    const shortcuts = [
+      resolveShellShortcut(keyInput({ key: ",", metaKey: true })),
+      resolveShellShortcut(
+        keyInput({ key: ",", ctrlKey: true, isMac: false }),
+      ),
+    ];
+    for (const shortcut of shortcuts) {
+      if (shortcut === null || shortcut.type !== "navigate") {
+        throw new Error("expected navigate shortcut");
+      }
+      expect(shortcut.destination).toBe("settings");
+      const opened = reduceShellState(
+        createShellState({
+          view: "tasks",
+          projectFocus: "Alpha",
+          settingsSection: "devices",
+        }),
+        shortcut,
+      );
+      expect(opened.view).toBe("settings");
+      expect(opened.settingsReturnView).toBe("tasks");
+      expect(opened.returnDestination).toBe("tasks");
+      expect(getRailActiveDestination(opened)).toBe("settings");
+      expect(opened.projectFocus).toBe("Alpha");
+      expect(opened.settingsSection).toBe("devices");
+    }
+  });
+
+  test("palette commands route through the settings destination and sections", () => {
+    const byId = new Map(
+      buildPaletteCommands().map((command) => [String(command.id), command]),
+    );
+    const settingsCommand = byId.get("destination:settings");
+    if (
+      settingsCommand === undefined ||
+      settingsCommand.kind !== "destination"
+    ) {
+      throw new Error("expected destination:settings command");
+    }
+    expect(settingsCommand.destination).toBe("settings");
+
+    const fromClosed = reduceShellState(
+      reduceShellState(createShellState({ view: "cards" }), {
+        type: "openPalette",
+      }),
+      { type: "navigate", destination: settingsCommand.destination },
+    );
+    expect(fromClosed.view).toBe("settings");
+    expect(fromClosed.settingsReturnView).toBe("cards");
+    expect(fromClosed.paletteOpen).toBe(false);
+
+    for (const destination of ["cards", "tasks", "activity"] as const) {
+      const command = byId.get(`destination:${destination}`);
+      if (command === undefined || command.kind !== "destination") {
+        throw new Error(`expected destination:${destination} command`);
+      }
+      const settingsOpen = reduceShellState(
+        createShellState({ view: "cards" }),
+        {
+          type: "navigate",
+          destination: "settings",
+          settingsSection: "providers",
+        },
+      );
+      const next = reduceShellState(
+        reduceShellState(settingsOpen, { type: "openPalette" }),
+        { type: "navigate", destination: command.destination },
+      );
+      expect(next.view).toBe(destination);
+      expect(next.settingsReturnView).toBeNull();
+      expect(next.returnDestination).toBe(destination);
+      expect(next.paletteOpen).toBe(false);
+    }
+
+    const sectionCommand = byId.get("settings-section:devices");
+    if (
+      sectionCommand === undefined ||
+      sectionCommand.kind !== "settings-section"
+    ) {
+      throw new Error("expected settings-section:devices command");
+    }
+    const settingsOpen = reduceShellState(
+      createShellState({ view: "tasks" }),
+      {
+        type: "navigate",
+        destination: "settings",
+        settingsSection: "providers",
+      },
+    );
+    const sectionSwitch = reduceShellState(
+      reduceShellState(settingsOpen, { type: "openPalette" }),
+      {
+        type: "navigate",
+        destination: "settings",
+        settingsSection: sectionCommand.section,
+      },
+    );
+    expect(sectionSwitch.view).toBe("settings");
+    expect(sectionSwitch.settingsReturnView).toBe("tasks");
+    expect(sectionSwitch.settingsSection).toBe("devices");
+    expect(sectionSwitch.viewState.settings).toEqual({ section: "devices" });
+    expect(sectionSwitch.paletteOpen).toBe(false);
+  });
+
+  test("open_provider_settings card effect lands settings on Providers", () => {
+    const intent = resolveCardEffectIntent({ type: "open_provider_settings" });
+    if (intent === null || intent.kind !== "navigate_settings") {
+      throw new Error("expected navigate_settings intent");
+    }
+    expect(intent.section).toBe("providers");
+
+    const seeded = seedViewSelections(
+      createShellState({ view: "cards", projectFocus: "Alpha" }),
+    );
+    const next = reduceShellState(seeded, {
+      type: "navigate",
+      destination: "settings",
+      settingsSection: intent.section,
+    });
+    expect(next.view).toBe("settings");
+    expect(next.settingsReturnView).toBe("cards");
+    expect(next.returnDestination).toBe("cards");
+    expect(next.settingsSection).toBe("providers");
+    expect(next.viewState.settings).toEqual({ section: "providers" });
+    expect(next.projectFocus).toBe("Alpha");
+    expect(next.viewState.cards.openSelectedId).toBeNull();
+    expect(next.viewState.cards.findOpen).toBe(true);
   });
 });
 

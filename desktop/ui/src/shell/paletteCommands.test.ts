@@ -73,6 +73,16 @@ describe("PALETTE_COMMANDS", () => {
       expect(getPaletteCommandLabel(command)).toBe(command.label);
     }
   });
+
+  test("routes the Settings destination command to the settings destination", () => {
+    const command = PALETTE_COMMANDS.find(
+      (candidate) => candidate.id === "destination:settings",
+    );
+    expect(command).toMatchObject({
+      kind: "destination",
+      destination: "settings",
+    });
+  });
 });
 
 describe("buildPaletteCommands", () => {
@@ -92,6 +102,20 @@ describe("buildPaletteCommands", () => {
         (command) => String(command.id),
       ),
     ).toEqual(expectedIds);
+  });
+
+  test("creates a matching settings-section command for every Settings section", () => {
+    const commands = buildPaletteCommands(SOURCE);
+    for (const section of SETTINGS_SECTIONS) {
+      const command = commands.find(
+        (candidate) => candidate.id === `settings-section:${section}`,
+      );
+      expect(command).toMatchObject({
+        kind: "settings-section",
+        id: `settings-section:${section}`,
+        section,
+      });
+    }
   });
 
   test("orders base, projects, tasks, cards, then settings sections", () => {

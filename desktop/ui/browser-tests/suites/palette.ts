@@ -568,6 +568,118 @@ async function waitForSettingsSection(
   return result === true;
 }
 
+async function waitForSettingsDialog(page: Page): Promise<boolean> {
+  const result = await waitForCondition(page, async () =>
+    await page.evaluate(() => {
+      const dialog = document.querySelector("[data-settings-dialog]");
+      if (!(dialog instanceof HTMLElement)) {
+        return false;
+      }
+      const bounds = dialog.getBoundingClientRect();
+      if (bounds.width <= 0 || bounds.height <= 0) {
+        return false;
+      }
+      const style = window.getComputedStyle(dialog);
+      return (
+        style.display !== "none" &&
+        style.visibility !== "hidden" &&
+        dialog.getAttribute("role") === "dialog" &&
+        dialog.getAttribute("aria-modal") === null &&
+        dialog.getAttribute("data-shell-destination") === "settings"
+      );
+    }),
+  );
+  return result === true;
+}
+
+async function waitForSettingsFocus(page: Page): Promise<boolean> {
+  const result = await waitForCondition(page, async () =>
+    await page.evaluate(() => {
+      const dialog = document.querySelector("[data-settings-dialog]");
+      const active = document.activeElement;
+      return dialog !== null && active !== null && dialog.contains(active);
+    }),
+  );
+  return result === true;
+}
+
+async function waitForActiveRail(
+  page: Page,
+  destination: string,
+): Promise<boolean> {
+  const result = await waitForCondition(page, async () =>
+    await page.evaluate((expected: string) => {
+      const button = document.querySelector(
+        `.shell-rail button[data-shell-destination="${expected}"]`,
+      );
+      const app = document.querySelector(".app");
+      return (
+        button !== null &&
+        button.getAttribute("aria-current") === "page" &&
+        app?.getAttribute("data-active-destination") === expected
+      );
+    }, destination),
+  );
+  return result === true;
+}
+
+interface SettingsPaletteStackSnapshot {
+  paletteVisible: boolean;
+  paletteTopmostAtCenter: boolean;
+  paletteFocused: boolean;
+  paletteInert: boolean;
+  settingsVisible: boolean;
+  settingsInert: boolean;
+}
+
+async function readSettingsPaletteStack(
+  page: Page,
+): Promise<SettingsPaletteStackSnapshot> {
+  return await page.evaluate(() => {
+    const visible = (element: Element | null): boolean => {
+      if (!(element instanceof HTMLElement)) {
+        return false;
+      }
+      const bounds = element.getBoundingClientRect();
+      if (bounds.width <= 0 || bounds.height <= 0) {
+        return false;
+      }
+      const style = window.getComputedStyle(element);
+      return style.display !== "none" && style.visibility !== "hidden";
+    };
+    const isInert = (element: Element | null): boolean =>
+      element !== null &&
+      (element.hasAttribute("inert") || element.closest("[inert]") !== null);
+    const palette = document.querySelector("[data-command-palette]");
+    const paletteDialog =
+      palette === null ? null : palette.querySelector('[role="dialog"]');
+    const settingsDialog = document.querySelector("[data-settings-dialog]");
+    const active = document.activeElement;
+    let paletteTopmostAtCenter = false;
+    if (paletteDialog instanceof HTMLElement) {
+      const bounds = paletteDialog.getBoundingClientRect();
+      if (bounds.width > 0 && bounds.height > 0) {
+        const hit = document.elementFromPoint(
+          bounds.left + bounds.width / 2,
+          bounds.top + bounds.height / 2,
+        );
+        paletteTopmostAtCenter = hit !== null && paletteDialog.contains(hit);
+      }
+    }
+    return {
+      paletteVisible: visible(palette),
+      paletteTopmostAtCenter,
+      paletteFocused:
+        paletteDialog !== null &&
+        active !== null &&
+        paletteDialog.contains(active),
+      paletteInert: isInert(palette),
+      settingsVisible: visible(settingsDialog),
+      settingsInert: isInert(settingsDialog),
+    };
+  });
+}
+
 function isToleratedSandboxError(message: string): boolean {
   return (
     /SecurityError/i.test(message) &&
@@ -1592,6 +1704,247 @@ export const paletteSuite: BrowserSuite = {
         checker.check(
           "history-card-command-selection: palette stays closed after modal Escape",
           await waitForPaletteClosed(page),
+        );
+      },
+    );
+
+    // 8. Settings destination command selected from the palette opens Settings.
+    await withApp(
+      context,
+      checker,
+      "settings-destination-command",
+      {},
+      async ({ page }) => {
+        checker.check(
+          "settings-destination-command: app opens on Cards",
+          await waitForShellView(page, "cards"),
+        );
+        await page
+          .locator('button[data-shell-destination="cards"]')
+          .first()
+          .focus();
+        await page.keyboard.press("Control+K");
+        checker.check(
+          "settings-destination-command: palette opens",
+          await waitForPaletteDialog(page),
+        );
+        const input = page.locator(".shell-palette-input").first();
+        await input.fill("Settings");
+        checker.check(
+          "settings-destination-command: Settings destination command selected",
+          await waitForSelectedOption(page, "destination:settings"),
+        );
+        await page.keyboard.press("Enter");
+        checker.check(
+          "settings-destination-command: palette closes after selection",
+          await waitForPaletteClosed(page),
+        );
+        checker.check(
+          "settings-destination-command: Settings destination opens",
+          await waitForShellView(page, "settings"),
+        );
+        checker.check(
+          "settings-destination-command: Settings dialog visible",
+          await waitForSettingsDialog(page),
+        );
+        checker.check(
+          "settings-destination-command: general section active",
+          await waitForSettingsSection(page, "general"),
+        );
+        checker.check(
+          "settings-destination-command: Settings rail item active",
+          await waitForActiveRail(page, "settings"),
+        );
+        checker.check(
+          "settings-destination-command: underlying Cards destination preserved",
+          await waitForVisible(page, '[data-shell-destination="cards"]'),
+        );
+        checker.check(
+          "settings-destination-command: underlying Cards list preserved",
+          await waitForVisible(page, "[data-cards-list]"),
+        );
+        checker.check(
+          "settings-destination-command: focus enters Settings dialog",
+          await waitForSettingsFocus(page),
+        );
+      },
+    );
+
+    // 9. Palette stacks above Settings; section stays, destination navigates.
+    await withApp(
+      context,
+      checker,
+      "settings-palette-stacking",
+      {},
+      async ({ page }) => {
+        checker.check(
+          "settings-palette-stacking: app opens on Cards",
+          await waitForShellView(page, "cards"),
+        );
+        await page
+          .locator('button[data-shell-destination="settings"]')
+          .first()
+          .click();
+        checker.check(
+          "settings-palette-stacking: Settings dialog opens",
+          (await waitForShellView(page, "settings")) &&
+            (await waitForSettingsDialog(page)),
+        );
+        checker.check(
+          "settings-palette-stacking: focus starts inside Settings dialog",
+          await waitForSettingsFocus(page),
+        );
+        await page.keyboard.press("Control+K");
+        checker.check(
+          "settings-palette-stacking: palette opens above Settings",
+          await waitForPaletteDialog(page),
+        );
+        const stackResult = await waitForCondition(page, async () => {
+          const snapshot = await readSettingsPaletteStack(page);
+          return snapshot.paletteVisible &&
+            snapshot.paletteTopmostAtCenter &&
+            snapshot.paletteFocused &&
+            !snapshot.paletteInert &&
+            snapshot.settingsVisible &&
+            snapshot.settingsInert
+            ? snapshot
+            : false;
+        });
+        checker.check(
+          "settings-palette-stacking: palette is topmost at center, focused, and Settings dialog is inert behind",
+          stackResult !== null,
+          JSON.stringify(stackResult),
+        );
+        const paletteInputFocused =
+          (await waitForCondition(
+            page,
+            async () => await isPaletteInputFocused(page),
+            1500,
+          )) === true;
+        checker.check(
+          "settings-palette-stacking: focus moves into palette input",
+          paletteInputFocused,
+        );
+        const input = page.locator(".shell-palette-input").first();
+        await input.fill("Providers");
+        checker.check(
+          "settings-palette-stacking: Providers section command matched",
+          await waitForOnlyPaletteOption(page, "settings-section:providers"),
+        );
+        await waitForSelectedOption(page, "settings-section:providers");
+        await page.keyboard.press("Enter");
+        checker.check(
+          "settings-palette-stacking: palette closes after section command",
+          await waitForPaletteClosed(page),
+        );
+        checker.check(
+          "settings-palette-stacking: Settings stays open on section command",
+          (await waitForShellView(page, "settings")) &&
+            (await waitForSettingsDialog(page)),
+        );
+        checker.check(
+          "settings-palette-stacking: providers section active",
+          await waitForSettingsSection(page, "providers"),
+        );
+        checker.check(
+          "settings-palette-stacking: Settings rail item remains active",
+          await waitForActiveRail(page, "settings"),
+        );
+        await page.keyboard.press("Control+K");
+        checker.check(
+          "settings-palette-stacking: palette reopens over Settings",
+          await waitForPaletteDialog(page),
+        );
+        const secondInput = page.locator(".shell-palette-input").first();
+        await secondInput.fill("Tasks");
+        checker.check(
+          "settings-palette-stacking: Tasks destination command matched",
+          await waitForOnlyPaletteOption(page, "destination:tasks"),
+        );
+        await waitForSelectedOption(page, "destination:tasks");
+        await page.keyboard.press("Enter");
+        checker.check(
+          "settings-palette-stacking: palette closes after destination command",
+          await waitForPaletteClosed(page),
+        );
+        checker.check(
+          "settings-palette-stacking: destination command closes Settings dialog",
+          await waitForAbsent(page, "[data-settings-dialog]"),
+        );
+        checker.check(
+          "settings-palette-stacking: destination command navigates to Tasks",
+          await waitForShellView(page, "tasks"),
+        );
+        checker.check(
+          "settings-palette-stacking: Tasks rail item active",
+          await waitForActiveRail(page, "tasks"),
+        );
+      },
+    );
+
+    // 10. Escape closes the palette above Settings before closing Settings.
+    await withApp(
+      context,
+      checker,
+      "settings-palette-escape",
+      {},
+      async ({ page }) => {
+        checker.check(
+          "settings-palette-escape: app opens on Cards",
+          await waitForShellView(page, "cards"),
+        );
+        await page
+          .locator('button[data-shell-destination="cards"]')
+          .first()
+          .focus();
+        await page.keyboard.press("Control+K");
+        checker.check(
+          "settings-palette-escape: palette opens",
+          await waitForPaletteDialog(page),
+        );
+        const input = page.locator(".shell-palette-input").first();
+        await input.fill("Settings");
+        await waitForSelectedOption(page, "destination:settings");
+        await page.keyboard.press("Enter");
+        checker.check(
+          "settings-palette-escape: Settings opens from palette",
+          (await waitForPaletteClosed(page)) &&
+            (await waitForShellView(page, "settings")) &&
+            (await waitForSettingsDialog(page)),
+        );
+        checker.check(
+          "settings-palette-escape: focus inside Settings dialog before palette",
+          await waitForSettingsFocus(page),
+        );
+        await page.keyboard.press("Control+K");
+        checker.check(
+          "settings-palette-escape: palette opens above Settings",
+          await waitForPaletteDialog(page),
+        );
+        await page.keyboard.press("Escape");
+        checker.check(
+          "settings-palette-escape: Escape closes palette first",
+          await waitForPaletteClosed(page),
+        );
+        checker.check(
+          "settings-palette-escape: Settings dialog stays visible and active",
+          (await waitForSettingsDialog(page)) &&
+            (await waitForShellView(page, "settings")) &&
+            (await waitForActiveRail(page, "settings")) &&
+            (await waitForSettingsFocus(page)),
+        );
+        await page.keyboard.press("Escape");
+        checker.check(
+          "settings-palette-escape: second Escape closes Settings",
+          await waitForAbsent(page, "[data-settings-dialog]"),
+        );
+        checker.check(
+          "settings-palette-escape: prior Cards destination restored",
+          await waitForShellView(page, "cards"),
+        );
+        checker.check(
+          "settings-palette-escape: Cards rail item active",
+          await waitForActiveRail(page, "cards"),
         );
       },
     );

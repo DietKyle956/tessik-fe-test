@@ -539,6 +539,18 @@ export default function App({
           dispatchShellWithRail({ type: "openConversation" });
           break;
         }
+        case "settings": {
+          dispatchShellWithRail(
+            resolved.section === undefined
+              ? { type: "navigate", destination: "settings" }
+              : {
+                  type: "navigate",
+                  destination: "settings",
+                  settingsSection: resolved.section,
+                },
+          );
+          break;
+        }
       }
     },
     [dispatchShellWithRail],
@@ -1031,7 +1043,12 @@ export default function App({
         onToggleContentRail={toggleContentRail}
         openCardCount={openCardCount}
         contentToggleRef={contentToggleRef}
-        onRetryConnection={handleRetryConnection}
+        onRetryConnection={() => {
+          if (stateRef.current.view === "settings") {
+            dispatchShell({ type: "dismissSettings" });
+          }
+          handleRetryConnection();
+        }}
         onProjectFocusChange={(focus) =>
           dispatchShell({ type: "setProjectFocus", projectId: focus })
         }

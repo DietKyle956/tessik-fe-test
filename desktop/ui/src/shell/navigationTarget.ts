@@ -1,4 +1,8 @@
 import {
+  SETTINGS_SECTIONS,
+  type SettingsSection,
+} from "../cards/cardWire";
+import {
   classifyTaskFilter,
   filterAndOrderTasks,
 } from "../tasks/taskModel";
@@ -14,7 +18,8 @@ export type NavigationTarget =
   | { kind: "task"; taskId: string; tab?: TaskTab }
   | { kind: "card"; cardId: string }
   | { kind: "project"; projectId: string }
-  | { kind: "conversation" };
+  | { kind: "conversation" }
+  | { kind: "settings"; section?: SettingsSection };
 
 export interface NavigationContext {
   tasks: readonly TaskRecord[];
@@ -37,7 +42,12 @@ export type ResolvedNavigationTarget =
     }
   | { kind: "card"; destination: "cards"; cardId: string }
   | { kind: "project"; destination: "tasks"; projectFocus: string | null }
-  | { kind: "conversation"; destination: "conversation" };
+  | { kind: "conversation"; destination: "conversation" }
+  | {
+      kind: "settings";
+      destination: "settings";
+      section?: SettingsSection;
+    };
 
 export interface TaskViewSelection {
   filter: TaskFilter;
@@ -98,6 +108,16 @@ export function resolveNavigationTarget(
         kind: "conversation",
         destination: "conversation",
       };
+    case "settings": {
+      const section =
+        target.section !== undefined &&
+        SETTINGS_SECTIONS.includes(target.section)
+          ? target.section
+          : undefined;
+      return section === undefined
+        ? { kind: "settings", destination: "settings" }
+        : { kind: "settings", destination: "settings", section };
+    }
   }
 }
 
