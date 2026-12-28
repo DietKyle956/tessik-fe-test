@@ -1,6 +1,6 @@
 {
   "project": "tessik-fe-test",
-  "last_updated": "2026-12-23",
+  "last_updated": "2026-12-28",
   "rules": {
     "single_active_feature": true,
     "passing_requires_evidence": true,
@@ -1351,14 +1351,18 @@
       "area": "quality",
       "title": "Record the docked rail and shared detail modal direction in the direction doc and ADR and gate the migration",
       "user_visible_behavior": "The frontend direction documentation describes the 352px docked content rail, 860px sheet fallback, shared rail rows, and shared detail modal in place of the wide destination rails, the Cards pager and expanded split, and the Tasks two-pane detail. A local ADR records the reversal and its trade-offs: a smaller rail gives the particle field room and one consistent scan-then-open model across work surfaces, at the cost of side-by-side Task list and detail and moving Card actions and body behind one click. The canonical Tessik repository, its ADRs, GLOSSARY.md, and the Hub contract mirror remain untouched, and ./init.sh passes the full migration gate.",
-      "status": "not_started",
+      "status": "passing",
       "verification": [
         "Review frontend-direction.md and the new local ADR to confirm they replace wide destination rails, Cards pager/inline/expanded split, and Tasks two-pane detail with the docked rail and shared modal model, record the trade-offs, and do not alter canonical Tessik docs, ADRs, GLOSSARY.md, or the contract mirror.",
         "Run drift checks, verify all new copy is in the message catalog and generated messages are current, and confirm contract mirror files remain byte-identical.",
         "Run ./init.sh and verify verify-state passes, frozen install, drift checks, strict type checking, Bun tests, and the built-UI browser suite pass with zero failures, clean axe scans, and zero console or page errors."
       ],
-      "evidence": [],
-      "notes": "Blocked by: fe-055, fe-056, fe-057, fe-058, fe-059, fe-060, and fe-061. Source: spec/2026-12-23-docked-content-rail-and-detail-modal.md (documentation and prototype constraints, testing decisions)."
+      "evidence": [
+        "[2026-12-28T14:07:27Z] Reviewed frontend-direction.md and docs/adr/0001-docked-content-rail-and-shared-detail-modal.md: 352px docked content rail for Cards/Tasks/Activity, 860px sheet fallback, shared RailRow and DetailModal (nested stacking/focus/height modes), Cards list/history/Find/brackets, Tasks modal tabs/actions/Settle gate, Activity event modal with nested target modals, selection clearing on destination/Project changes, deep links opening target modals; reversal and trade-offs recorded; canonical Tessik docs/ADRs/GLOSSARY untouched.",
+        "[2026-12-28T14:07:27Z] Drift gates green: tokens up to date (tokens.css and frameHostStylesheet.ts), messages up to date, bridge 6222f5067de66bfbf75117968d11268efe50c261b20075cac8795fad2f654b95, contract mirror 80 files byte-identical; no code or copy changed.",
+        "[2026-12-28T14:07:27Z] ./init.sh passed: verify-state all checks, frozen install (no changes), strict tsc --noEmit exit 0, 1493 Bun tests pass/0 fail across 69 files (364944 expect calls), built-UI browser suite 4310/4310 checks across 20 suites with clean axe scans and zero console/page errors."
+      ],
+      "notes": "Blocked by: fe-055, fe-056, fe-057, fe-058, fe-059, fe-060, and fe-061. Source: spec/2026-12-23-docked-content-rail-and-detail-modal.md (documentation and prototype constraints, testing decisions).\n[2026-12-28T14:01:29Z] Session 074: recording the docked rail and shared detail modal direction in frontend-direction.md and a local ADR, then running the migration gate.\n[2026-12-28T14:07:27Z] Session 074: recorded the docked rail and shared detail modal direction in frontend-direction.md and local ADR; migration gate green."
     }
   ]
 }

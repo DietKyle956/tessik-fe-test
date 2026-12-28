@@ -2,19 +2,17 @@
 
 ## Verified Now
 
-- What is currently working: fe-061 is complete. `./init.sh` runs frozen install, generated-artifact drift gates (`tokens:check`, `messages:check`, `bridge:check`, `contract:mirror:check`), strict `tsc --noEmit`, `bun test`, and the built-UI Playwright browser suite (20 suites).
-- Docked rails: Cards, Tasks, and Activity use a fixed 352px content rail (`calc(var(--shell-rail-width) * 2)`, twice the 176px left rail); Conversation keeps clamp(440px, 40vw, 640px) and Settings keeps clamp(520px, 48vw, 720px) with unchanged content.
-- Responsive breakpoint: the content-sheet fallback media query and App matchMedia query are `(max-width: 860px)`. At 1024x768 the rail is docked with the 320px particle field minimum and no horizontal/vertical overflow at 1024x768, 1280x800, 1440x900, and 1600x900. Below 860px the existing default-open sheet fallback (toggle count, scrim, inert background, trapped focus, Escape/backdrop/close, session dismissal) is covered at 820x768.
-- Narrow modal stacking: narrow-modal-stack runs at 820x768 and covers Card, Task, and Withdraw modals stacking above the open sheet, overlay hit coverage over sheet controls/rows, visible modal dialog counts, inert sheet close, focus return, Escape ordering, and modal backdrop-click dismissal leaving the sheet open.
-- What verification actually ran: drift gates green (tokens up to date, messages up to date, bridge `6222f5067de66bfbf75117968d11268efe50c261b20075cac8795fad2f654b95`, contract mirror 80 files); strict `tsc --noEmit` exit 0; 1493 Bun tests pass / 0 fail across 69 files (364944 expect calls); focused layout 731/731, narrow-modal-stack 56/56, settings 142/142; full browser suite 4310/4310 checks across 20 suites with clean axe scans and zero console/page errors; `./init.sh` and `verify-state` pass.
-- Evidence captured: `claude-progress.md` Session 073 and `feature_list.json` fe-061 evidence.
+- What is currently working: fe-062 is complete. All features in `feature_list.json` are passing. `./init.sh` runs frozen install, generated-artifact drift gates (`tokens:check`, `messages:check`, `bridge:check`, `contract:mirror:check`), strict `tsc --noEmit`, `bun test`, and the built-UI Playwright browser suite (20 suites).
+- Direction recorded: `frontend-direction.md` (aligned to the docked content rail and shared detail modal) and `docs/adr/0001-docked-content-rail-and-shared-detail-modal.md` record the reversal of wide destination rails, the Cards pager/inline/Expanded split, Tasks two-pane detail, and the 1180px sheet breakpoint trade-offs.
+- Implemented model: 352px fixed docked content rail for Cards/Tasks/Activity (`calc(var(--shell-rail-width) * 2)`); Conversation clamp(440px, 40vw, 640px) and Settings clamp(520px, 48vw, 720px) unchanged; 860px sheet fallback; shared `RailRow` and shared `DetailModal` (dialog semantics, width min(100%, 768px), fill for Card/Task, auto for Activity, nested stack/inert/Escape order/focus return, selection-derived visibility); Cards list/history/Find/brackets without pager/inline/Expand; Tasks list + modal tabs/actions/Settle gate/confirmations/nested Card modal; Activity day-grouped rows + event modal with nested Open Task/Card; selection clearing on destination/Project focus changes; deep links opening target modals; canonical Tessik docs/ADRs/GLOSSARY and Hub contract mirror untouched; no code or message/token copy changed.
+- What verification actually ran: drift gates green (tokens up to date, messages up to date, bridge `6222f5067de66bfbf75117968d11268efe50c261b20075cac8795fad2f654b95`, contract mirror 80 files); strict `tsc --noEmit` exit 0; 1493 Bun tests pass / 0 fail across 69 files (364944 expect calls); full browser suite 4310/4310 checks across 20 suites with clean axe scans and zero console/page errors; `./init.sh` and `verify-state` pass.
+- Evidence captured: `claude-progress.md` Session 074, `feature_list.json` fe-062 evidence, `feature-events.jsonl`.
 
 ## Changed This Session
 
-- Shell CSS: `desktop/ui/src/styles.css` sets Cards/Tasks/Activity rails to `calc(var(--shell-rail-width) * 2)` and moves the sheet media query to 860px.
-- Shell breakpoint wiring: `desktop/ui/src/App.tsx` and `App.test.tsx` use `(max-width: 860px)`.
-- Browser suites: `layout.ts` models 352px rails, adds 1024x768 docked coverage, fixes inset-aware clamp math, runs narrow drawer checks at 820x768, adds sub-860 empty-Tasks coverage, and retires stale split-pane copy; `narrowModalStack.ts` runs at 820x768 with Card/Task/Withdraw stacking and overlay hit checks; `accessibility.ts`, `borderContrast.ts`, `chromeStatus.ts`, `settings.ts`, `targetSizes.ts`, and `taskDetailLayout.ts` move narrow coverage to 820x768, with 1024x768 docked Settings field stacking vs row layout checks and sub-860 target/task-layout coverage.
-- State/docs: `feature_list.json`, `feature-events.jsonl`, `claude-progress.md`, `session-handoff.md`.
+- Docs/ADR: `frontend-direction.md` updated (Date 2026-12-28) and `docs/adr/0001-docked-content-rail-and-shared-detail-modal.md` added.
+- State/docs: `feature_list.json` (fe-062 passing with evidence), `feature-events.jsonl`, `claude-progress.md`, `session-handoff.md`.
+- No frontend source or message/token artifacts changed.
 
 ## Broken Or Unverified
 
@@ -26,7 +24,7 @@
 
 ## Next Best Step
 
-- fe-062: Record the docked rail and shared detail modal direction in `frontend-direction.md` and a local ADR, and gate the migration; run `./init.sh` baseline first.
+- All features in `feature_list.json` are passing; no queued feature remains. Run `./init.sh` at session start for the standard verification baseline.
 - What must not change: keep `./init.sh` as the single standard verification path; keep contract mirror and canonical Tessik untouched; preserve nested modal focus/Escape ordering, Cards global behavior, and Conversation/Settings rail widths/content.
 
 ## Commands
