@@ -134,6 +134,40 @@ interface ElementInfo {
   visible: boolean;
 }
 
+interface ScrollMetricsSnapshot {
+  scrollWidth: number;
+  clientWidth: number;
+  scrollHeight: number;
+  clientHeight: number;
+}
+
+interface SettingsPanelMetricsSnapshot extends ScrollMetricsSnapshot {
+  overflowX: string;
+  overflowY: string;
+  scrollTop: number;
+}
+
+interface SettingsControlSnapshot {
+  tag: string;
+  control: string;
+  visible: boolean;
+  rect: RectInfo | null;
+}
+
+interface ShellHitControlSnapshot {
+  found: boolean;
+  visible: boolean;
+  inert: boolean;
+  rect: RectInfo | null;
+  hitInsideTarget: boolean;
+  hitTarget: string | null;
+}
+
+interface ShellHitTestSnapshot {
+  headerControl: ShellHitControlSnapshot;
+  railDestination: ShellHitControlSnapshot;
+}
+
 interface SettingsDialogSnapshot {
   layer: ElementInfo;
   scrim: ElementInfo;
@@ -142,6 +176,21 @@ interface SettingsDialogSnapshot {
     ariaModal: string | null;
     labelledBy: string | null;
   };
+  header: ElementInfo;
+  body: ElementInfo;
+  stage: ElementInfo;
+  subnav: ElementInfo;
+  panel: ElementInfo;
+  panelMetrics: SettingsPanelMetricsSnapshot;
+  overflow: {
+    dialog: ScrollMetricsSnapshot | null;
+    header: ScrollMetricsSnapshot | null;
+    body: ScrollMetricsSnapshot | null;
+    stage: ScrollMetricsSnapshot | null;
+    subnav: ScrollMetricsSnapshot | null;
+    panel: ScrollMetricsSnapshot | null;
+  };
+  controls: SettingsControlSnapshot[];
   stageInsideDialog: boolean;
 }
 
@@ -189,6 +238,10 @@ interface LayoutSnapshot {
   contentToggle: ElementInfo;
   railItemCurrent: string | null;
   stage: ElementInfo;
+  contentSheet: ElementInfo;
+  shellHeader: ElementInfo;
+  shellRail: ElementInfo;
+  shellHitTest: ShellHitTestSnapshot;
   canvas: ElementInfo & { count: number };
   composerRegion: ElementInfo & { count: number };
   appComposer: ElementInfo & { count: number };
@@ -628,6 +681,163 @@ async function measureLayout(
           : null;
       const hasInertAncestor = (el: Element | null): boolean =>
         el !== null && el.closest("[inert]") !== null;
+      const toBasicRect = (el: Element | null): RectInfo | null => {
+        if (el === null) {
+          return null;
+        }
+        const bounds = el.getBoundingClientRect();
+        if (bounds.width <= 0 || bounds.height <= 0) {
+          return null;
+        }
+        return {
+          left: bounds.left,
+          top: bounds.top,
+          right: bounds.right,
+          bottom: bounds.bottom,
+          width: bounds.width,
+          height: bounds.height,
+        };
+      };
+      const toScrollMetrics = (
+        el: Element | null,
+      ): ScrollMetricsSnapshot | null => {
+        if (el === null) {
+          return null;
+        }
+        const html = el as HTMLElement;
+        return {
+          scrollWidth: html.scrollWidth,
+          clientWidth: html.clientWidth,
+          scrollHeight: html.scrollHeight,
+          clientHeight: html.clientHeight,
+        };
+      };
+      const hitTestControl = (
+        control: Element | null,
+        container: Element | null,
+      ): ShellHitControlSnapshot => {
+        if (control === null) {
+          return {
+            found: false,
+            visible: false,
+            inert: false,
+            rect: null,
+            hitInsideTarget: false,
+            hitTarget: null,
+          };
+        }
+        const bounds = control.getBoundingClientRect();
+        const computed = window.getComputedStyle(control);
+        const visible =
+          bounds.width > 0 &&
+          bounds.height > 0 &&
+          computed.display !== "none" &&
+          computed.visibility !== "hidden" &&
+          Number(computed.opacity) > 0;
+        const hit = visible
+          ? document.elementFromPoint(
+              bounds.left + bounds.width / 2,
+              bounds.top + bounds.height / 2,
+            )
+          : null;
+        const hitClasses =
+          hit !== null && typeof hit.className === "string"
+            ? hit.className.trim().split(/\s+/).filter((part) => part.length > 0)
+            : [];
+        const hitTarget =
+          hit === null
+            ? null
+            : `${hit.tagName.toLowerCase()}${hitClasses.length > 0 ? `.${hitClasses[0]}` : ""}`;
+        return {
+          found: true,
+          visible,
+          inert: hasInertAncestor(control),
+          rect: toBasicRect(control),
+          hitInsideTarget:
+            hit !== null &&
+            container !== null &&
+            (container === hit || container.contains(hit)),
+          hitTarget,
+        };
+      };
+
+      const settingsDialogHeader =
+        settingsDialogElement === null
+          ? null
+          : settingsDialogElement.querySelector(".settings-dialog-header");
+      const settingsDialogBody =
+        settingsDialogElement === null
+          ? null
+          : settingsDialogElement.querySelector(".settings-dialog-body");
+      const settingsDialogStage =
+        settingsDialogElement === null
+          ? null
+          : settingsDialogElement.querySelector("[data-settings-stage]");
+      const settingsSubnav =
+        settingsDialogElement === null
+          ? null
+          : settingsDialogElement.querySelector(".settings-subnav");
+      const settingsPanelElement =
+        settingsDialogElement === null
+          ? null
+          : settingsDialogElement.querySelector("[data-settings-panel]");
+      const settingsPanelHtml = settingsPanelElement as HTMLElement | null;
+      const settingsPanelComputed =
+        settingsPanelElement === null
+          ? null
+          : window.getComputedStyle(settingsPanelElement);
+      const settingsPanelMetrics: SettingsPanelMetricsSnapshot = {
+        overflowX: settingsPanelComputed?.overflowX ?? "",
+        overflowY: settingsPanelComputed?.overflowY ?? "",
+        scrollTop: settingsPanelHtml?.scrollTop ?? 0,
+        scrollWidth: settingsPanelHtml?.scrollWidth ?? 0,
+        clientWidth: settingsPanelHtml?.clientWidth ?? 0,
+        scrollHeight: settingsPanelHtml?.scrollHeight ?? 0,
+        clientHeight: settingsPanelHtml?.clientHeight ?? 0,
+      };
+      const settingsControlElements =
+        settingsDialogElement === null
+          ? []
+          : Array.from(
+              settingsDialogElement.querySelectorAll(
+                "button, input, select, textarea, [role='tab']",
+              ),
+            );
+      const settingsControls: SettingsControlSnapshot[] =
+        settingsControlElements.map((el) => {
+          const bounds = el.getBoundingClientRect();
+          const computed = window.getComputedStyle(el);
+          const visible =
+            bounds.width > 0 &&
+            bounds.height > 0 &&
+            computed.display !== "none" &&
+            computed.visibility !== "hidden" &&
+            Number(computed.opacity) > 0;
+          const labelCandidates = [
+            el.getAttribute("data-settings-tab"),
+            el.getAttribute("data-settings-close"),
+            el.getAttribute("aria-label"),
+            (el.textContent ?? "").trim().slice(0, 24),
+          ];
+          const control =
+            labelCandidates.find(
+              (value) => value !== null && value.length > 0,
+            ) ??
+            el.getAttribute("type") ??
+            "control";
+          return {
+            tag: el.tagName.toLowerCase(),
+            control,
+            visible,
+            rect: toBasicRect(el),
+          };
+        });
+      const headerControl = document.querySelector(
+        ".shell-header button[data-open-conversation]",
+      );
+      const railDestination = document.querySelector(
+        'nav.shell-rail button[data-shell-destination="cards"]',
+      );
 
       const shellElements = document.querySelectorAll(".app, .app *");
       let colResizeCount = 0;
@@ -681,6 +891,13 @@ async function measureLayout(
         railItemCurrent:
           currentItem?.getAttribute("data-shell-destination") ?? null,
         stage: toInfo(stage),
+        contentSheet: toInfo(contentSheet),
+        shellHeader: toInfo(shellHeader),
+        shellRail: toInfo(shellRail),
+        shellHitTest: {
+          headerControl: hitTestControl(headerControl, shellHeader),
+          railDestination: hitTestControl(railDestination, shellRail),
+        },
         canvas: {
           ...toInfo(canvas),
           count: document.querySelectorAll(".shell-stage canvas").length,
@@ -708,6 +925,21 @@ async function measureLayout(
                   labelledBy:
                     settingsDialogElement.getAttribute("aria-labelledby"),
                 },
+                header: toInfo(settingsDialogHeader),
+                body: toInfo(settingsDialogBody),
+                stage: toInfo(settingsDialogStage),
+                subnav: toInfo(settingsSubnav),
+                panel: toInfo(settingsPanelElement),
+                panelMetrics: settingsPanelMetrics,
+                overflow: {
+                  dialog: toScrollMetrics(settingsDialogElement),
+                  header: toScrollMetrics(settingsDialogHeader),
+                  body: toScrollMetrics(settingsDialogBody),
+                  stage: toScrollMetrics(settingsDialogStage),
+                  subnav: toScrollMetrics(settingsSubnav),
+                  panel: toScrollMetrics(settingsPanelElement),
+                },
+                controls: settingsControls,
                 stageInsideDialog:
                   settingsStageElement !== null &&
                   settingsDialogElement.contains(settingsStageElement),
@@ -745,6 +977,81 @@ async function measureLayout(
       panelSelector: STAGE_SELECTORS[view],
       stageSelectors: STAGE_SELECTORS,
     },
+  );
+}
+
+function rectUnion(
+  first: RectInfo | null,
+  second: RectInfo | null,
+): RectInfo | null {
+  if (first === null || second === null) {
+    return null;
+  }
+  const left = Math.min(first.left, second.left);
+  const top = Math.min(first.top, second.top);
+  const right = Math.max(first.right, second.right);
+  const bottom = Math.max(first.bottom, second.bottom);
+  return {
+    left,
+    top,
+    right,
+    bottom,
+    width: right - left,
+    height: bottom - top,
+  };
+}
+
+function rectEdgesClose(
+  first: RectInfo | null,
+  second: RectInfo | null,
+  tolerance = GEOMETRY_TOLERANCE,
+): boolean {
+  return (
+    first !== null &&
+    second !== null &&
+    Math.abs(first.left - second.left) <= tolerance &&
+    Math.abs(first.top - second.top) <= tolerance &&
+    Math.abs(first.right - second.right) <= tolerance &&
+    Math.abs(first.bottom - second.bottom) <= tolerance
+  );
+}
+
+function settingsHorizontalFits(snapshot: LayoutSnapshot): boolean {
+  const settingsDialog = snapshot.settingsDialog;
+  if (settingsDialog === null) {
+    return false;
+  }
+  const overflow = settingsDialog.overflow;
+  const metrics = [
+    overflow.dialog,
+    overflow.header,
+    overflow.body,
+    overflow.stage,
+    overflow.subnav,
+    overflow.panel,
+  ];
+  return metrics.every(
+    (entry) =>
+      entry !== null && entry.scrollWidth <= entry.clientWidth + 1,
+  );
+}
+
+function settingsClippedControls(
+  snapshot: LayoutSnapshot,
+  dialogRect: RectInfo | null,
+): SettingsControlSnapshot[] {
+  const settingsDialog = snapshot.settingsDialog;
+  if (settingsDialog === null || dialogRect === null) {
+    return [];
+  }
+  return settingsDialog.controls.filter(
+    (control) =>
+      control.visible &&
+      (control.rect === null ||
+        control.rect.width <= 0 ||
+        control.rect.height <= 0 ||
+        control.rect.left < dialogRect.left - GEOMETRY_TOLERANCE ||
+        control.rect.right > dialogRect.right + GEOMETRY_TOLERANCE),
   );
 }
 
@@ -899,6 +1206,125 @@ function checkDesktopLayout(
         settingsStage: snapshot.panel,
         stageInsideDialog: settingsDialog?.stageInsideDialog ?? false,
         settingsDialogRect,
+      }),
+    );
+
+    const settingsScrimRect = settingsDialog?.scrim.rect ?? null;
+    const contentSheetRect = snapshot.contentSheet.rect;
+    const scrimUnion = rectUnion(stageRect, contentSheetRect);
+    checker.check(
+      `${label}: Settings scrim matches stage and content-sheet union`,
+      settingsDialog !== null &&
+        settingsDialog.scrim.visible &&
+        scrimUnion !== null &&
+        rectEdgesClose(settingsScrimRect, scrimUnion),
+      JSON.stringify({
+        scrimRect: settingsScrimRect,
+        stageRect,
+        contentSheetRect,
+        scrimUnion,
+      }),
+    );
+
+    const shellHeaderRect = snapshot.shellHeader.rect;
+    const shellRailRect = snapshot.shellRail.rect;
+    checker.check(
+      `${label}: shell header and rail sit outside Settings scrim`,
+      settingsScrimRect !== null &&
+        shellHeaderRect !== null &&
+        shellRailRect !== null &&
+        snapshot.shellHeader.visible &&
+        snapshot.shellRail.visible &&
+        shellHeaderRect.bottom <=
+          settingsScrimRect.top + GEOMETRY_TOLERANCE &&
+        shellRailRect.right <= settingsScrimRect.left + GEOMETRY_TOLERANCE,
+      JSON.stringify({
+        shellHeaderRect,
+        shellRailRect,
+        scrimRect: settingsScrimRect,
+      }),
+    );
+
+    checker.check(
+      `${label}: header control and rail destination hit-test outside scrim`,
+      !snapshot.inert.header &&
+        !snapshot.inert.rail &&
+        snapshot.shellHitTest.headerControl.found &&
+        snapshot.shellHitTest.headerControl.visible &&
+        !snapshot.shellHitTest.headerControl.inert &&
+        snapshot.shellHitTest.headerControl.hitInsideTarget &&
+        snapshot.shellHitTest.railDestination.found &&
+        snapshot.shellHitTest.railDestination.visible &&
+        !snapshot.shellHitTest.railDestination.inert &&
+        snapshot.shellHitTest.railDestination.hitInsideTarget,
+      JSON.stringify({
+        inert: snapshot.inert,
+        shellHitTest: snapshot.shellHitTest,
+      }),
+    );
+
+    checker.check(
+      `${label}: Settings dialog centered in scrim and bounded by scrim`,
+      settingsDialogRect !== null &&
+        settingsScrimRect !== null &&
+        settingsDialogRect.width > 0 &&
+        settingsDialogRect.height > 0 &&
+        settingsDialogRect.left >=
+          settingsScrimRect.left - GEOMETRY_TOLERANCE &&
+        settingsDialogRect.right <=
+          settingsScrimRect.right + GEOMETRY_TOLERANCE &&
+        settingsDialogRect.top >=
+          settingsScrimRect.top - GEOMETRY_TOLERANCE &&
+        settingsDialogRect.bottom <=
+          settingsScrimRect.bottom + GEOMETRY_TOLERANCE &&
+        Math.abs(
+          (settingsDialogRect.left + settingsDialogRect.right) / 2 -
+            (settingsScrimRect.left + settingsScrimRect.right) / 2,
+        ) <= GEOMETRY_TOLERANCE &&
+        Math.abs(
+          (settingsDialogRect.top + settingsDialogRect.bottom) / 2 -
+            (settingsScrimRect.top + settingsScrimRect.bottom) / 2,
+        ) <= GEOMETRY_TOLERANCE,
+      JSON.stringify({ settingsDialogRect, settingsScrimRect }),
+    );
+
+    checker.check(
+      `${label}: Settings dialog, header, body, stage, subnav, and panel fit horizontally`,
+      settingsDialog !== null && settingsHorizontalFits(snapshot),
+      JSON.stringify({ overflow: settingsDialog?.overflow ?? null }),
+    );
+
+    checker.check(
+      `${label}: Settings panel is an internal vertical scroll container`,
+      settingsDialog !== null &&
+        settingsDialog.panel.visible &&
+        (settingsDialog.panelMetrics.overflowY === "auto" ||
+          settingsDialog.panelMetrics.overflowY === "scroll") &&
+        settingsDialog.panelMetrics.clientHeight > 0 &&
+        settingsDialog.panelMetrics.clientWidth > 0,
+      JSON.stringify({
+        panel: settingsDialog?.panel ?? null,
+        panelMetrics: settingsDialog?.panelMetrics ?? null,
+      }),
+    );
+
+    const clippedControls = settingsClippedControls(
+      snapshot,
+      settingsDialogRect,
+    );
+    const visibleControlCount =
+      settingsDialog?.controls.filter((control) => control.visible).length ??
+      0;
+    checker.check(
+      `${label}: visible Settings controls have positive size and sit inside dialog horizontally`,
+      settingsDialog !== null &&
+        settingsDialogRect !== null &&
+        visibleControlCount > 0 &&
+        clippedControls.length === 0,
+      JSON.stringify({
+        settingsDialogRect,
+        visibleControlCount,
+        clippedControls,
       }),
     );
 
@@ -1848,6 +2274,299 @@ async function runOverflowChecks(
           const snapshot = await measureLayout(page, view);
           checkOverflow(checker, label, view, viewport, snapshot);
         }
+      },
+    );
+  }
+}
+
+const SETTINGS_LAYOUT_SECTIONS = [
+  "general",
+  "modelRoles",
+  "providers",
+  "projects",
+  "devices",
+  "data",
+] as const;
+
+const SETTINGS_OVERFLOW_DEVICE_COUNT = 14;
+
+function createSettingsLayoutOverview(): Record<string, unknown> {
+  const devices = Array.from(
+    { length: SETTINGS_OVERFLOW_DEVICE_COUNT },
+    (_, index) => {
+      const number = index + 1;
+      const status =
+        index === 1 ? "pending" : index === 4 ? "revoked" : "paired";
+      return {
+        id: `0190d8f0-0000-7000-8000-0000000002${String(number).padStart(2, "0")}`,
+        name: `Workstation ${number}`,
+        model: "Framework 13",
+        status,
+        pairedAt: "2026-12-16T16:00:00.000Z",
+        lastSeenAt: "2026-12-16T16:50:00.000Z",
+        revokedAt:
+          status === "revoked" ? "2026-12-17T09:00:00.000Z" : null,
+      };
+    },
+  );
+  return {
+    modelRoles: [
+      {
+        role: "mind",
+        provider: "deepseek",
+        modelId: "deepseek-v4-flash",
+        thinkingLevel: "high",
+      },
+      {
+        role: "drone",
+        provider: "deepseek",
+        modelId: "deepseek-v4-flash",
+        thinkingLevel: "high",
+      },
+      {
+        role: "special_circumstances",
+        provider: "zai",
+        modelId: "glm-5.3-flashx",
+        thinkingLevel: "high",
+      },
+      {
+        role: "sub_mind",
+        provider: "local_jev",
+        modelId: "jev-1.14",
+        thinkingLevel: null,
+      },
+    ],
+    providers: [
+      { provider: "deepseek", configured: true, verification: "verified" },
+      { provider: "zai", configured: false, verification: "unverified" },
+    ],
+    devices,
+    relay: { status: "unconfigured", url: null },
+  };
+}
+
+async function runSettingsDialogGeometryChecks(
+  context: BrowserSuiteContext,
+  checker: Checker,
+): Promise<void> {
+  const settingsOverview = createSettingsLayoutOverview();
+  for (const viewport of DESKTOP_VIEWPORTS) {
+    const label = `settings-dialog ${viewport.width}x${viewport.height}`;
+    await withApp(
+      context,
+      checker,
+      label,
+      { viewport, settingsOverview },
+      async ({ page }) => {
+        const ready = await navigateTo(page, "settings");
+        checker.check(
+          `${label}: Settings stage ready`,
+          ready,
+          JSON.stringify({ viewport }),
+        );
+        if (!ready) {
+          return;
+        }
+        const heights: Record<string, number> = {};
+        let baseDialogRect: RectInfo | null = null;
+        let baseScrimRect: RectInfo | null = null;
+        let minHeight = Number.POSITIVE_INFINITY;
+        let maxHeight = 0;
+        for (const section of SETTINGS_LAYOUT_SECTIONS) {
+          const sectionLabel = `${label} ${section}`;
+          await page
+            .locator(`[data-settings-tab="${section}"]`)
+            .first()
+            .click();
+          const panelReady = await waitForVisible(
+            page,
+            `[data-settings-panel="${section}"]`,
+            5000,
+          );
+          const contentReady = await waitForVisible(
+            page,
+            `[data-settings-section-content="${section}"]`,
+            5000,
+          );
+          await waitForNoSelector(page, "[data-settings-loading]", 5000);
+          await page.waitForTimeout(60);
+          const snapshot = await measureLayout(page, "settings");
+          const settingsDialog = snapshot.settingsDialog;
+          const dialogRect = settingsDialog?.dialog.rect ?? null;
+          const scrimRect = settingsDialog?.scrim.rect ?? null;
+          const panelMetrics = settingsDialog?.panelMetrics ?? null;
+          const sectionClipped = settingsClippedControls(
+            snapshot,
+            dialogRect,
+          );
+          const sectionControls =
+            settingsDialog?.controls.filter((control) => control.visible) ??
+            [];
+          checker.check(
+            `${sectionLabel}: active Settings panel visible`,
+            panelReady &&
+              contentReady &&
+              settingsDialog !== null &&
+              settingsDialog.panel.visible &&
+              dialogRect !== null,
+            JSON.stringify({
+              panelReady,
+              contentReady,
+              panel: settingsDialog?.panel ?? null,
+              dialogRect,
+            }),
+          );
+          checker.check(
+            `${sectionLabel}: Settings dialog bounded inside scrim`,
+            dialogRect !== null &&
+              scrimRect !== null &&
+              dialogRect.width > 0 &&
+              dialogRect.height > 0 &&
+              dialogRect.left >= scrimRect.left - GEOMETRY_TOLERANCE &&
+              dialogRect.right <= scrimRect.right + GEOMETRY_TOLERANCE &&
+              dialogRect.top >= scrimRect.top - GEOMETRY_TOLERANCE &&
+              dialogRect.bottom <= scrimRect.bottom + GEOMETRY_TOLERANCE,
+            JSON.stringify({ dialogRect, scrimRect }),
+          );
+          checker.check(
+            `${sectionLabel}: Settings panel is internal vertical scroll container`,
+            settingsDialog !== null &&
+              settingsDialog.panel.visible &&
+              (panelMetrics?.overflowY === "auto" ||
+                panelMetrics?.overflowY === "scroll") &&
+              panelMetrics !== null &&
+              panelMetrics.clientHeight > 0 &&
+              panelMetrics.clientWidth > 0,
+            JSON.stringify({
+              panel: settingsDialog?.panel ?? null,
+              panelMetrics,
+            }),
+          );
+          checker.check(
+            `${sectionLabel}: dialog, header, body, stage, subnav, and panel fit horizontally`,
+            settingsDialog !== null && settingsHorizontalFits(snapshot),
+            JSON.stringify({ overflow: settingsDialog?.overflow ?? null }),
+          );
+          checker.check(
+            `${sectionLabel}: visible Settings controls sit inside dialog horizontally`,
+            settingsDialog !== null &&
+              dialogRect !== null &&
+              sectionControls.length > 0 &&
+              sectionClipped.length === 0,
+            JSON.stringify({
+              dialogRect,
+              visibleControlCount: sectionControls.length,
+              clippedControls: sectionClipped,
+            }),
+          );
+          checker.check(
+            `${sectionLabel}: no document or body overflow`,
+            snapshot.documentOverflow.scrollWidth <= viewport.width + 1 &&
+              snapshot.documentOverflow.scrollHeight <=
+                viewport.height + 1 &&
+              snapshot.bodyOverflow.scrollWidth <= viewport.width + 1 &&
+              snapshot.bodyOverflow.scrollHeight <= viewport.height + 1,
+            JSON.stringify({
+              viewport,
+              documentOverflow: snapshot.documentOverflow,
+              bodyOverflow: snapshot.bodyOverflow,
+            }),
+          );
+          if (dialogRect !== null) {
+            heights[section] = dialogRect.height;
+            minHeight = Math.min(minHeight, dialogRect.height);
+            maxHeight = Math.max(maxHeight, dialogRect.height);
+            if (baseDialogRect === null) {
+              baseDialogRect = dialogRect;
+            }
+          }
+          if (baseScrimRect === null && scrimRect !== null) {
+            baseScrimRect = scrimRect;
+          }
+          if (section === "devices") {
+            checker.check(
+              `${sectionLabel}: seeded devices genuinely overflow the internal panel`,
+              panelMetrics !== null &&
+                panelMetrics.scrollHeight > panelMetrics.clientHeight,
+              JSON.stringify({ panelMetrics }),
+            );
+            const beforeScroll = {
+              dialogRect,
+              scrimRect,
+              headerRect: snapshot.shellHeader.rect,
+              railRect: snapshot.shellRail.rect,
+            };
+            const assignedScrollTop = await page.evaluate(() => {
+              const panelElement = document.querySelector(
+                "[data-settings-panel]",
+              );
+              if (!(panelElement instanceof HTMLElement)) {
+                return null;
+              }
+              panelElement.scrollTop = panelElement.scrollHeight;
+              return panelElement.scrollTop;
+            });
+            await page.waitForTimeout(80);
+            const afterSnapshot = await measureLayout(page, "settings");
+            const afterPanel =
+              afterSnapshot.settingsDialog?.panelMetrics ?? null;
+            const afterScroll = {
+              dialogRect: afterSnapshot.settingsDialog?.dialog.rect ?? null,
+              scrimRect: afterSnapshot.settingsDialog?.scrim.rect ?? null,
+              headerRect: afterSnapshot.shellHeader.rect,
+              railRect: afterSnapshot.shellRail.rect,
+            };
+            checker.check(
+              `${sectionLabel}: Settings panel scrolls internally via scrollTop`,
+              assignedScrollTop !== null &&
+                assignedScrollTop > 0 &&
+                afterPanel !== null &&
+                afterPanel.scrollTop > 0 &&
+                afterPanel.scrollHeight > afterPanel.clientHeight,
+              JSON.stringify({
+                assignedScrollTop,
+                before: panelMetrics,
+                after: afterPanel,
+              }),
+            );
+            checker.check(
+              `${sectionLabel}: scrolling Settings keeps dialog, scrim, header, and rail geometry fixed`,
+              rectEdgesClose(
+                beforeScroll.dialogRect,
+                afterScroll.dialogRect,
+              ) &&
+                rectEdgesClose(beforeScroll.scrimRect, afterScroll.scrimRect) &&
+                rectEdgesClose(
+                  beforeScroll.headerRect,
+                  afterScroll.headerRect,
+                ) &&
+                rectEdgesClose(beforeScroll.railRect, afterScroll.railRect),
+              JSON.stringify({
+                before: beforeScroll,
+                after: afterScroll,
+              }),
+            );
+          }
+        }
+        checker.check(
+          `${label}: Settings dialog height stable across sections and bounded inside scrim`,
+          minHeight !== Number.POSITIVE_INFINITY &&
+            minHeight > 0 &&
+            maxHeight - minHeight <= GEOMETRY_TOLERANCE &&
+            baseDialogRect !== null &&
+            baseScrimRect !== null &&
+            baseDialogRect.top >=
+              baseScrimRect.top - GEOMETRY_TOLERANCE &&
+            baseDialogRect.bottom <=
+              baseScrimRect.bottom + GEOMETRY_TOLERANCE,
+          JSON.stringify({
+            heights,
+            minHeight,
+            maxHeight,
+            baseDialogRect,
+            baseScrimRect,
+          }),
+        );
       },
     );
   }
@@ -4585,6 +5304,7 @@ export const layoutSuite: BrowserSuite = {
     try {
       await runDesktopAllocationChecks(context, checker);
       await runOverflowChecks(context, checker);
+      await runSettingsDialogGeometryChecks(context, checker);
       await runCardsChecks(context, checker);
       await runPreferencesChecks(context, checker);
       await runTasksLayoutChecks(context, checker);

@@ -430,6 +430,7 @@ export default function App({
   contentRailOpenRef.current = contentRailOpen;
   const contentRailDismissedRef = useRef(false);
   const contentToggleRef = useRef<HTMLButtonElement | null>(null);
+  const restoreSettingsFocusRef = useRef(false);
   const openContentRail = useCallback(() => {
     contentRailDismissedRef.current = false;
     setContentRailOpen(true);
@@ -473,6 +474,11 @@ export default function App({
   }, []);
   const dispatchShellWithRail = useCallback(
     (action: ShellAction) => {
+      restoreSettingsFocusRef.current =
+        action.type === "navigate" &&
+        action.destination === "settings" &&
+        action.settingsSection === undefined &&
+        stateRef.current.view === "settings";
       if (isNarrowRef.current) {
         if (
           action.type === "navigate" &&
@@ -776,6 +782,9 @@ export default function App({
             stateRef.current.view === "settings"
           ) {
             event.preventDefault();
+            restoreSettingsFocusRef.current =
+              !stateRef.current.paletteOpen &&
+              stateRef.current.view === "settings";
             dispatchShell({ type: "escape" });
           } else if (
             contentRailOpenRef.current &&
@@ -1170,10 +1179,15 @@ export default function App({
         }
         settingsSection={shellState.settingsSection}
         settingsReturnView={shellState.settingsReturnView}
-        onCloseSettings={() => dispatchShell({ type: "dismissSettings" })}
+        onCloseSettings={() => {
+          restoreSettingsFocusRef.current =
+            stateRef.current.view === "settings";
+          dispatchShell({ type: "dismissSettings" });
+        }}
         sheetOpen={isNarrow && contentRailOpen}
         onCloseSheet={closeContentRail}
         returnFocusRef={contentToggleRef}
+        restoreSettingsFocusRef={restoreSettingsFocusRef}
       />
       {shellState.paletteOpen ? (
         <CommandPalette

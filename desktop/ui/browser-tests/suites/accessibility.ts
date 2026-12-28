@@ -612,6 +612,28 @@ async function activeElementInfo(page: Page): Promise<ActiveElementInfo> {
   });
 }
 
+async function waitForSettingsHeadingFocus(
+  page: Page,
+  timeoutMs = 1500,
+): Promise<boolean> {
+  const focused = await waitForCondition(
+    page,
+    async () =>
+      await page.evaluate(() => {
+        const active = document.activeElement;
+        const dialog = document.querySelector("section[data-settings-dialog]");
+        return (
+          active instanceof HTMLElement &&
+          active.id === "shell-stage-heading" &&
+          dialog !== null &&
+          dialog.contains(active)
+        );
+      }),
+    timeoutMs,
+  );
+  return focused === true;
+}
+
 async function resetFocusToStart(page: Page): Promise<void> {
   await page.evaluate(() => {
     const active = document.activeElement;
@@ -1421,18 +1443,26 @@ async function runBehaviorChecks(
           continue;
         }
         currentView = view;
-        const headingFocused = await waitForCondition(
-          page,
-          async () =>
-            await page.evaluate(
-              () => document.activeElement?.id === "shell-stage-heading",
-            ),
-          1500,
-        );
-        checker.check(
-          `${view}: view change moves focus to the stage heading`,
-          headingFocused === true,
-        );
+        if (view === "settings") {
+          const headingFocused = await waitForSettingsHeadingFocus(page);
+          checker.check(
+            "settings: rail open moves initial focus into the Settings dialog heading",
+            headingFocused,
+          );
+        } else {
+          const headingFocused = await waitForCondition(
+            page,
+            async () =>
+              await page.evaluate(
+                () => document.activeElement?.id === "shell-stage-heading",
+              ),
+            1500,
+          );
+          checker.check(
+            `${view}: view change moves focus to the stage heading`,
+            headingFocused === true,
+          );
+        }
       }
 
       const landmarkInfo = await page.evaluate((expectedView: string) => {
@@ -1470,6 +1500,67 @@ async function runBehaviorChecks(
           landmarkInfo.sectionPresent,
         JSON.stringify(landmarkInfo),
       );
+
+      if (view === "settings") {
+        const settingsDialogState = await page.evaluate(() => {
+          const dialog = document.querySelector(
+            "section[data-settings-dialog]",
+          );
+          if (!(dialog instanceof HTMLElement)) {
+            return null;
+          }
+          const labelledBy = dialog.getAttribute("aria-labelledby");
+          const label =
+            labelledBy === null ? null : document.getElementById(labelledBy);
+          const header = document.querySelector("header.shell-header");
+          const rail = document.querySelector("nav.shell-rail");
+          const isInert = (element: Element | null): boolean =>
+            element !== null &&
+            (element.hasAttribute("inert") ||
+              element.closest("[inert]") !== null);
+          const inertElements = Array.from(
+            document.querySelectorAll("[inert]"),
+          );
+          return {
+            role: dialog.getAttribute("role"),
+            labelledBy,
+            ariaModal: dialog.getAttribute("aria-modal"),
+            hasAriaModal: dialog.hasAttribute("aria-modal"),
+            headingIsLabel:
+              label !== null && dialog.contains(label) && label.tagName === "H1",
+            headingText:
+              label instanceof HTMLElement
+                ? (label.textContent ?? "").trim()
+                : "",
+            dialogInert: isInert(dialog),
+            headerInert: isInert(header),
+            railInert: isInert(rail),
+            inertCount: inertElements.length,
+            onlyCoveredWorkspaceInert:
+              inertElements.length === 2 &&
+              inertElements.every(
+                (element) =>
+                  element.classList.contains("shell-stage") ||
+                  element.classList.contains("shell-content-sheet"),
+              ),
+          };
+        });
+        checker.check(
+          "settings: role=dialog is labelled by the Settings heading without aria-modal",
+          settingsDialogState !== null &&
+            settingsDialogState.role === "dialog" &&
+            settingsDialogState.labelledBy === "shell-stage-heading" &&
+            settingsDialogState.ariaModal === null &&
+            !settingsDialogState.hasAriaModal &&
+            settingsDialogState.headingIsLabel &&
+            settingsDialogState.headingText === VIEW_HEADINGS.settings &&
+            !settingsDialogState.dialogInert &&
+            !settingsDialogState.headerInert &&
+            !settingsDialogState.railInert &&
+            settingsDialogState.onlyCoveredWorkspaceInert,
+          JSON.stringify(settingsDialogState),
+        );
+      }
 
       await resetFocusToStart(page);
       const traversal = await collectTabTraversal(page);
@@ -1624,6 +1715,39 @@ async function runBehaviorChecks(
           "settings: Tab traversal does not reach the covered composer or underlying workspace controls",
           coveredEntries.length === 0,
           JSON.stringify(coveredEntries),
+        );
+        const reachedHeader = {
+          projectFocus: traversal.entries.some((entry) => entry.projectFocus),
+          conversation: traversal.entries.some(
+            (entry) => entry.openConversation,
+          ),
+        };
+        const reachedRailDestinations = RAIL_DESTINATIONS.filter(
+          (destination) =>
+            traversal.entries.some(
+              (entry) =>
+                entry.tag === "button" &&
+                entry.shellDestination === destination,
+            ),
+        );
+        const reachedSettingsSurface = traversal.entries.some(
+          (entry) =>
+            entry.inDialog ||
+            entry.heading ||
+            entry.settingsTab !== null ||
+            entry.settingsHubInput,
+        );
+        checker.check(
+          "settings: Tab traversal reaches Settings, live header controls, and all rail destinations without an app-wide focus trap",
+          reachedSettingsSurface &&
+            reachedHeader.projectFocus &&
+            reachedHeader.conversation &&
+            reachedRailDestinations.length === RAIL_DESTINATIONS.length,
+          JSON.stringify({
+            reachedHeader,
+            reachedRailDestinations,
+            reachedSettingsSurface,
+          }),
         );
       }
 
@@ -1893,10 +2017,17 @@ async function runBehaviorChecks(
         );
         return button?.getAttribute("aria-current") === "page";
       }, shortcut.view);
+      const settingsFocusInDialog =
+        shortcut.view === "settings" && ready
+          ? await waitForSettingsHeadingFocus(page)
+          : true;
       checker.check(
         `${shortcut.key} navigates to ${shortcut.label}`,
-        ready && headingText === shortcut.label && railCurrent,
-        `ready=${ready} heading="${headingText}" ariaCurrent=${railCurrent}`,
+        ready &&
+          headingText === shortcut.label &&
+          railCurrent &&
+          settingsFocusInDialog,
+        `ready=${ready} heading="${headingText}" ariaCurrent=${railCurrent} settingsFocus=${settingsFocusInDialog}`,
       );
     }
 
@@ -1925,6 +2056,13 @@ async function runBehaviorChecks(
       "Ctrl+, opens Settings",
       settingsShortcutReady && settingsHeading === VIEW_HEADINGS.settings,
       `ready=${settingsShortcutReady} heading="${settingsHeading}"`,
+    );
+    const settingsShortcutFocus =
+      settingsShortcutReady && (await waitForSettingsHeadingFocus(page));
+    checker.check(
+      "Ctrl+, moves initial focus into the Settings dialog heading",
+      settingsShortcutReady && settingsShortcutFocus,
+      `ready=${settingsShortcutReady} focusInDialog=${settingsShortcutFocus}`,
     );
 
     await page.keyboard.press("Control+1");

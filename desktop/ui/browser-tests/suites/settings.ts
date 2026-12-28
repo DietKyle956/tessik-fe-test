@@ -204,34 +204,6 @@ async function ensureSettingsOpen(
   if (!stageVisible) {
     return false;
   }
-  if (viewport.width <= 860) {
-    const drawerOpen = await waitForCondition(
-      page,
-      async () =>
-        (await page.evaluate(
-          () =>
-            document.querySelector(".app")?.getAttribute("data-content-rail") ===
-            "open",
-        )) === true,
-      1500,
-    );
-    if (drawerOpen === null) {
-      const toggle = page.locator("[data-content-toggle]").first();
-      if ((await toggle.count()) > 0) {
-        await toggle.click();
-      }
-      await waitForCondition(
-        page,
-        async () =>
-          (await page.evaluate(
-            () =>
-              document.querySelector(".app")?.getAttribute("data-content-rail") ===
-              "open",
-          )) === true,
-        3000,
-      );
-    }
-  }
   await waitForNoSelector(page, "[data-settings-loading]", 8000);
   const tabCount = await page.locator("[data-settings-tab]").count();
   return tabCount === 6;
@@ -1125,34 +1097,8 @@ async function runNarrowViewportChecks(
     { viewport: NARROW_VIEWPORT },
     async ({ page }) => {
       const opened = await ensureSettingsOpen(page, NARROW_VIEWPORT);
-      checker.check(`${label}: settings stage ready with drawer open`, opened);
+      checker.check(`${label}: settings stage ready`, opened);
       if (!opened) {
-        return;
-      }
-      const drawerState = await waitForCondition(page, async () => {
-        const state = await page.evaluate(() => ({
-          contentRail: document
-            .querySelector(".app")
-            ?.getAttribute("data-content-rail"),
-          panelVisible: (() => {
-            const panel = document.querySelector(".settings-panel");
-            if (!(panel instanceof HTMLElement)) {
-              return false;
-            }
-            const rect = panel.getBoundingClientRect();
-            return rect.width > 0 && rect.height > 0;
-          })(),
-        }));
-        return state.contentRail === "open" && state.panelVisible
-          ? state
-          : null;
-      }, 4000);
-      checker.check(
-        `${label}: content drawer is open`,
-        drawerState !== null,
-        JSON.stringify(drawerState),
-      );
-      if (drawerState === null) {
         return;
       }
 

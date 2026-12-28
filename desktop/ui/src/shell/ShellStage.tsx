@@ -38,6 +38,34 @@ export interface ShellStageProps {
   sheetOpen?: boolean;
   onCloseSheet?: () => void;
   returnFocusRef?: RefObject<HTMLElement | null>;
+  restoreSettingsFocusRef?: RefObject<boolean>;
+}
+
+const SETTINGS_RAIL_TRIGGER_SELECTOR =
+  '.shell-rail button[data-shell-destination="settings"]';
+
+function findSettingsRailTrigger(): HTMLElement | null {
+  if (typeof document === "undefined") {
+    return null;
+  }
+  return document.querySelector<HTMLElement>(SETTINGS_RAIL_TRIGGER_SELECTOR);
+}
+
+function captureSettingsOpener(): HTMLElement | null {
+  if (typeof document === "undefined" || typeof HTMLElement === "undefined") {
+    return findSettingsRailTrigger();
+  }
+  const active = document.activeElement;
+  if (
+    active instanceof HTMLElement &&
+    active.isConnected &&
+    active !== document.body &&
+    active !== document.documentElement &&
+    active.closest("[data-settings-dialog]") === null
+  ) {
+    return active;
+  }
+  return findSettingsRailTrigger();
 }
 
 export default function ShellStage({
@@ -59,6 +87,7 @@ export default function ShellStage({
   sheetOpen = false,
   onCloseSheet,
   returnFocusRef,
+  restoreSettingsFocusRef,
 }: ShellStageProps) {
   const isSettings = view === "settings";
   const workspaceView: Exclude<ShellView, "settings"> = isSettings
@@ -73,6 +102,7 @@ export default function ShellStage({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const contentSheetRef = useRef<HTMLDivElement | null>(null);
   const previousViewRef = useRef(view);
+  const settingsOpenerRef = useRef<HTMLElement | null>(null);
   const sheetModalActive = sheetOpen && !isSettings;
 
   useModalFocus(sheetRef, sheetModalActive, {
@@ -82,15 +112,46 @@ export default function ShellStage({
   });
 
   useEffect(() => {
-    if (previousViewRef.current === view) {
+    const previousView = previousViewRef.current;
+    if (previousView === view) {
       return;
     }
     previousViewRef.current = view;
+
+    if (previousView !== "settings" && view === "settings") {
+      settingsOpenerRef.current = captureSettingsOpener();
+      if (restoreSettingsFocusRef !== undefined) {
+        restoreSettingsFocusRef.current = false;
+      }
+      settingsHeadingTargetRef.current?.focus({ preventScroll: true });
+      return;
+    }
+
+    if (previousView === "settings" && view !== "settings") {
+      const restoreFocus = restoreSettingsFocusRef?.current === true;
+      if (restoreSettingsFocusRef !== undefined) {
+        restoreSettingsFocusRef.current = false;
+      }
+      const opener = settingsOpenerRef.current;
+      settingsOpenerRef.current = null;
+      if (restoreFocus) {
+        const target =
+          opener !== null && opener.isConnected
+            ? opener
+            : findSettingsRailTrigger();
+        target?.focus({ preventScroll: true });
+        return;
+      }
+    }
+
+    if (restoreSettingsFocusRef !== undefined) {
+      restoreSettingsFocusRef.current = false;
+    }
     const target = isSettings
       ? settingsHeadingTargetRef.current
       : headingRef.current;
     target?.focus({ preventScroll: true });
-  }, [view, isSettings, settingsHeadingTargetRef]);
+  }, [view, isSettings, settingsHeadingTargetRef, restoreSettingsFocusRef]);
 
   useEffect(() => {
     if (!isSettings) {

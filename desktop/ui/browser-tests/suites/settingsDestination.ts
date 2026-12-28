@@ -180,6 +180,14 @@ interface SettingsOpenResult {
   snapshot: SettingsOpenSnapshot | null;
 }
 
+interface ActiveElementSnapshot {
+  tag: string;
+  shellDestination: string | null;
+  cardRow: boolean;
+  cardId: string | null;
+  insideSettingsDialog: boolean;
+}
+
 interface WorkspaceSnapshot {
   activeDestination: string | null;
   workspaceView: string | null;
@@ -298,6 +306,62 @@ async function waitForText(
     timeoutMs,
   );
   return result === true;
+}
+
+async function snapshotActiveElement(
+  page: Page,
+): Promise<ActiveElementSnapshot> {
+  return await page.evaluate(() => {
+    const active = document.activeElement;
+    const dialog = document.querySelector("section[data-settings-dialog]");
+    if (!(active instanceof HTMLElement)) {
+      return {
+        tag: "none",
+        shellDestination: null,
+        cardRow: false,
+        cardId: null,
+        insideSettingsDialog: false,
+      };
+    }
+    const isCardRow = active.matches("button[data-card-row]");
+    return {
+      tag: active.tagName.toLowerCase(),
+      shellDestination: active.getAttribute("data-shell-destination"),
+      cardRow: isCardRow,
+      cardId: isCardRow ? active.getAttribute("data-card-id") : null,
+      insideSettingsDialog: dialog !== null && dialog.contains(active),
+    };
+  });
+}
+
+async function waitForActiveElement(
+  page: Page,
+  predicate: (snapshot: ActiveElementSnapshot) => boolean,
+  timeoutMs = 2000,
+): Promise<ActiveElementSnapshot | null> {
+  return await waitForCondition(page, async () => {
+    const snapshot = await snapshotActiveElement(page);
+    return predicate(snapshot) ? snapshot : null;
+  }, timeoutMs);
+}
+
+async function checkFocusOnSettingsRailTrigger(
+  checker: Checker,
+  page: Page,
+  label: string,
+): Promise<void> {
+  const focus = await waitForActiveElement(
+    page,
+    (snapshot) =>
+      snapshot.tag === "button" &&
+      snapshot.shellDestination === "settings" &&
+      !snapshot.insideSettingsDialog,
+  );
+  checker.check(
+    label,
+    focus !== null,
+    JSON.stringify(focus ?? (await snapshotActiveElement(page))),
+  );
 }
 
 async function projectFocusValue(page: Page): Promise<string> {
@@ -617,13 +681,16 @@ async function openSettingsViaRail(
 async function openSettingsViaShortcut(
   page: Page,
   priorView: WorkspaceView,
+  options: { preserveFocus?: boolean } = {},
 ): Promise<SettingsOpenResult> {
-  await page.evaluate(() => {
-    const active = document.activeElement;
-    if (active instanceof HTMLElement) {
-      active.blur();
-    }
-  });
+  if (options.preserveFocus !== true) {
+    await page.evaluate(() => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement) {
+        active.blur();
+      }
+    });
+  }
   await page.keyboard.press("Control+,");
   return await waitForSettingsOpen(page, priorView);
 }
@@ -2234,6 +2301,11 @@ export const settingsDestinationSuite: BrowserSuite = {
           return;
         }
         await checkCardsStateAfterDismiss("close control");
+        await checkFocusOnSettingsRailTrigger(
+          checker,
+          page,
+          `${label}: close control returns focus to the Settings rail trigger`,
+        );
 
         // Escape dismissal.
         opened = await openSettingsViaRail(page, "cards");
@@ -2256,6 +2328,11 @@ export const settingsDestinationSuite: BrowserSuite = {
         if (restored !== null) {
           await checkCardsStateAfterDismiss("Escape");
         }
+        await checkFocusOnSettingsRailTrigger(
+          checker,
+          page,
+          `${label}: Escape returns focus to the Settings rail trigger`,
+        );
 
         // Scrim dismissal.
         opened = await openSettingsViaRail(page, "cards");
@@ -2282,6 +2359,11 @@ export const settingsDestinationSuite: BrowserSuite = {
         if (restored !== null) {
           await checkCardsStateAfterDismiss("scrim click");
         }
+        await checkFocusOnSettingsRailTrigger(
+          checker,
+          page,
+          `${label}: scrim click returns focus to the Settings rail trigger`,
+        );
 
         // Settings rail toggle dismissal.
         opened = await openSettingsViaRail(page, "cards");
@@ -2306,6 +2388,80 @@ export const settingsDestinationSuite: BrowserSuite = {
         );
         if (restored !== null) {
           await checkCardsStateAfterDismiss("settings rail toggle");
+        }
+        await checkFocusOnSettingsRailTrigger(
+          checker,
+          page,
+          `${label}: settings rail toggle returns focus to the Settings rail trigger`,
+        );
+
+        // Shortcut-opened Settings without a focused opener falls back to the rail trigger.
+        await page.evaluate(() => {
+          const active = document.activeElement;
+          if (active instanceof HTMLElement) {
+            active.blur();
+          }
+        });
+        opened = await openSettingsViaShortcut(page, "cards");
+        checker.check(
+          `${label}: Settings opens from shortcut with no focused opener`,
+          opened.ready && opened.snapshot !== null,
+          JSON.stringify({ ready: opened.ready }),
+        );
+        if (opened.ready && opened.snapshot !== null) {
+          await page.keyboard.press("Escape");
+          restored = await waitForWorkspaceRestored(page, "cards");
+          checkWorkspaceRestored(
+            checker,
+            `${label}: shortcut without opener Escape`,
+            "cards",
+            restored,
+          );
+          await checkFocusOnSettingsRailTrigger(
+            checker,
+            page,
+            `${label}: shortcut without a focused opener dismisses back to the Settings rail trigger`,
+          );
+        }
+
+        // Shortcut-opened Settings restores focus to the previously focused control.
+        const openerRow = page.locator("button[data-card-row]").first();
+        const openerId = await openerRow.getAttribute("data-card-id");
+        await openerRow.focus();
+        opened = await openSettingsViaShortcut(page, "cards", {
+          preserveFocus: true,
+        });
+        checker.check(
+          `${label}: Settings opens from shortcut for opener focus restoration`,
+          opened.ready && opened.snapshot !== null,
+          JSON.stringify({ ready: opened.ready }),
+        );
+        if (opened.ready && opened.snapshot !== null) {
+          await page.keyboard.press("Escape");
+          restored = await waitForWorkspaceRestored(page, "cards");
+          checkWorkspaceRestored(
+            checker,
+            `${label}: shortcut Escape`,
+            "cards",
+            restored,
+          );
+          if (restored !== null) {
+            await checkCardsStateAfterDismiss("shortcut Escape");
+          }
+          const restoredOpener = await waitForActiveElement(
+            page,
+            (snapshot) =>
+              snapshot.cardRow &&
+              snapshot.cardId !== null &&
+              snapshot.cardId === openerId,
+          );
+          checker.check(
+            `${label}: shortcut Escape returns focus to the previously focused control`,
+            restoredOpener !== null,
+            JSON.stringify(
+              restoredOpener ?? (await snapshotActiveElement(page)),
+            ),
+          );
         }
 
         // Another rail destination closes Settings and navigates.

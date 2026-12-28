@@ -408,12 +408,21 @@ describe("ShellStage", () => {
     expect(html).toMatch(
       /<section(?=[^>]*class="settings-dialog")(?=[^>]*role="dialog")(?=[^>]*aria-labelledby="shell-stage-heading")(?=[^>]*data-settings-dialog="")(?=[^>]*data-shell-destination="settings")(?=[^>]*data-settings-section="modelRoles")[^>]*>/,
     );
+    const dialogTag = html.match(
+      /<section(?=[^>]*class="settings-dialog")(?=[^>]*data-settings-dialog="")[^>]*>/,
+    );
+    expect(dialogTag).not.toBeNull();
+    expect(dialogTag![0]).toContain('role="dialog"');
+    expect(dialogTag![0]).toContain('aria-labelledby="shell-stage-heading"');
+    expect(dialogTag![0]).not.toContain("aria-modal");
+    expect(dialogTag![0]).not.toContain("inert");
     expect(html).not.toContain("aria-modal");
     expect(html).not.toContain("data-settings-modal");
     expect(html).not.toContain("data-settings-open");
     expect(html).toContain(
       `<h1 class="shell-stage-heading" id="shell-stage-heading" tabindex="-1">${getMessage("shell.destination.settings")}</h1>`,
     );
+    expect(html.match(/id="shell-stage-heading"/g)?.length).toBe(1);
     expect(html).toMatch(
       new RegExp(
         `<button(?=[^>]*class="shell-sheet-close settings-dialog-close")(?=[^>]*type="button")(?=[^>]*data-settings-close="")(?=[^>]*aria-label="${getMessage("settings.dialog.close")}")[^>]*>`,
@@ -423,10 +432,16 @@ describe("ShellStage", () => {
       /<div(?=[^>]*class="settings-dialog-scrim")(?=[^>]*data-settings-scrim="")(?=[^>]*aria-hidden="true")[^>]*>/,
     );
     expect(html).toContain("data-settings-dialog-layer");
+    const scrimIndex = html.indexOf('data-settings-scrim=""');
+    const dialogIndex = html.indexOf('data-settings-dialog=""');
+    const headingIndex = html.indexOf('id="shell-stage-heading"');
+    const closeIndex = html.indexOf('data-settings-close=""');
+    expect(scrimIndex).toBeGreaterThan(-1);
+    expect(scrimIndex).toBeLessThan(dialogIndex);
+    expect(dialogIndex).toBeLessThan(headingIndex);
+    expect(headingIndex).toBeLessThan(closeIndex);
     expect(html).toContain("data-test-settings");
-    expect(html.indexOf('data-settings-dialog=""')).toBeLessThan(
-      html.indexOf("data-test-settings"),
-    );
+    expect(dialogIndex).toBeLessThan(html.indexOf("data-test-settings"));
 
     const cardsSection = html.match(
       /<section(?=[^>]*class="shell-stage-content")(?=[^>]*data-shell-destination="cards")[^>]*>/,
